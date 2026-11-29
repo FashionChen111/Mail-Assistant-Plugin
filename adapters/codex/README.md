@@ -13,19 +13,19 @@ codex plugin marketplace add ./dist/codex
 codex plugin add mail-assistant-ews@mail-assistant-ews-local
 ```
 
-安装或升级到 2.0.0 后，在桌面端的 **Review hooks** 或 CLI 的 `/hooks` 中审阅并信任此插件的 `UserPromptSubmit` 和 `PreToolUse`，然后打开一个新的本地 Codex 会话。插件清单声明本地执行能力。 [桌面插件说明](https://developers.openai.com/plugins/deploy/desktop-only#plugins-without-an-mcp-server) · [钩子说明](https://learn.chatgpt.com/docs/hooks)
+安装或升级后，在桌面端的 **Review hooks** 或 CLI 的 `/hooks` 中审阅并信任此插件的 `UserPromptSubmit` 和 `PreToolUse`，然后打开一个新的本地 Codex 会话。插件清单声明本地执行能力。 [桌面插件说明](https://developers.openai.com/plugins/deploy/desktop-only#plugins-without-an-mcp-server) · [钩子说明](https://learn.chatgpt.com/docs/hooks)
 
 从之前版本升级、且新安装包解压到另一个目录时，先运行 `codex plugin marketplace remove mail-assistant-ews-local`，再执行上面的两个安装命令。邮箱配置继续使用原有数据目录。安装、升级和会话授权已用 Codex Desktop 随附的 `0.171.0-alpha.13.2` 验证。
 
 ## 配置与使用
 
-安装后可以在 Codex 插件详情打开 **Setup** 查看启动命令。也可在源码目录直接启动管理页。
+在 Codex 插件详情点 **Setup**，按需审批本机设置服务的权限。Setup 会在当前会话的内置浏览器打开管理页。设置服务闲置 30 分钟后退出。也可在源码目录直接启动管理页，再把命令显示的地址打开在 Codex 内置浏览器中。 [桌面内置浏览器说明](https://learn.chatgpt.com/docs/browser#use-the-desktop-browser)
 
 ```bash
 node dist/codex/mail-assistant-ews/settings.mjs
 ```
 
-在本机浏览器打开命令显示的地址。填写 HTTPS EWS 地址、邮箱、用户名和密码，点击 **连接并加载文件夹**，勾选文件夹并保存。首次配置采用空白名单。这里也可以启用黑名单、紧急锁定并查看、筛选或清空界面中的 Agent 操作历史。用完可按 `Ctrl+C` 关闭管理页。
+在 **配置与权限** 填写 HTTPS EWS 地址、邮箱、用户名和密码，点击 **连接并加载文件夹**，勾选文件夹并保存。首次配置采用空白名单。这里也可以启用黑名单、紧急锁定并查看、筛选或清空界面中的 Agent 操作历史。通过终端手动启动时，用完可按 `Ctrl+C` 退出。
 
 在 Codex 对话中输入 `@mail 列出可读文件夹`，后续可以在同一会话追问。新会话和分叉需要重新输入 `@mail`，委派的子代理不继承访问权。每条邮箱命令都需要当前会话的一次性授权，并受 Codex 文件和网络权限约束。附件用独立的临时目录保存，结果会返回本机路径。
 

@@ -70,6 +70,21 @@ test('Codex settings and history require the local URL, isolate credentials, and
   assert.deepEqual(reset.state.access, { mode: 'whitelist', folders: [], emergencyLock: false })
 })
 
+test('an idle Codex setup session expires after the last authorized request', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const settings = await createSettingsServer({ browserScript: '', idleTimeoutMs: 60_000 })
+  t.after(() => settings.close())
+
+  t.mock.timers.tick(45_000)
+  assert.match(await (await fetch(settings.url)).text(), /Mail Assistant/)
+  t.mock.timers.tick(45_000)
+  const rejected = await fetch(new URL('/', settings.url))
+  assert.equal(rejected.status, 403)
+  await rejected.text()
+  t.mock.timers.tick(15_000)
+  await assert.rejects(fetch(settings.url), { name: 'TypeError' })
+})
+
 test('separate Codex processes retain the newest activity without losing concurrent appends', async (t) => {
   const dataDir = await mkdtemp(join(tmpdir(), 'mail-assistant-codex-history-'))
   t.after(() => rm(dataDir, { recursive: true, force: true }))

@@ -17,11 +17,18 @@ const html = `<!doctype html>
 <body><main id="mail-assistant"></main></body>
 </html>`
 
-export async function createSettingsServer({ dataDir = mailDataDir(), browserScript, clientFactory } = {}) {
+export async function createSettingsServer({ dataDir = mailDataDir(), browserScript, clientFactory, idleTimeoutMs } = {}) {
   const host = '127.0.0.1'
   const basePath = `/${randomBytes(24).toString('hex')}/`
   const routes = new Map()
   let origin
+  let idleTimer
+
+  function refreshIdleTimer() {
+    if (idleTimeoutMs == null) return
+    clearTimeout(idleTimer)
+    idleTimer = setTimeout(() => server.close(), idleTimeoutMs)
+  }
 
   function requestRejection(req) {
     if (req.headers.host !== new URL(origin).host || (req.headers.origin && req.headers.origin !== origin)) return 403
@@ -48,6 +55,7 @@ export async function createSettingsServer({ dataDir = mailDataDir(), browserScr
       res.writeHead(rejection).end()
       return
     }
+    refreshIdleTimer()
     const path = new URL(req.url, origin).pathname.slice(basePath.length - 1)
     const handler = routes.get(path)
     try {
@@ -63,6 +71,10 @@ export async function createSettingsServer({ dataDir = mailDataDir(), browserScr
   server.listen(0, host)
   await once(server, 'listening')
   origin = `http://${host}:${server.address().port}`
-  server.once('close', unregister)
+  server.once('close', () => {
+    clearTimeout(idleTimer)
+    unregister()
+  })
+  refreshIdleTimer()
   return { url: `${origin}${basePath}`, close: () => new Promise(resolve => server.close(resolve)) }
 }

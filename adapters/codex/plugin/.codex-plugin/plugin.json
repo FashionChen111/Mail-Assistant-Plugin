@@ -1,6 +1,6 @@
 {
   "name": "mail-assistant-ews",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Mail Assistant for on-premises Exchange over EWS and NTLM",
   "skills": "./skills/",
   "extensions": {

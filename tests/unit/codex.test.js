@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, readdir, rm, stat, utimes } from 'node:fs/promises'
+import { chmod, mkdtemp, readFile, readdir, rm, stat, utimes } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -90,6 +90,18 @@ test('Codex mail commands require user activation and a one-time grant for the e
 
   const expired = await issue()
   const grantDir = join(dataDir, 'session-access', 'command-grants')
+  await t.test('a sandboxed data directory produces an actionable error', { skip: !process.getuid || process.getuid() === 0 }, async () => {
+    await chmod(grantDir, 0o500)
+    try {
+      const { exitCode, output } = await run([name, payload, expired])
+      assert.equal(exitCode, 1)
+      assert.equal(output.error, 'LOCAL_ACCESS_REQUIRED')
+      assert.equal(output.data_dir, dataDir)
+      assert.equal(ewsRequests, 1)
+    } finally {
+      await chmod(grantDir, 0o700)
+    }
+  })
   const [grant] = await readdir(grantDir)
   const oldTime = new Date(Date.now() - 16 * 60_000)
   await utimes(join(grantDir, grant), oldTime, oldTime)
@@ -99,6 +111,13 @@ test('Codex mail commands require user activation and a one-time grant for the e
   const unsafeArgs = '{"email_id":"fixture","attachment_id":"file","save_path":"/tmp"}'
   const unsafeToken = await issue(`node '${cliPath}' ${attachment} '${unsafeArgs}'`)
   assert.match((await run([attachment, unsafeArgs, unsafeToken])).output.message, /save_path/)
+  await t.test('a misspelled query field is rejected before an EWS request', async () => {
+    const typo = '{"read_only":true}'
+    const typoToken = await issue(`node '${cliPath}' ${name} '${typo}'`)
+    assert.equal((await run([name, typo, typoToken])).output.error, 'INVALID_ARGS')
+    assert.equal(ewsRequests, 1)
+  })
+  assert.ok(activation.hookSpecificOutput.additionalContext.includes(dataDir))
   await writeState(storage.statePath, { account, access: { emergencyLock: true } })
   assert.equal((await run([name, payload, await issue()])).output.error, 'PERM_001')
   assert.equal(ewsRequests, 1)

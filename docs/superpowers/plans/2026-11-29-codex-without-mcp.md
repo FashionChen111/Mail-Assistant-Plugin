@@ -40,7 +40,7 @@
 
 - Consumes `createExchangeTools({ config, ...storage, clientFactory })` and `createCodexStorage(dataDir)`.
 - Produces `runMailHook(input, dataDir, cliPath)` returning Codex hook output or `undefined` and `consumeCommandGrant(dataDir, { threadId, callId, name, payload, token })` returning `Promise<boolean>`.
-- Produces `runMailCommand(argv, { dataDir, clientFactory, threadId, callId, signal })` returning `Promise<{ exitCode, output }>`. Output is `{ ok: true, tools }`, `{ ok: true, result }` or `{ ok: false, error, message }`.
+- Produces `runMailCommand(argv, { dataDir, clientFactory, threadId, callId, signal })` returning `Promise<{ exitCode, output }>`. Output is `{ ok: true, tools }`, `{ ok: true, result }` or `{ ok: false, error, message }`. `LOCAL_ACCESS_REQUIRED` also includes `data_dir`.
 
 - [x] **Step 1: 替换 MCP 合同测试。** 保留原有 EWS 替身和凭据隔离测试，改为调用命令。授权测试固定关键结果如下。
 
@@ -86,3 +86,9 @@
 - [x] **Step 3: 验证构建和设置页。** `npm run codex:build` 后包断言通过，`npm test` 通过。用 `env -u DSH_EXCHANGE_TEST_URL -u DSH_EXCHANGE_PASSWORD npm run test:integration` 运行本机设置集成测试。
 - [x] **Step 4: 隔离验收桌面运行时。** 在临时 `CODEX_HOME` 安装并从 1.0.0 升级，检查 `plugin/read` 中 `mcpServers` 为空。使用本机桌面运行时和模拟模型发起命令，启用会话和同一会话的追问到达本地账号检查并返回 `AUTH_001`。新会话和分叉被拒绝。
 - [x] **Step 5: 打包和提交。** 生成 ZIP、tar.gz 和 SHA-256 清单。核对解包后的插件入口及校验和。检查 `git diff --check` 和分支引用，在 `codex` 本地提交 `feat(codex): 改用本地命令接入 Exchange`。
+
+### 复核修订
+
+- [x] 数据目录不可写时断言命令返回 `LOCAL_ACCESS_REQUIRED` 和目录路径，EWS 请求计数保持原值。
+- [x] 拼错可选参数 `readable_only` 时断言返回 `INVALID_ARGS`，EWS 请求计数保持原值。
+- [x] 在桌面运行时的工作区外设置测试数据目录，断言单次文件和网络权限审批后到达账号检查。更新使用说明并从最终构建重新打包。

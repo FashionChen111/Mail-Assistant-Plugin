@@ -29,4 +29,6 @@ node dist/codex/mail-assistant-ews/settings.mjs
 
 在 Codex 对话中输入 `@mail 列出可读文件夹`，后续可以在同一会话追问。新会话和分叉需要重新输入 `@mail`，委派的子代理不继承访问权。每条邮箱命令都需要当前会话的一次性授权，并受 Codex 文件和网络权限约束。附件用独立的临时目录保存，结果会返回本机路径。
 
+在受限会话中，Codex 可能要求审批这条邮箱命令的网络访问和邮箱数据目录写入。`LOCAL_ACCESS_REQUIRED` 表示本机目录权限不足。按桌面端提示审阅本次请求。 [Codex 审批与沙箱](https://learn.chatgpt.com/docs/agent-approvals-security)
+
 当前插件使用 `~/.mail-assistant-ews` 存放独立状态、凭据、审计和操作历史。密码按账号明文保存在单独的本机凭据文件中，类 Unix 系统以 `0600` 权限保护。管理面板最多显示最近 500 条，详细历史会滚动保留。清空面板会移除详细历史，底层脱敏审计继续保留。

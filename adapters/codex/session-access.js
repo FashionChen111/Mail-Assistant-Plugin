@@ -5,6 +5,7 @@ import { containsMailTrigger } from '../../src/mention.js'
 import { EXCHANGE_SYSTEM_PROMPT, TOOL_NAMES } from '../../src/tools/index.js'
 
 const exchangeTools = new Set(TOOL_NAMES)
+// shortcut: abandoned grants expire in place, prune them if canceled calls leave substantial residue.
 const grantTtlMs = 15 * 60_000
 export const activationRequired = '请先在当前 Codex 会话输入 @mail，并在 Codex 中信任 Mail Assistant 钩子。'
 
@@ -48,7 +49,11 @@ export async function runMailHook(input, dataDir, cliPath) {
       return {
         hookSpecificOutput: {
           hookEventName: 'UserPromptSubmit',
-          additionalContext: `${EXCHANGE_SYSTEM_PROMPT}\nUse the Mail Assistant skill for the local command syntax. Start each Exchange command with: ${prefix}`,
+          additionalContext: [
+            EXCHANGE_SYSTEM_PROMPT,
+            `Use the Mail Assistant skill for the local command syntax. Start each Exchange command with: ${prefix}`,
+            `Mail Assistant data directory: ${dataDir}`,
+          ].join('\n'),
         },
       }
     }

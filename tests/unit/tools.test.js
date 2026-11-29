@@ -3,10 +3,8 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 
-import { createMailServer } from '../../adapters/codex/mcp.js'
+import { runMailCommand } from '../../adapters/codex/cli.js'
 import { runMailHook } from '../../adapters/codex/session-access.js'
 import { createCodexStorage } from '../../adapters/codex/storage.js'
 import { ExchangeError, ERROR_CODES } from '../../src/errors.js'
@@ -99,7 +97,7 @@ function makeFakeEwsClient() {
   }
 }
 
-test('the Codex MCP adapter returns usable results for all 15 shared EWS operations', async (t) => {
+test('the Codex command returns usable results for all 15 shared EWS operations', async (t) => {
   const dataDir = await mkdtemp(join(tmpdir(), 'codex-mail-contract-'))
   t.after(() => rm(dataDir, { recursive: true, force: true }))
   const storage = createCodexStorage(dataDir)
@@ -107,21 +105,31 @@ test('the Codex MCP adapter returns usable results for all 15 shared EWS operati
   await writeState(storage.statePath, { account, access: { mode: 'whitelist', folders: ['收件箱', '已发送'] } })
   await storage.credentialContext(account).credentials.modifyRecord(null, () => ({ kind: 'api-key', key: 'fixture' }))
   const fakeClient = makeFakeEwsClient()
-  const server = createMailServer({ dataDir, clientFactory: () => fakeClient })
-  const client = new Client({ name: 'codex-contract-test', version: '1.0.0' })
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
-  await server.connect(serverTransport)
-  await client.connect(clientTransport)
-  t.after(() => client.close())
+  const body = "It's ready.\n预算：$(check); `quoted`"
+  const saveDraft = fakeClient.saveDraft
+  fakeClient.saveDraft = async (draft) => {
+    assert.equal(draft.bodyText, body)
+    return saveDraft(draft)
+  }
 
   const thread = 'codex-test-thread'
-  await runMailHook({ hook_event_name: 'UserPromptSubmit', session_id: thread, prompt: '@mail' }, dataDir)
-  for (const [name, args] of TOOL_CALLS) {
-    await runMailHook({ hook_event_name: 'PreToolUse', session_id: thread, tool_use_id: name, tool_name: `mcp__mail_assistant_ews__${name}` }, dataDir)
-    const result = await client.callTool({ name, arguments: args, _meta: { callId: name, threadId: thread, sessionId: thread } })
-    assert.ok(result.structuredContent, `${name}: ${result.content[0]?.text}`)
+  const cliPath = '/tmp/Codex plugins/mail.mjs'
+  await runMailHook({ hook_event_name: 'UserPromptSubmit', session_id: thread, prompt: '@mail' }, dataDir, cliPath)
+  for (const [name, fixtureArgs] of TOOL_CALLS) {
+    const args = name === 'exchange_save_draft' ? { ...fixtureArgs, body_text: body } : fixtureArgs
+    const payload = JSON.stringify(args).replaceAll("'", '\\u0027')
+    const command = `node '${cliPath}' ${name} '${payload}'`
+    const grant = await runMailHook({
+      hook_event_name: 'PreToolUse', session_id: thread, tool_name: 'Bash', tool_use_id: name, tool_input: { command },
+    }, dataDir, cliPath)
+    const token = grant.hookSpecificOutput.updatedInput.command.slice(command.length + 1)
+    const { exitCode, output } = await runMailCommand([name, payload, token], {
+      dataDir, threadId: thread, callId: name, clientFactory: () => fakeClient,
+    })
+    assert.equal(exitCode, 0, `${name}: ${output.message}`)
+    assert.ok(output.result)
     if (name === 'exchange_download_attachment') {
-      const path = result.structuredContent.file_path
+      const path = output.result.file_path
       t.after(() => rm(dirname(path), { recursive: true, force: true }))
       assert.equal(await readFile(path, 'utf8'), 'hello world')
     }

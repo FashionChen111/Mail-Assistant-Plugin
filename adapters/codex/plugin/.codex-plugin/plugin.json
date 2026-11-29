@@ -1,12 +1,12 @@
 {
   "name": "mail-assistant-ews",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Mail Assistant for on-premises Exchange over EWS and NTLM",
   "skills": "./skills/",
   "extensions": {
     "com.openai": { "onboardingSkill": "./skills/setup/SKILL.md" }
   },
-  "mcpServers": "./.mcp.json",
+  "requires_local_executor": true,
   "hooks": "./hooks/hooks.json",
   "interface": {
     "displayName": "Mail Assistant · Exchange",

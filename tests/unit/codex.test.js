@@ -1,30 +1,28 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, stat, utimes } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
-import { createMailServer } from '../../adapters/codex/mcp.js'
+import { runMailCommand } from '../../adapters/codex/cli.js'
 import { runMailHook } from '../../adapters/codex/session-access.js'
 import { createCodexStorage } from '../../adapters/codex/storage.js'
 import { TOOL_NAMES } from '../../src/tools/index.js'
 import { writeState } from '../../src/state.js'
 
 const account = { serverUrl: 'https://exchange.example.test/EWS/Exchange.asmx', email: 'mail@example.test' }
+const cliPath = '/tmp/Codex plugins/Mail Assistant/mail.mjs'
 
 function submit(dataDir, session_id, prompt, extra = {}) {
-  return runMailHook({ hook_event_name: 'UserPromptSubmit', session_id, prompt, ...extra }, dataDir)
+  return runMailHook({ hook_event_name: 'UserPromptSubmit', session_id, prompt, ...extra }, dataDir, cliPath)
 }
 
-function preCall(dataDir, session_id, tool_use_id, name, extra = {}) {
+function preCall(dataDir, session_id, command, extra = {}) {
   return runMailHook({
-    hook_event_name: 'PreToolUse', session_id, tool_use_id,
-    tool_name: `mcp__mail_assistant_ews__${name}`, ...extra,
-  }, dataDir)
+    hook_event_name: 'PreToolUse', session_id, tool_name: 'Bash', tool_use_id: 'call-1', tool_input: { command }, ...extra,
+  }, dataDir, cliPath)
 }
 
-test('Codex publishes the 15 EWS tools and requires the user activation and a host grant for each call', async (t) => {
+test('Codex mail commands require user activation and a one-time grant for the exact arguments', async (t) => {
   const dataDir = await mkdtemp(join(tmpdir(), 'mail-assistant-codex-'))
   t.after(() => rm(dataDir, { recursive: true, force: true }))
   const storage = createCodexStorage(dataDir)
@@ -32,57 +30,77 @@ test('Codex publishes the 15 EWS tools and requires the user activation and a ho
   await storage.credentialContext(account).credentials.modifyRecord(null, () => ({ kind: 'api-key', key: 'fixture-password' }))
 
   let ewsRequests = 0
-  const server = createMailServer({ dataDir, clientFactory: () => ({
-    async findFolders() {
-      ewsRequests++
-      return [{ id: 'a', name: 'Inbox' }, { id: 'b', name: 'Private' }]
-    },
-  }) })
-  const client = new Client({ name: 'codex-test', version: '1.0.0' })
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
-  await server.connect(serverTransport)
-  await client.connect(clientTransport)
-  t.after(async () => {
-    await client.close()
-    await server.close()
+  const run = (argv, context = {}) => runMailCommand(argv, {
+    dataDir, threadId: 'thread-a', callId: 'call-1', ...context,
+    clientFactory: () => ({
+      async findFolders() {
+        ewsRequests++
+        return [{ id: 'a', name: 'Inbox' }, { id: 'b', name: 'Private' }]
+      },
+    }),
   })
-
-  const { tools } = await client.listTools()
+  const { exitCode, output: { tools } } = await run(['--describe'])
+  assert.equal(exitCode, 0)
   assert.deepEqual(tools.map(({ name }) => name), TOOL_NAMES)
-  assert.equal(tools.find(({ name }) => name === 'exchange_save_draft').annotations.readOnlyHint, false)
   assert.equal(Object.hasOwn(tools.find(({ name }) => name === 'exchange_download_attachment').inputSchema.properties, 'save_path'), false)
 
   const name = 'exchange_list_folders'
-  const list = (callId, sessionId = 'thread-a', threadId = sessionId) => client.callTool({
-    name, arguments: { readable_only: true }, _meta: { callId, sessionId, threadId },
-  })
-  await submit(dataDir, 'thread-a', 'user@mail.example @mail2')
-  await submit(dataDir, 'thread-b', '@mail', { agent_id: 'delegated-thread', agent_type: 'worker' })
-  for (const thread of ['thread-a', 'thread-b']) {
-    await preCall(dataDir, thread, 'call-inactive', name)
-    assert.equal((await list('call-inactive', thread)).isError, true)
+  const payload = '{"readable_only":true}'
+  const command = `node '${cliPath}' ${name} '${payload}'`
+  const decision = async (thread, input = command, extra) => (await preCall(dataDir, thread, input, extra))?.hookSpecificOutput
+  async function issue(input = command) {
+    const grant = await decision('thread-a', input)
+    assert.equal(grant.permissionDecision, 'allow')
+    assert.ok(grant.updatedInput.command.startsWith(`${input} `))
+    return grant.updatedInput.command.slice(input.length + 1)
   }
-  assert.equal(ewsRequests, 0)
+
+  assert.equal(await submit(dataDir, 'thread-a', 'user@mail.example @mail2'), undefined)
+  assert.equal(await submit(dataDir, 'thread-b', '@mail', { agent_id: 'delegated-thread', agent_type: 'worker' }), undefined)
+  for (const thread of ['thread-a', 'thread-b']) {
+    assert.equal((await decision(thread)).permissionDecision, 'deny')
+  }
 
   const activation = await submit(dataDir, 'thread-a', '@mail 请列出可读文件夹')
-  assert.match(activation.hookSpecificOutput.additionalContext, /Exchange EWS/)
-  assert.equal((await list('call-without-hook')).isError, true)
-  await preCall(dataDir, 'thread-a', 'call-child', name, { agent_id: 'delegated-thread' })
-  assert.equal((await list('call-child', 'thread-a', 'delegated-thread')).isError, true)
-  assert.equal((await list('call-child')).isError, true)
+  assert.ok(activation.hookSpecificOutput.additionalContext.includes(cliPath))
+  assert.ok((await submit(dataDir, 'thread-a', '继续')).hookSpecificOutput)
+  assert.equal((await decision('forked-thread')).permissionDecision, 'deny')
+  assert.equal((await decision('thread-a', command, { agent_id: 'child' })).permissionDecision, 'deny')
+  assert.equal((await decision('thread-a', command, { agent_type: 'worker' })).permissionDecision, 'deny')
+  assert.equal(await decision('thread-a', 'echo unrelated'), undefined)
+  assert.equal((await decision('thread-a', command, { tool_use_id: undefined }))?.updatedInput, undefined)
+  for (const malformed of [`${command}; echo extra`, `${command}\n`, `${command} token`, `node '${cliPath}' ${name} '[]'`]) {
+    assert.equal((await decision('thread-a', malformed))?.updatedInput, undefined)
+  }
 
-  await preCall(dataDir, 'thread-a', 'call-ok', name)
-  assert.equal((await list('call-ok', 'thread-b')).isError, true)
-  assert.equal((await list('call-ok', 'thread-a', 'forked-thread')).isError, true)
-  assert.deepEqual((await list('call-ok')).structuredContent, { folders: [{ path: 'Inbox', name: 'Inbox', readable: true }] })
-  assert.equal((await list('call-ok')).isError, true)
+  const token = await issue()
+  assert.equal((await run([name, payload])).output.error, 'PERM_001')
+  assert.equal((await run([name, payload, token], { threadId: 'forked-thread' })).output.error, 'PERM_001')
+  assert.equal((await run([name, payload, token], { callId: 'call-2' })).output.error, 'PERM_001')
+  assert.equal((await run([name, '{"readable_only":false}', token])).output.error, 'PERM_001')
+  assert.equal((await run(['exchange_list_recent_emails', payload, token])).output.error, 'PERM_001')
+  assert.equal(ewsRequests, 0)
+  const concurrent = await Promise.all([run([name, payload, token]), run([name, payload, token])])
+  assert.deepEqual(concurrent.map(result => result.exitCode).sort(), [0, 1])
+  assert.deepEqual(concurrent.find(result => result.exitCode === 0).output.result, {
+    folders: [{ path: 'Inbox', name: 'Inbox', readable: true }],
+  })
+  assert.equal(concurrent.find(result => result.exitCode === 1).output.error, 'PERM_001')
   assert.equal(ewsRequests, 1)
 
+  const expired = await issue()
+  const grantDir = join(dataDir, 'session-access', 'command-grants')
+  const [grant] = await readdir(grantDir)
+  const oldTime = new Date(Date.now() - 16 * 60_000)
+  await utimes(join(grantDir, grant), oldTime, oldTime)
+  assert.equal((await run([name, payload, expired])).output.error, 'PERM_001')
+
+  const attachment = 'exchange_download_attachment'
+  const unsafeArgs = '{"email_id":"fixture","attachment_id":"file","save_path":"/tmp"}'
+  const unsafeToken = await issue(`node '${cliPath}' ${attachment} '${unsafeArgs}'`)
+  assert.match((await run([attachment, unsafeArgs, unsafeToken])).output.message, /save_path/)
   await writeState(storage.statePath, { account, access: { emergencyLock: true } })
-  await preCall(dataDir, 'thread-a', 'call-locked', name)
-  const locked = await list('call-locked')
-  assert.equal(locked.isError, true)
-  assert.match(locked.content[0].text, /PERM_001/)
+  assert.equal((await run([name, payload, await issue()])).output.error, 'PERM_001')
   assert.equal(ewsRequests, 1)
   assert.doesNotMatch(await readFile(storage.auditPath, 'utf8'), /fixture-password/)
 })

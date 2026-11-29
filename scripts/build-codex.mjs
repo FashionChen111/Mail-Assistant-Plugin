@@ -40,7 +40,7 @@ await Promise.all([
     absWorkingDir: root,
     entryPoints: {
       hook: join(src, 'hook.js'),
-      server: join(src, 'server.js'),
+      mail: join(src, 'cli-entry.js'),
       settings: join(src, 'settings-cli.js'),
     },
     outdir: pluginRoot,

@@ -2,8 +2,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 
+import { createMailServer } from '../../adapters/codex/mcp.js'
+import { runMailHook } from '../../adapters/codex/session-access.js'
+import { createCodexStorage } from '../../adapters/codex/storage.js'
 import { ExchangeError, ERROR_CODES } from '../../src/errors.js'
 import { writeState } from '../../src/state.js'
 import { TOOL_NAMES, createExchangeTools, registerExchangeTools } from '../../src/tools/index.js'
@@ -24,6 +29,24 @@ const EXPECTED_15_TOOLS = [
   'exchange_move_email',
   'exchange_mark_email',
   'exchange_delete_email',
+]
+
+const TOOL_CALLS = [
+  ['exchange_list_folders', { readable_only: false }],
+  ['exchange_search_emails', { folder: '收件箱', query: 'AirPlay2' }],
+  ['exchange_read_email', { email_id: 'email-1' }],
+  ['exchange_list_recent_emails', { days: 7 }],
+  ['exchange_save_draft', { to: ['support@apple.com'], subject: 'Gentle reminder', body_text: 'Hi there' }],
+  ['exchange_update_draft', { draft_id: 'draft-1', subject: 'Updated reminder' }],
+  ['exchange_delete_draft', { draft_id: 'draft-1' }],
+  ['exchange_get_thread', { email_id: 'email-1' }],
+  ['exchange_parse_jira_notifications', { days: 7, filter_by_user: true }],
+  ['exchange_extract_todos', { days: 7 }],
+  ['exchange_summarize_project', { project: 'AirPlay2', days: 30 }],
+  ['exchange_download_attachment', { email_id: 'email-1', attachment_id: 'att-1' }],
+  ['exchange_move_email', { email_id: 'email-1', target_folder: '已发送' }],
+  ['exchange_mark_email', { email_id: 'email-1', is_read: true }],
+  ['exchange_delete_email', { email_id: 'email-1', permanent: false }],
 ]
 
 function makeFakeEwsClient() {
@@ -76,6 +99,35 @@ function makeFakeEwsClient() {
   }
 }
 
+test('the Codex MCP adapter returns usable results for all 15 shared EWS operations', async (t) => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'codex-mail-contract-'))
+  t.after(() => rm(dataDir, { recursive: true, force: true }))
+  const storage = createCodexStorage(dataDir)
+  const account = { serverUrl: 'https://exchange.example.test/EWS/Exchange.asmx', email: 'me@example.test' }
+  await writeState(storage.statePath, { account, access: { mode: 'whitelist', folders: ['收件箱', '已发送'] } })
+  await storage.credentialContext(account).credentials.modifyRecord(null, () => ({ kind: 'api-key', key: 'fixture' }))
+  const fakeClient = makeFakeEwsClient()
+  const server = createMailServer({ dataDir, clientFactory: () => fakeClient })
+  const client = new Client({ name: 'codex-contract-test', version: '1.0.0' })
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
+  await server.connect(serverTransport)
+  await client.connect(clientTransport)
+  t.after(() => client.close())
+
+  const thread = 'codex-test-thread'
+  await runMailHook({ hook_event_name: 'UserPromptSubmit', session_id: thread, prompt: '@mail' }, dataDir)
+  for (const [name, args] of TOOL_CALLS) {
+    await runMailHook({ hook_event_name: 'PreToolUse', session_id: thread, tool_use_id: name, tool_name: `mcp__mail_assistant_ews__${name}` }, dataDir)
+    const result = await client.callTool({ name, arguments: args, _meta: { callId: name, threadId: thread, sessionId: thread } })
+    assert.ok(result.structuredContent, `${name}: ${result.content[0]?.text}`)
+    if (name === 'exchange_download_attachment') {
+      const path = result.structuredContent.file_path
+      t.after(() => rm(dirname(path), { recursive: true, force: true }))
+      assert.equal(await readFile(path, 'utf8'), 'hello world')
+    }
+  }
+})
+
 test('createExchangeTools defines all 15 tools with valid DSH defineTool schemas and zero send tool', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-ex-tools-'))
   try {
@@ -119,25 +171,8 @@ test('createExchangeTools defines all 15 tools with valid DSH defineTool schemas
     const exec = { signal: new AbortController().signal }
 
     // Execute every single one of the 15 tools and confirm output.render succeeds
-    const calls = [
-      ['exchange_list_folders', { readable_only: false }],
-      ['exchange_search_emails', { folder: '收件箱', query: 'AirPlay2' }],
-      ['exchange_read_email', { email_id: 'email-1' }],
-      ['exchange_list_recent_emails', { days: 7 }],
-      ['exchange_save_draft', { to: ['support@apple.com'], subject: 'Gentle reminder', body_text: 'Hi there' }],
-      ['exchange_update_draft', { draft_id: 'draft-1', subject: 'Updated reminder' }],
-      ['exchange_delete_draft', { draft_id: 'draft-1' }],
-      ['exchange_get_thread', { email_id: 'email-1' }],
-      ['exchange_parse_jira_notifications', { days: 7, filter_by_user: true }],
-      ['exchange_extract_todos', { days: 7 }],
-      ['exchange_summarize_project', { project: 'AirPlay2', days: 30 }],
-      ['exchange_download_attachment', { email_id: 'email-1', attachment_id: 'att-1', save_path: dir }],
-      ['exchange_move_email', { email_id: 'email-1', target_folder: '已发送' }],
-      ['exchange_mark_email', { email_id: 'email-1', is_read: true }],
-      ['exchange_delete_email', { email_id: 'email-1', permanent: false }],
-    ]
-
-    for (const [name, args] of calls) {
+    for (const [name, fixtureArgs] of TOOL_CALLS) {
+      const args = name === 'exchange_download_attachment' ? { ...fixtureArgs, save_path: dir } : fixtureArgs
       const def = byName.get(name)
       assert.ok(def, `missing tool ${name}`)
       const value = await def.execute(args, exec)

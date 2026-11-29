@@ -105,13 +105,13 @@ export function normalizeState(raw = {}, { requireValidHttps = false } = {}) {
   }
 }
 
-export async function readState(statePath) {
+export async function readState(statePath, initialState = defaultState) {
   let text
   try {
     text = await readFile(statePath, 'utf8')
   } catch (err) {
     if (err && err.code === 'ENOENT') {
-      return defaultState()
+      return initialState()
     }
     throw new ExchangeError(ERROR_CODES.NET_001, `无法读取插件状态文件: ${err.message}`, {
       cause: err.code,

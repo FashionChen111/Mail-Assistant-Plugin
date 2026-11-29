@@ -32,6 +32,7 @@
   ],
   "scripts": {
     "prepare": "node scripts/build-ews.mjs",
+    "codex:build": "node scripts/build-ews.mjs && node scripts/build-codex.mjs",
     "test": "node --test tests/unit/*.test.js",
     "test:integration": "node --test tests/integration/*.test.js"
   },
@@ -50,8 +51,11 @@
     "@deepseek-ai/dsh-llm": "0.2.0-rc.1",
     "@deepseek-ai/dsh-tools": "0.2.0-rc.1",
     "@deepseek-ai/schemastery": "3.18.5",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "esbuild": "0.28.2",
-    "ews-javascript-api": "0.15.3"
+    "ews-javascript-api": "0.15.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "dsh": {
     "bundle": {

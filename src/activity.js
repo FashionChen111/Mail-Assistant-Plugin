@@ -234,10 +234,11 @@ function buildSearchHaystack(rec) {
 
 export function createActivityLogger(
   activityPath,
-  { auditPath = null, maxEntries = MAX_ACTIVITY_ENTRIES, compactThreshold = maxEntries + DEFAULT_COMPACT_EXTRA } = {},
+  { auditPath = null, maxEntries = MAX_ACTIVITY_ENTRIES, compactThreshold = maxEntries + DEFAULT_COMPACT_EXTRA, serializeWrites } = {},
 ) {
   const effectiveMax = Math.max(1, Math.trunc(Number(maxEntries) || MAX_ACTIVITY_ENTRIES))
   const effectiveThreshold = Math.max(effectiveMax + 1, Math.trunc(Number(compactThreshold) || effectiveMax + DEFAULT_COMPACT_EXTRA))
+  const write = serializeWrites ?? ((fn) => enqueuePathWrite(activityPath, fn))
   let writesSinceCompactCheck = 0
 
   async function maybeCompact() {
@@ -271,12 +272,12 @@ export function createActivityLogger(
     path: activityPath,
     async log(entry) {
       const formatted = formatActivityRecord(entry)
-      await enqueuePathWrite(activityPath, async () => {
+      await write(async () => {
         await ensureParentDir(activityPath)
         await appendFile(activityPath, `${JSON.stringify(formatted)}\n`, { encoding: 'utf8', mode: 0o600 })
         await chmod(activityPath, 0o600).catch(() => {})
         writesSinceCompactCheck += 1
-        if (writesSinceCompactCheck >= Math.min(20, effectiveThreshold - effectiveMax)) {
+        if (serializeWrites || writesSinceCompactCheck >= Math.min(20, effectiveThreshold - effectiveMax)) {
           writesSinceCompactCheck = 0
           await maybeCompact()
         }
@@ -286,7 +287,7 @@ export function createActivityLogger(
     async clear(nowIso) {
       const explicitNow = isValidIsoTimestamp(nowIso) ? nowIso : null
       let clearedAt = explicitNow ?? ''
-      await enqueuePathWrite(activityPath, async () => {
+      await write(async () => {
         if (explicitNow) {
           clearedAt = explicitNow
         } else {

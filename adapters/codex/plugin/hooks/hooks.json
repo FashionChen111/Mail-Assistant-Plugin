@@ -1,0 +1,19 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [{
+      "hooks": [{
+        "type": "command",
+        "command": "node \"${PLUGIN_ROOT}/hook.mjs\"",
+        "timeout": 5
+      }]
+    }],
+    "PreToolUse": [{
+      "matcher": "^mcp__mail_assistant_ews__exchange_.*$",
+      "hooks": [{
+        "type": "command",
+        "command": "node \"${PLUGIN_ROOT}/hook.mjs\"",
+        "timeout": 5
+      }]
+    }]
+  }
+}

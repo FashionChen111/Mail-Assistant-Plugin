@@ -1,0 +1,21 @@
+{
+  "name": "mail-assistant-ews",
+  "version": "1.0.0",
+  "description": "Mail Assistant for on-premises Exchange over EWS and NTLM",
+  "skills": "./skills/",
+  "extensions": {
+    "com.openai": { "onboardingSkill": "./skills/setup/SKILL.md" }
+  },
+  "mcpServers": "./.mcp.json",
+  "hooks": "./hooks/hooks.json",
+  "interface": {
+    "displayName": "Mail Assistant · Exchange",
+    "shortDescription": "Search and organize Exchange mail, and save drafts",
+    "longDescription": "Use @mail to activate Exchange tools in the current Codex conversation. Read and organize permitted folders, analyze mail or save drafts for review in Outlook.",
+    "category": "Productivity",
+    "capabilities": ["Read", "Write"],
+    "defaultPrompt": ["@mail 列出可读文件夹", "@mail 汇总最近七天的邮件和待办事项"],
+    "composerIcon": "./assets/icon.svg",
+    "logo": "./assets/icon.svg"
+  }
+}

@@ -129,6 +129,10 @@ export function registerExchangeRoutes(
     config,
     env = process.env,
     clientFactory = createEwsClient,
+    initialState = defaultState,
+    credentialContext = () => ctx,
+    serializeActivityWrites,
+    serializeStateWrites = (write) => write(),
   },
 ) {
   const webServer = getService(ctx, 'webServer')
@@ -136,7 +140,7 @@ export function registerExchangeRoutes(
     return () => {}
   }
 
-  const activityLogger = createActivityLogger(activityPath, { auditPath })
+  const activityLogger = createActivityLogger(activityPath, { auditPath, serializeWrites: serializeActivityWrites })
   const disposers = []
 
   const registerRoute = (label, route) => {
@@ -161,10 +165,8 @@ export function registerExchangeRoutes(
         return
       }
       try {
-        const [state, passDesc] = await Promise.all([
-          readState(statePath),
-          describePassword(ctx, env),
-        ])
+        const state = await readState(statePath, initialState)
+        const passDesc = await describePassword(credentialContext(state.account), env)
         sendJson(res, 200, {
           ok: true,
           version: state.version,
@@ -207,7 +209,7 @@ export function registerExchangeRoutes(
       if (!body) return
 
       try {
-        const current = await readState(statePath)
+        const current = await readState(statePath, initialState)
         const serverUrl = validateServerUrl(
           typeof body.serverUrl === 'string' && body.serverUrl.trim()
             ? body.serverUrl
@@ -220,7 +222,7 @@ export function registerExchangeRoutes(
         const submittedPassword = typeof body.password === 'string' && body.password.length > 0
           ? body.password
           : undefined
-        const password = submittedPassword ?? (await getPassword(ctx, env))
+        const password = submittedPassword ?? (await getPassword(credentialContext({ serverUrl, email, domain, username }), env))
 
         if (!password) {
           throw new ExchangeError(ERROR_CODES.AUTH_001, '请输入 Exchange 密码或先保存密码后再连接')
@@ -265,75 +267,79 @@ export function registerExchangeRoutes(
       if (!body) return
 
       try {
-        const current = await readState(statePath)
-        let nextState
-        if (body.reset === true) {
-          const def = defaultState()
-          nextState = {
-            version: def.version,
-            account: current.account,
-            access: def.access,
-            ui: current.ui,
-          }
-        } else {
-          const nextAccount = {
-            serverUrl: typeof body.account?.serverUrl === 'string'
-              ? body.account.serverUrl.trim()
-              : current.account.serverUrl,
-            email: typeof body.account?.email === 'string'
-              ? body.account.email.trim()
-              : current.account.email,
-            domain: typeof body.account?.domain === 'string'
-              ? body.account.domain.trim()
-              : current.account.domain,
-            username: typeof body.account?.username === 'string'
-              ? body.account.username.trim()
-              : current.account.username,
-          }
-          if (nextAccount.serverUrl) {
-            validateServerUrl(nextAccount.serverUrl)
+        const savedSettings = await serializeStateWrites(async () => {
+          const current = await readState(statePath, initialState)
+          let nextState
+          if (body.reset === true) {
+            const def = initialState()
+            nextState = {
+              version: def.version,
+              account: current.account,
+              access: def.access,
+              ui: current.ui,
+            }
+          } else {
+            const nextAccount = {
+              serverUrl: typeof body.account?.serverUrl === 'string'
+                ? body.account.serverUrl.trim()
+                : current.account.serverUrl,
+              email: typeof body.account?.email === 'string'
+                ? body.account.email.trim()
+                : current.account.email,
+              domain: typeof body.account?.domain === 'string'
+                ? body.account.domain.trim()
+                : current.account.domain,
+              username: typeof body.account?.username === 'string'
+                ? body.account.username.trim()
+                : current.account.username,
+            }
+            if (nextAccount.serverUrl) {
+              validateServerUrl(nextAccount.serverUrl)
+            }
+
+            const nextAccess = {
+              mode: body.access?.mode === 'whitelist' || body.access?.mode === 'blacklist'
+                ? body.access.mode
+                : current.access.mode,
+              folders: Array.isArray(body.access?.folders)
+                ? body.access.folders
+                : current.access.folders,
+              emergencyLock: typeof body.access?.emergencyLock === 'boolean'
+                ? body.access.emergencyLock
+                : current.access.emergencyLock,
+            }
+
+            const nextUi = {
+              showSidebarEntry: typeof body.ui?.showSidebarEntry === 'boolean'
+                ? body.ui.showSidebarEntry
+                : current.ui.showSidebarEntry,
+            }
+
+            nextState = {
+              version: current.version,
+              account: nextAccount,
+              access: nextAccess,
+              ui: nextUi,
+            }
           }
 
-          const nextAccess = {
-            mode: body.access?.mode === 'whitelist' || body.access?.mode === 'blacklist'
-              ? body.access.mode
-              : current.access.mode,
-            folders: Array.isArray(body.access?.folders)
-              ? body.access.folders
-              : current.access.folders,
-            emergencyLock: typeof body.access?.emergencyLock === 'boolean'
-              ? body.access.emergencyLock
-              : current.access.emergencyLock,
+          const credentialHost = credentialContext(nextState.account)
+          if (body.clearPassword === true) {
+            await clearPassword(credentialHost)
+          } else if (typeof body.password === 'string' && body.password.length > 0) {
+            await setPassword(credentialHost, body.password)
           }
 
-          const nextUi = {
-            showSidebarEntry: typeof body.ui?.showSidebarEntry === 'boolean'
-              ? body.ui.showSidebarEntry
-              : current.ui.showSidebarEntry,
+          const saved = await writeState(statePath, nextState)
+          const passDesc = await describePassword(credentialHost, env)
+          return {
+            ok: true,
+            state: saved,
+            passwordSet: passDesc.configured,
+            passwordSource: passDesc.source,
           }
-
-          nextState = {
-            version: current.version,
-            account: nextAccount,
-            access: nextAccess,
-            ui: nextUi,
-          }
-        }
-
-        if (body.clearPassword === true) {
-          await clearPassword(ctx)
-        } else if (typeof body.password === 'string' && body.password.length > 0) {
-          await setPassword(ctx, body.password)
-        }
-
-        const saved = await writeState(statePath, nextState)
-        const passDesc = await describePassword(ctx, env)
-        sendJson(res, 200, {
-          ok: true,
-          state: saved,
-          passwordSet: passDesc.configured,
-          passwordSource: passDesc.source,
         })
+        sendJson(res, 200, savedSettings)
       } catch (err) {
         const mapped = err instanceof ExchangeError ? err : mapEwsError(err)
         sendJson(res, httpStatusForError(mapped), {

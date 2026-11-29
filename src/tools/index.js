@@ -126,11 +126,13 @@ export function createExchangeTools({
   auditPath,
   activityPath = join(dirname(auditPath), 'activity.jsonl'),
   clientFactory = createEwsClient,
-  getPasswordFn = getPassword,
+  getPasswordFn = (host) => getPassword(host),
+  initialState,
+  serializeActivityWrites,
   nowFn = () => new Date(),
 }) {
   const audit = createAuditLogger(auditPath)
-  const activity = createActivityLogger(activityPath)
+  const activity = createActivityLogger(activityPath, { serializeWrites: serializeActivityWrites })
 
   async function buildClientFromState(state) {
     const serverUrl = state.account?.serverUrl
@@ -140,11 +142,11 @@ export function createExchangeTools({
         '尚未配置 Exchange 账号信息，请先在 Mail Assistant 设置页填写 EWS 地址与账号',
       )
     }
-    const password = await getPasswordFn(ctx)
+    const password = await getPasswordFn(ctx, state.account)
     if (!password) {
       throw new ExchangeError(
         ERROR_CODES.AUTH_001,
-        '未配置 Exchange 密码，请在 Mail Assistant 设置页设置密码或配置 DSH_EXCHANGE_PASSWORD',
+        '未配置 Exchange 密码，请在 Mail Assistant 设置页检查凭据',
       )
     }
     return clientFactory({
@@ -168,7 +170,7 @@ export function createExchangeTools({
     let activitySummary = summary && typeof summary === 'object' ? { ...summary } : {}
 
     try {
-      const state = await readState(statePath)
+      const state = await readState(statePath, initialState)
       const result = await handler({
         state,
         getClient: () => buildClientFromState(state),
@@ -269,6 +271,11 @@ export function createExchangeTools({
           summary: { readableOnly: Boolean(args.readable_only) },
           signal: exec.signal,
           async handler({ state, getClient, setAuditMeta, setActivitySummary }) {
+            if (state.access.emergencyLock) {
+              throw new ExchangeError(ERROR_CODES.PERM_001, '邮箱访问已处于紧急锁定状态，Agent 无权列出文件夹', {
+                reason: 'emergency_lock',
+              })
+            }
             const ewsClient = await getClient()
             const res = await listFolders({
               ewsClient,

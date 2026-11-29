@@ -2000,7 +2000,7 @@ window.__ModuleLoader__.load({
         try {
           const payload = {
             account: { serverUrl, email, domain, username },
-            access: { mode, folders: selectedFolders, emergencyLock },
+            access: { mode, folders: selectedFolders },
           };
           if (passwordSource !== 'env' && editingPassword && passwordInput) {
             payload.password = passwordInput;
@@ -2017,6 +2017,7 @@ window.__ModuleLoader__.load({
           }
           const nextSet = Boolean(data.passwordSet);
           const nextSource = data.passwordSource || 'none';
+          setEmergencyLock(data.state?.access?.emergencyLock ?? emergencyLock);
           setPasswordSet(nextSet);
           setPasswordSource(nextSource);
           setEditingPassword(!nextSet && nextSource !== 'env');
@@ -2055,9 +2056,10 @@ window.__ModuleLoader__.load({
             setFeedback({ scope: 'bottom', tone: 'err', text: formatApiError(data, resp.status, t) });
             return;
           }
-          setMode('blacklist');
+          const resetMode = data.state?.access?.mode ?? (props.standalone ? 'whitelist' : 'blacklist');
+          setMode(resetMode);
           setModeFolders({ whitelist: [], blacklist: [] });
-          setEmergencyLock(false);
+          setEmergencyLock(Boolean(data.state?.access?.emergencyLock));
           setConfirmingReset(false);
           setSavedSnapshot(
             makeFormSnapshot({
@@ -2065,7 +2067,7 @@ window.__ModuleLoader__.load({
               email,
               domain,
               username,
-              mode: 'blacklist',
+              mode: resetMode,
               folders: [],
             }),
           );
@@ -2831,8 +2833,7 @@ window.__ModuleLoader__.load({
                   ),
           ),
         ),
-        // Left Sidebar Shortcut visibility toggle (instant sync across Settings, Plugins, and Sidebar Main Page)
-        h(
+        !props.standalone && h(
           'section',
           { className: 'dsh-ex-card' },
           h(
@@ -2972,6 +2973,30 @@ window.__ModuleLoader__.load({
 
     return {
       inject: ['slots', 'locale'],
+      standalonePanel(language) {
+        const chinese = String(language).toLowerCase().startsWith('zh');
+        const dictionary = chinese ? {
+          ...DICTIONARIES.zh,
+          passwordSetCred: '已设置（本机凭据文件）',
+          passwordClearedOk: '已清除此账号的本机密码。',
+          passwordPlaceholder: '输入 Exchange 密码',
+          limitsTitle: '当前运行时上限',
+          historyPrivacyNote: '操作历史保存在本机，最多显示最近 500 条。',
+          resetConfirmText: '恢复空白名单并关闭紧急锁定？目录需要重新勾选。',
+          resetSuccess: '已恢复空白名单。',
+        } : {
+          ...DICTIONARIES.en,
+          passwordSetCred: 'Configured (local credential file)',
+          passwordClearedOk: 'Local password removed for this account.',
+          passwordPlaceholder: 'Enter Exchange password',
+          historyPrivacyNote: 'Stored on this device. Shows the latest 500 activity records.',
+          resetConfirmText: 'Restore the empty allowlist and turn off Emergency Lock? You can select folders again afterwards.',
+          resetSuccess: 'Restored the empty allowlist.',
+        };
+        const t = (key, params = {}) => (dictionary[key] || key)
+          .replace(/\{(\w+)\}/g, (placeholder, name) => params[name] ?? placeholder);
+        return h(ExchangeSettingsPanel, { t, standalone: true });
+      },
       __toggleFolderSelection: toggleFolderSelection,
       __sortFolderPaths: sortFolderPaths,
       __getAncestorBlockedPath: getAncestorBlockedPath,

@@ -71,8 +71,8 @@ npm ci
 ### 方式一：打包后安装
 
 ```bash
-npm pack
-dsh plugin --profile web add ./local-dsh-exchange-1.4.0.tgz
+npm run pack:release
+dsh plugin --profile web add ./Mail-Assistant-DSH-0.2.3-alpha.2-v1.4.0.tgz
 ```
 
 ### 方式二：从本地源码目录安装

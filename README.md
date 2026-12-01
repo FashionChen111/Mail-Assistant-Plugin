@@ -71,8 +71,8 @@ npm ci
 ### Option 1: Pack and install
 
 ```bash
-npm pack
-dsh plugin --profile web add ./local-dsh-exchange-1.4.0.tgz
+npm run pack:release
+dsh plugin --profile web add ./Mail-Assistant-DSH-0.2.3-alpha.2-v1.4.0.tgz
 ```
 
 ### Option 2: Install from the local directory

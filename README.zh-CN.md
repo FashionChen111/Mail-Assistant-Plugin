@@ -83,10 +83,10 @@
 
 ### 方式一：通过 GitHub Release 插件包安装（推荐）
 
-前往 [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) 下载 `local-dsh-exchange-1.4.0.tgz`，然后执行：
+前往 [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) 下载 `Mail-Assistant-DSH-0.2.2-rc.3-v1.4.0.tgz`（或在本地执行 `npm run pack:release` 生成），然后执行：
 
 ```bash
-dsh plugin --profile <你的profile名称> add ./local-dsh-exchange-1.4.0.tgz
+dsh plugin --profile <你的profile名称> add ./Mail-Assistant-DSH-0.2.2-rc.3-v1.4.0.tgz
 ```
 
 ### 方式二：从本地源码目录安装

@@ -79,14 +79,14 @@ Select the branch that matches your DeepSeek Harness (DSH) host version:
 
 ## Installation
 
-> The instructions below apply to `main` / `0.2.2-rc3` (DSH `>=0.2.2-rc.3 <0.3.0`). If you use DSH `0.2.3-alpha.2`, switch to [`0.2.3-alpha.2`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.3-alpha.2) first and follow that branch's README (`npm ci` + `npm pack` or local directory install).
+> The instructions below apply to `main` / `0.2.2-rc3` (DSH `>=0.2.2-rc.3 <0.3.0`). If you use DSH `0.2.3-alpha.2`, switch to [`0.2.3-alpha.2`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.3-alpha.2) first and follow that branch's README (`npm ci` + `npm run pack:release` or local directory install).
 
 ### Option 1: From GitHub Release Tarball (Recommended)
 
-Download `local-dsh-exchange-1.4.0.tgz` from the [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) page, then run:
+Download `Mail-Assistant-DSH-0.2.2-rc.3-v1.4.0.tgz` from the [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) page (or build it locally via `npm run pack:release`), then run:
 
 ```bash
-dsh plugin --profile <your-profile> add ./local-dsh-exchange-1.4.0.tgz
+dsh plugin --profile <your-profile> add ./Mail-Assistant-DSH-0.2.2-rc.3-v1.4.0.tgz
 ```
 
 ### Option 2: From Local Source Directory

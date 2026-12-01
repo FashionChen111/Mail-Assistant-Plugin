@@ -1,0 +1,83 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { promisify } from 'node:util'
+import { formatReleaseTarballName, resolveDshVersion } from '../../scripts/pack.mjs'
+
+const execFileAsync = promisify(execFile)
+const ROOT = resolve(import.meta.dirname, '../..')
+
+test('resolveDshVersion and formatReleaseTarballName build Mail-Assistant-DSH-<dsh>-v<ver>.tgz', () => {
+  assert.equal(
+    resolveDshVersion({
+      version: '1.4.0',
+      engines: { dsh: '>=0.2.2-rc.3 <0.3.0' },
+      devDependencies: { '@deepseek-ai/dsh-tools': '0.2.2-rc.3' },
+    }),
+    '0.2.2-rc.3',
+  )
+  assert.equal(
+    resolveDshVersion({
+      version: '1.4.0',
+      engines: { dsh: '0.2.3-alpha.2' },
+    }),
+    '0.2.3-alpha.2',
+  )
+  assert.equal(
+    resolveDshVersion({
+      version: '1.4.0',
+      engines: { dsh: '>=0.2.2-rc.3 <0.3.0' },
+    }),
+    '0.2.2-rc.3',
+  )
+  assert.equal(
+    formatReleaseTarballName({
+      version: '1.4.0',
+      engines: { dsh: '>=0.2.2-rc.3 <0.3.0' },
+      devDependencies: { '@deepseek-ai/dsh-tools': '0.2.2-rc.3' },
+    }),
+    'Mail-Assistant-DSH-0.2.2-rc.3-v1.4.0.tgz',
+  )
+  assert.equal(
+    formatReleaseTarballName({
+      version: '1.4.1',
+      engines: { dsh: '0.2.3-alpha.2' },
+      devDependencies: { '@deepseek-ai/dsh-tools': '0.2.3-alpha.2' },
+    }),
+    'Mail-Assistant-DSH-0.2.3-alpha.2-v1.4.1.tgz',
+  )
+  assert.throws(() => resolveDshVersion({ version: '1.4.0' }), /DSH version/i)
+})
+
+test('package.json exposes pack:release and READMEs document the Mail-Assistant-DSH tarball naming', async () => {
+  const pkg = JSON.parse(await readFile(resolve(ROOT, 'package.json'), 'utf8'))
+  assert.equal(pkg.scripts['pack:release'], 'node scripts/pack.mjs')
+  const expectedName = formatReleaseTarballName(pkg)
+
+  for (const file of ['README.md', 'README.zh-CN.md']) {
+    const text = await readFile(resolve(ROOT, file), 'utf8')
+    assert.ok(text.includes(expectedName), `${file} should reference ${expectedName}`)
+    assert.doesNotMatch(text, /local-dsh-exchange-\d+\.\d+\.\d+\.tgz/, `${file} should not use legacy local-dsh-exchange-*.tgz naming`)
+  }
+})
+
+test('scripts/pack.mjs builds a cleanly named tarball in --pack-destination without leaving temp artifacts', async () => {
+  const pkg = JSON.parse(await readFile(resolve(ROOT, 'package.json'), 'utf8'))
+  const expectedName = formatReleaseTarballName(pkg)
+  const outDir = await mkdtemp(join(tmpdir(), 'mail-assistant-pack-test-'))
+  try {
+    const { stdout } = await execFileAsync(process.execPath, [resolve(ROOT, 'scripts/pack.mjs'), '--pack-destination', outDir], {
+      cwd: ROOT,
+    })
+    assert.ok(stdout.includes(expectedName))
+    const entries = await readdir(outDir)
+    assert.deepEqual(entries, [expectedName])
+    const info = await stat(join(outDir, expectedName))
+    assert.ok(info.size > 10_000)
+  } finally {
+    await rm(outDir, { recursive: true, force: true })
+  }
+})

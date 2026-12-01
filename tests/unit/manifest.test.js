@@ -23,10 +23,41 @@ test('package.json declares valid DSH 0.2.2-rc.3 bundle and client manifest', as
 })
 
 test('locale/en.json, locale/zh.json, cordis.patch.yml, and icon.svg satisfy DSH metadata rules', async () => {
+  const pkg = JSON.parse(await readFile(resolve(ROOT, 'package.json'), 'utf8'))
   const en = JSON.parse(await readFile(resolve(ROOT, 'locale/en.json'), 'utf8'))
   const zh = JSON.parse(await readFile(resolve(ROOT, 'locale/zh.json'), 'utf8'))
   assert.ok(en.meta.title && en.meta.description)
   assert.ok(zh.meta.title && zh.meta.description)
+  assert.equal(en.meta.detail, 'docs/DETAIL.md')
+  assert.equal(zh.meta.detail, 'docs/DETAIL.zh.md')
+  assert.ok(Array.isArray(pkg.files))
+  assert.ok(pkg.files.includes(en.meta.detail))
+  assert.ok(pkg.files.includes(zh.meta.detail))
+  assert.ok(!pkg.files.includes('docs'), 'package.json files should package detail docs without leaking internal docs/ specs')
+
+  for (const detailRelPath of [en.meta.detail, zh.meta.detail]) {
+    assert.equal(typeof detailRelPath, 'string')
+    assert.ok(!detailRelPath.includes('\\') && !/^[A-Za-z][A-Za-z\d+.-]*:/u.test(detailRelPath))
+    assert.ok(!detailRelPath.split('/').some((seg) => seg === '' || seg === '.' || seg === '..'))
+    assert.match(detailRelPath, /\.(?:md|markdown)$/iu)
+    const detailStat = await stat(resolve(ROOT, detailRelPath))
+    assert.ok(detailStat.size > 0 && detailStat.size <= 1024 * 1024)
+  }
+
+  const enDetail = await readFile(resolve(ROOT, en.meta.detail), 'utf8')
+  const zhDetail = await readFile(resolve(ROOT, zh.meta.detail), 'utf8')
+  for (const doc of [enDetail, zhDetail]) {
+    assert.doesNotMatch(doc, /<div\b|<img\b/i, 'detail doc should be pure Markdown without raw HTML omitted by DSH')
+    assert.doesNotMatch(doc, /img\.shields\.io/i, 'detail doc should avoid external badge images')
+    assert.doesNotMatch(doc, /\.\/README(?:\.zh-CN)?\.md/, 'detail doc should avoid relative README links')
+    assert.match(doc, /@mail/)
+  }
+  assert.match(zhDetail, /[\u4e00-\u9fff]/)
+  assert.match(zhDetail, /仅草稿|草稿箱/)
+  assert.match(zhDetail, /操作历史/)
+  assert.match(enDetail, /Draft-only|Drafts/i)
+  assert.match(enDetail, /Activity History/i)
+
   const patch = await readFile(resolve(ROOT, 'cordis.patch.yml'), 'utf8')
   assert.match(patch, /id:\s*dsh-exchange/)
   assert.match(patch, /name:\s*['"]@local\/dsh-exchange['"]/)
@@ -37,7 +68,7 @@ test('locale/en.json, locale/zh.json, cordis.patch.yml, and icon.svg satisfy DSH
   assert.doesNotMatch(iconBuf, /<script|<style|<text|<image|foreignObject/i)
 })
 
-test('README.md and README.zh-CN.md cross-link with Shields.io badges and are packaged in package.json files', async () => {
+test('README.md and README.zh-CN.md cross-link with Shields.io badges, exclude dropped 0.2.0-rc.1, and are packaged in package.json files', async () => {
   const pkg = JSON.parse(await readFile(resolve(ROOT, 'package.json'), 'utf8'))
   assert.ok(Array.isArray(pkg.files) && pkg.files.includes('README.md') && pkg.files.includes('README.zh-CN.md'))
 
@@ -46,7 +77,13 @@ test('README.md and README.zh-CN.md cross-link with Shields.io badges and are pa
   assert.match(enReadme, /README\.zh-CN\.md/)
   assert.match(enReadme, /img\.shields\.io/)
   assert.match(enReadme, /Activity History/i)
+  assert.match(enReadme, /0\.2\.2-rc\.3/)
+  assert.match(enReadme, /0\.2\.3-alpha\.2/)
+  assert.doesNotMatch(enReadme, /0\.2\.0-rc\.?1/)
   assert.match(zhReadme, /README\.md/)
   assert.match(zhReadme, /img\.shields\.io/)
   assert.match(zhReadme, /操作历史/)
+  assert.match(zhReadme, /0\.2\.2-rc\.3/)
+  assert.match(zhReadme, /0\.2\.3-alpha\.2/)
+  assert.doesNotMatch(zhReadme, /0\.2\.0-rc\.?1/)
 })

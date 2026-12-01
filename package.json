@@ -24,6 +24,8 @@
     "cordis.patch.yml",
     "icon.svg",
     "locale/*.json",
+    "docs/DETAIL.md",
+    "docs/DETAIL.zh.md",
     "src/**/*.js",
     "README.md",
     "README.zh-CN.md"

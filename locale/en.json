@@ -1,6 +1,7 @@
 {
   "meta": {
     "title": "Mail Assistant",
-    "description": "On-premises Exchange (EWS + NTLM) mail assistant with folder privacy controls, thread & Jira/todo insights, and draft-only composition via @mail."
+    "description": "On-premises Exchange (EWS + NTLM) mail assistant with folder privacy controls, thread & Jira/todo insights, and draft-only composition via @mail.",
+    "detail": "docs/DETAIL.md"
   }
 }

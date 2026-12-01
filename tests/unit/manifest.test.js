@@ -8,7 +8,7 @@ const ROOT = resolve(import.meta.dirname, '../..')
 test('package.json declares valid DSH 0.2.3-alpha.2 bundle and client manifest', async () => {
   const pkg = JSON.parse(await readFile(resolve(ROOT, 'package.json'), 'utf8'))
   assert.equal(pkg.name, '@local/dsh-exchange')
-  assert.equal(pkg.version, '1.4.0')
+  assert.equal(pkg.version, '1.4.1')
   assert.equal(pkg.type, 'module')
   assert.equal(pkg.engines.dsh, '0.2.3-alpha.2')
   assert.equal(pkg.engines.node, '^24.22.3 || >=26.13.1')

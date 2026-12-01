@@ -72,7 +72,7 @@ npm ci
 
 ```bash
 npm run pack:release
-dsh plugin --profile web add ./Mail-Assistant-DSH-0.2.3-alpha.2-v1.4.0.tgz
+dsh plugin --profile web add ./Mail-Assistant-DSH-0.2.3-alpha.2-v1.4.1.tgz
 ```
 
 ### Option 2: Install from the local directory

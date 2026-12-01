@@ -75,8 +75,21 @@ test('scripts/pack.mjs builds a cleanly named tarball in --pack-destination with
     assert.ok(stdout.includes(expectedName))
     const entries = await readdir(outDir)
     assert.deepEqual(entries, [expectedName])
-    const info = await stat(join(outDir, expectedName))
-    assert.ok(info.size > 10_000)
+    const tarballPath = join(outDir, expectedName)
+    const info = await stat(tarballPath)
+    assert.ok(info.size > 100_000, 'packed tarball should include pre-bundled dist/ews.cjs')
+
+    const { stdout: tarList } = await execFileAsync('tar', ['-tzf', tarballPath], { cwd: ROOT })
+    const files = tarList.trim().split('\n')
+    assert.ok(files.includes('package/dist/ews.cjs'), 'tarball must include package/dist/ews.cjs')
+    assert.ok(files.includes('package/dist/ews-notices.txt'), 'tarball must include package/dist/ews-notices.txt')
+
+    const { stdout: packedPkgRaw } = await execFileAsync('tar', ['-xOf', tarballPath, 'package/package.json'], { cwd: ROOT })
+    const packedPkg = JSON.parse(packedPkgRaw)
+    assert.equal(packedPkg.dependencies, undefined, 'tarball package.json must have zero runtime dependencies')
+
+    const { stdout: packedConnSrc } = await execFileAsync('tar', ['-xOf', tarballPath, 'package/src/ews/connection.js'], { cwd: ROOT })
+    assert.match(packedConnSrc, /from ['"]\.\.\/\.\.\/dist\/ews\.cjs['"]/)
   } finally {
     await rm(outDir, { recursive: true, force: true })
   }

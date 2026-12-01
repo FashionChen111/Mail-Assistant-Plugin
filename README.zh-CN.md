@@ -33,12 +33,12 @@
 
 | 目标 DSH 版本 | 对应分支 | Node.js 要求 | Tag 与说明 |
 | :--- | :--- | :--- | :--- |
-| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) / [`0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.2-rc3) | `^22.19.0 \|\| >=24` | `v1.4.1` — `main` 为主力开发主干；`0.2.2-rc3` 锁定 `0.2.2-rc.3` 兼容版本 |
+| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) / [`0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.2-rc3) | `^22.19.0 \|\| >=24` | `v1.4.1` — `main` 为主力开发主干；`0.2.2-rc3` 锁定 `0.2.2-rc.3` 兼容版本（预打包 EWS，零运行时外部依赖） |
 | **`0.2.3-alpha.2`** | [`0.2.3-alpha.2`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.3-alpha.2) | `^24.22.3 \|\| >=26.13.1` | `v1.4.1-dsh-0.2.3-alpha.2` — 面向 DSH `0.2.3-alpha.2` 的适配分支（Cordis 4.2 alpha、宿主路由认证、预打包 EWS） |
 
 > **克隆后切换对应分支：**
 > ```bash
-> git switch 0.2.2-rc3       # 对应 DSH 0.2.2-rc.3（锁定版本）
+> git switch 0.2.2-rc3       # 对应 DSH 0.2.2-rc.3（锁定版本，npm install 自动构建预打包 EWS）
 > git switch 0.2.3-alpha.2   # 对应 DSH 0.2.3-alpha.2（需执行 npm ci 构建预打包 EWS）
 > ```
 > 若使用 `0.2.3-alpha.2`，切到对应分支后请按该分支下的 `README.zh-CN.md` 步骤安装。

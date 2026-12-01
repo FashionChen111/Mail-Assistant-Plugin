@@ -11,8 +11,12 @@ test('package.json declares valid DSH 0.2.2-rc.3 bundle and client manifest', as
   assert.equal(pkg.version, '1.4.1')
   assert.equal(pkg.type, 'module')
   assert.equal(pkg.engines.dsh, '>=0.2.2-rc.3 <0.3.0')
-  assert.equal(pkg.dependencies['ews-javascript-api'], '0.15.3')
-  assert.ok(pkg.dependencies['@ewsjs/xhr'])
+  assert.equal(pkg.dependencies, undefined)
+  assert.equal(pkg.devDependencies['ews-javascript-api'], '0.15.3')
+  assert.equal(pkg.devDependencies.esbuild, '0.28.2')
+  assert.ok(pkg.files.includes('dist/ews.cjs'))
+  assert.ok(pkg.files.includes('dist/ews-notices.txt'))
+  assert.equal(pkg.scripts.prepare, 'node scripts/build-ews.mjs')
   assert.equal(pkg.dsh.bundle.patch, './cordis.patch.yml')
   assert.equal(pkg.dsh.client.platform, 'web')
   assert.equal(pkg.exports['.'], './index.js')
@@ -20,6 +24,10 @@ test('package.json declares valid DSH 0.2.2-rc.3 bundle and client manifest', as
   assert.equal(pkg.exports['./locale/*.json'], './locale/*.json')
   assert.equal(pkg.exports['./icon'], './icon.svg')
   assert.equal(pkg.exports['./package.json'], './package.json')
+
+  const connectionSrc = await readFile(resolve(ROOT, 'src/ews/connection.js'), 'utf8')
+  assert.match(connectionSrc, /from ['"]\.\.\/\.\.\/dist\/ews\.cjs['"]/)
+  assert.doesNotMatch(connectionSrc, /from ['"](?:ews-javascript-api|@ewsjs\/xhr)['"]/)
 })
 
 test('locale/en.json, locale/zh.json, cordis.patch.yml, and icon.svg satisfy DSH metadata rules', async () => {

@@ -33,12 +33,12 @@ Select the branch that matches your DeepSeek Harness (DSH) host version:
 
 | Target DSH Version | Branch | Node.js | Tag & Notes |
 | :--- | :--- | :--- | :--- |
-| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) / [`0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.2-rc3) | `^22.19.0 \|\| >=24` | `v1.4.1` — `main` is the active development trunk; `0.2.2-rc3` pins the `0.2.2-rc.3` compatibility line |
+| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) / [`0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.2-rc3) | `^22.19.0 \|\| >=24` | `v1.4.1` — `main` is the active development trunk; `0.2.2-rc3` pins the `0.2.2-rc.3` compatibility line (pre-bundled EWS, zero runtime npm dependencies) |
 | **`0.2.3-alpha.2`** | [`0.2.3-alpha.2`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.3-alpha.2) | `^24.22.3 \|\| >=26.13.1` | `v1.4.1-dsh-0.2.3-alpha.2` — adaptation for DSH `0.2.3-alpha.2` (Cordis 4.2 alpha, host route auth, pre-bundled EWS) |
 
 > **Switching branches after cloning:**
 > ```bash
-> git switch 0.2.2-rc3       # DSH 0.2.2-rc.3 (pinned)
+> git switch 0.2.2-rc3       # DSH 0.2.2-rc.3 (pinned; npm install builds pre-bundled EWS)
 > git switch 0.2.3-alpha.2   # DSH 0.2.3-alpha.2 (requires npm ci to build bundled EWS)
 > ```
 > For `0.2.3-alpha.2`, please follow the installation instructions in that branch's `README.md`.

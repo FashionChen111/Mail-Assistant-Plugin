@@ -33,7 +33,7 @@ Select the branch that matches your DeepSeek Harness (DSH) host version:
 
 | Target DSH Version | Branch | Node.js | Tag & Notes |
 | :--- | :--- | :--- | :--- |
-| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) / [`0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.2-rc3) | `^22.19.0 \|\| >=24` | `v1.4.1` — `main` is the active development trunk; `0.2.2-rc3` pins the `0.2.2-rc.3` compatibility line (pre-bundled EWS, zero runtime npm dependencies) |
+| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) / [`0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.2-rc3) | `^22.19.0 \|\| >=24` | `v1.4.2` — `main` is the active development trunk; `0.2.2-rc3` pins the `0.2.2-rc.3` compatibility line (pre-bundled EWS, zero runtime npm dependencies) |
 | **`0.2.3-alpha.2`** | [`0.2.3-alpha.2`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.3-alpha.2) | `^24.22.3 \|\| >=26.13.1` | `v1.4.1-dsh-0.2.3-alpha.2` — adaptation for DSH `0.2.3-alpha.2` (Cordis 4.2 alpha, host route auth, pre-bundled EWS) |
 
 > **Switching branches after cloning:**
@@ -83,10 +83,10 @@ Select the branch that matches your DeepSeek Harness (DSH) host version:
 
 ### Option 1: From GitHub Release Tarball (Recommended)
 
-Download `Mail-Assistant-DSH-0.2.2-rc.3-v1.4.1.tgz` from the [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) page (or build it locally via `npm run pack:release`), then run:
+Download `Mail-Assistant-DSH-0.2.2-rc.3-v1.4.2.tgz` from the [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) page (or build it locally via `npm run pack:release`), then run:
 
 ```bash
-dsh plugin --profile <your-profile> add ./Mail-Assistant-DSH-0.2.2-rc.3-v1.4.1.tgz
+dsh plugin --profile <your-profile> add ./Mail-Assistant-DSH-0.2.2-rc.3-v1.4.2.tgz
 ```
 
 ### Option 2: From Local Source Directory

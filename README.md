@@ -83,10 +83,23 @@ Select the branch that matches your DeepSeek Harness (DSH) host version:
 
 ### Option 1: From GitHub Release Tarball (Recommended)
 
-Download `Mail-Assistant-DSH-0.2.2-rc.3-v1.4.2.tgz` from the [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) page (or build it locally via `npm run pack:release`), then run:
+Download `Mail-Assistant-DSH-0.2.2-rc.3-v1.4.2.tgz` from the [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) page (or build it locally via `npm run pack:release`), then install using either method below:
+
+#### 1. Via DSH Web UI (Recommended)
+
+1. Open **Plugins → Add plugin** in the DSH Web UI.
+2. Enter the **full absolute path** to the downloaded `.tgz` file, for example:
+   ```text
+   /Users/<your-username>/Downloads/Mail-Assistant-DSH-0.2.2-rc.3-v1.4.2.tgz
+   ```
+   > **Note:** Do **not** use a tilde prefix (`~/Downloads/...`). The Web UI input does not expand `~` like a shell and will treat it as an npm package name (`not a package name the registry accepts`).
+3. Leave the **Registry / Install source** on its default option (**npm official registry** or **China mirror**) — do **not** switch to **Custom URL**. Because EWS is pre-bundled with zero runtime npm dependencies, installation does not fetch external packages from any registry.
+4. Click **Install / Add**. When upgrading from an older version, uninstall the previous version first before installing the new `.tgz` (your Exchange configuration, folder ACLs, credentials, and activity history live in separate local storage and are preserved across reinstalls).
+
+#### 2. Via CLI
 
 ```bash
-dsh plugin --profile <your-profile> add ./Mail-Assistant-DSH-0.2.2-rc.3-v1.4.2.tgz
+dsh plugin --profile <your-profile> add /path/to/Mail-Assistant-DSH-0.2.2-rc.3-v1.4.2.tgz
 ```
 
 ### Option 2: From Local Source Directory
@@ -98,7 +111,7 @@ npm install
 dsh plugin --profile <your-profile> add "$(pwd)"
 ```
 
-Or in the DSH Web UI: open **Plugins → Add plugin** and select the local directory or `.tgz` package.
+In the DSH Web UI (**Plugins → Add plugin**), you can also enter the full absolute path to a local source directory after running `npm install`.
 
 ### Verify Composition
 

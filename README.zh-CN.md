@@ -83,10 +83,23 @@
 
 ### 方式一：通过 GitHub Release 插件包安装（推荐）
 
-前往 [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) 下载 `Mail-Assistant-DSH-0.2.2-rc.3-v1.4.2.tgz`（或在本地执行 `npm run pack:release` 生成），然后执行：
+前往 [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) 下载 `Mail-Assistant-DSH-0.2.2-rc.3-v1.4.2.tgz`（或在本地执行 `npm run pack:release` 生成），然后按以下任一方式安装：
+
+#### 1. 通过 DSH Web 端图形界面安装（推荐）
+
+1. 打开 DSH 左上角 **插件 → 添加插件**。
+2. 在插件包名/路径输入框中填入该 `.tgz` 文件的**完整绝对路径**，例如：
+   ```text
+   /Users/<你的用户名>/Downloads/Mail-Assistant-DSH-0.2.2-rc.3-v1.4.2.tgz
+   ```
+   > **注意**：请勿使用 `~/` 简写（如 `~/Downloads/...`）。Web 端输入框不会自动展开 `~`，以 `~/` 开头会被当成 npm 包名校验并提示 `not a package name the registry accepts`。
+3. 下方的 **安装源** 保持默认（**npm 官方源** 或 **中国大陆镜像源**）即可，**不要切换到「自定义地址」**——本插件已预打包 EWS，运行时外部 npm 依赖为 0，安装时无需从远程源拉取依赖。
+4. 点击 **安装 / 添加** 即可生效。若此前已安装旧版本，请先在「已安装插件」中**卸载旧版**再安装新版（邮箱配置、权限规则、凭据与操作历史独立保存在本地数据目录中，卸载重装不会丢失）。
+
+#### 2. 通过命令行安装
 
 ```bash
-dsh plugin --profile <你的profile名称> add ./Mail-Assistant-DSH-0.2.2-rc.3-v1.4.2.tgz
+dsh plugin --profile <你的profile名称> add /path/to/Mail-Assistant-DSH-0.2.2-rc.3-v1.4.2.tgz
 ```
 
 ### 方式二：从本地源码目录安装
@@ -98,7 +111,7 @@ npm install
 dsh plugin --profile <你的profile名称> add "$(pwd)"
 ```
 
-你也可以直接在 DSH Web 端点击 **插件 → 添加插件**，选择本地源码目录或 `.tgz` 插件包完成安装。
+在 DSH Web 端 **插件 → 添加插件** 中，也可以直接填入已完成 `npm install` 的本地源码目录完整绝对路径。
 
 ### 验证插件装配
 

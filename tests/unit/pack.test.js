@@ -81,3 +81,13 @@ test('scripts/pack.mjs builds a cleanly named tarball in --pack-destination with
     await rm(outDir, { recursive: true, force: true })
   }
 })
+
+test('.github/workflows/release.yml automates tag-based testing, pack:release, and GitHub Release upload', async () => {
+  const workflow = await readFile(resolve(ROOT, '.github/workflows/release.yml'), 'utf8')
+  assert.match(workflow, /tags:\s*\n\s*-\s*['"]v\*['"]/)
+  assert.match(workflow, /contents:\s*write/)
+  assert.match(workflow, /npm test/)
+  assert.match(workflow, /npm run test:integration/)
+  assert.match(workflow, /pack:release/)
+  assert.match(workflow, /gh release (?:create|upload)/)
+})

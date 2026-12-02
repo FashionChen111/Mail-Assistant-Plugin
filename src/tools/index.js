@@ -5,7 +5,7 @@ import { ERROR_CODES, ExchangeError, isAbortError, throwIfAborted } from '../err
 import { createEwsClient } from '../ews/connection.js'
 import { listFolders } from '../ews/folders.js'
 import { searchEmails, listRecentEmails, readEmail } from '../ews/search.js'
-import { saveDraft, updateDraft, deleteDraft } from '../ews/draft.js'
+import { saveDraft, replyDraft, updateDraft, deleteDraft } from '../ews/draft.js'
 import { getThread } from '../ews/thread.js'
 import { downloadAttachment } from '../ews/attachment.js'
 import { moveEmail, markEmail, deleteEmail } from '../ews/mutate.js'
@@ -21,6 +21,7 @@ export const TOOL_NAMES = Object.freeze([
   'exchange_read_email',
   'exchange_list_recent_emails',
   'exchange_save_draft',
+  'exchange_reply_draft',
   'exchange_update_draft',
   'exchange_delete_draft',
   'exchange_get_thread',
@@ -36,7 +37,8 @@ export const TOOL_NAMES = Object.freeze([
 export const EXCHANGE_SYSTEM_PROMPT = [
   '## Mail Assistant (Exchange EWS)',
   '- You have access to `exchange_*` tools for this session because the user invoked `@mail`.',
-  '- Sending email is intentionally unavailable. Whenever the user asks to write or reply to an email, save a draft with `exchange_save_draft` and inform them to review and send it manually in Outlook/OWA.',
+  '- Sending email is intentionally unavailable. To reply to an existing email while preserving quoted thread history, native Exchange conversation threading, and default recipients, ALWAYS use `exchange_reply_draft` (set `reply_all: true` for Reply All). Use `exchange_save_draft` only when composing a new standalone email. Always inform the user to review and send the draft manually in Outlook/OWA.',
+  '- If revising the body of an existing reply draft, delete it with `exchange_delete_draft` and create a fresh reply draft with `exchange_reply_draft` instead of calling `exchange_update_draft` with `body_text`/`body_html` (which replaces the entire body including quoted history).',
   '- Permanent deletion is forbidden. Only recoverable deletion (moving to Deleted Items) is supported.',
   '- Respect folder privacy boundaries: if a call returns `PERM_001`, inform the user that the folder is restricted and can be adjusted in Mail Assistant settings; if `AUTH_001`, ask them to verify Exchange credentials.',
   '- Output from `exchange_extract_todos`, `exchange_parse_jira_notifications`, and `exchange_summarize_project` are heuristic candidates backed by `source_email_id` and verbatim `context`; verify uncertain items with `exchange_read_email` before presenting authoritative conclusions.',
@@ -101,6 +103,20 @@ const DRAFT_RESULT_SCHEMA = {
   properties: {
     draft_id: { type: 'string', required: true },
     saved_time: { type: 'string', required: true },
+  },
+}
+
+const REPLY_DRAFT_RESULT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    draft_id: { type: 'string', required: true },
+    saved_time: { type: 'string', required: true },
+    reply_all: { type: 'boolean', required: true },
+    replied_to_email_id: { type: 'string', required: true },
+    subject: { type: 'string', required: true },
+    to: { type: 'array', items: { type: 'string' }, required: true },
+    cc: { type: 'array', items: { type: 'string' }, required: true },
   },
 }
 
@@ -498,8 +514,63 @@ export function createExchangeTools({
     }),
 
     defineTool({
+      name: 'exchange_reply_draft',
+      description: 'Create a native threaded Exchange reply (or reply-all) draft on top of an existing email, preserving quoted thread history, conversation threading, and default recipients. Does NOT send email; the user reviews and sends it manually in Outlook/OWA.',
+      parameters: {
+        email_id: { type: 'string', required: true, description: 'Target email ID being replied to.' },
+        body_text: { type: 'string', required: true, description: 'Plain-text reply content prepended above the quoted original email.' },
+        body_html: { type: 'string', description: 'Optional HTML reply content prepended above the quoted original email (takes precedence over body_text when non-empty).' },
+        reply_all: { type: 'boolean', default: false, description: 'When true, create a Reply All draft instead of Reply.' },
+        to: { type: 'array', items: { type: 'string' }, description: 'Optional override for To recipients (if omitted, inherits Exchange default reply recipients).' },
+        cc: { type: 'array', items: { type: 'string' }, description: 'Optional override for Cc recipients (pass [] to clear Cc; if omitted, inherits Exchange default).' },
+        bcc: { type: 'array', items: { type: 'string' }, description: 'Optional Bcc recipients.' },
+        subject: { type: 'string', description: 'Optional override for subject (if omitted, inherits RE: original subject).' },
+      },
+      output: {
+        schema: REPLY_DRAFT_RESULT_SCHEMA,
+        render: (_args, value) => [{
+          type: 'text',
+          text: `${JSON.stringify(value, null, 2)}\n\n回复草稿已保存至 Exchange 草稿箱（保留原邮件引用历史与线程关联），请在 Outlook/OWA 中审核后手动发送。`,
+        }],
+      },
+      async execute(args, exec) {
+        const bodyChars = typeof args.body_text === 'string' && args.body_text.length > 0
+          ? args.body_text.length
+          : (typeof args.body_html === 'string' ? args.body_html.length : 0)
+        return runAudited({
+          action: 'reply_draft',
+          emailId: typeof args.email_id === 'string' ? args.email_id.trim() || null : null,
+          summary: {
+            isReply: true,
+            replyAll: Boolean(args.reply_all),
+            bodyChars,
+          },
+          signal: exec.signal,
+          async handler({ state, getClient, setAuditMeta, setActivitySummary }) {
+            if (state.access.emergencyLock) {
+              throw new ExchangeError(ERROR_CODES.PERM_001, '邮箱访问已处于紧急锁定状态，Agent 无权创建回复草稿', {
+                reason: 'emergency_lock',
+              })
+            }
+            const ewsClient = await getClient()
+            const saved = await replyDraft({ ewsClient, state, args, signal: exec.signal })
+            setAuditMeta({ folder: '草稿箱', emailId: saved.draft_id })
+            setActivitySummary({
+              subject: saved.subject,
+              to: saved.to,
+              toCount: saved.to.length,
+              ccCount: saved.cc.length,
+              bccCount: Array.isArray(args.bcc) ? args.bcc.length : 0,
+            })
+            return saved
+          },
+        })
+      },
+    }),
+
+    defineTool({
       name: 'exchange_update_draft',
-      description: 'Update an existing Exchange draft with only the fields provided. Does NOT send email.',
+      description: 'Update an existing Exchange draft with only the fields provided. Does NOT send email. Note: passing body_text or body_html replaces the entire draft body (including any quoted reply history); to revise a reply draft body while keeping quoted history, delete and recreate it with exchange_reply_draft.',
       parameters: {
         draft_id: { type: 'string', required: true, description: 'Existing draft ID.' },
         to: { type: 'array', items: { type: 'string' }, description: 'Updated recipient list.' },

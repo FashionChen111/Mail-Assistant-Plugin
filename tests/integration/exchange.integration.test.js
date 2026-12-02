@@ -267,53 +267,93 @@ test('real ews-javascript-api + @ewsjs/xhr + NTLM + gzip SOAP wire flow works en
         `)
       } else if (body.includes('GetItem')) {
         observed.soapActions.push('GetItem')
-        const isMixedAnchor = body.includes('Id="wire-email-mixed"')
-        const itemId = isMixedAnchor ? 'wire-email-mixed' : 'wire-email-1'
-        const convId = isMixedAnchor ? 'conv-mixed' : 'conv-wire-1'
-        // Deliberately omit <t:Flag> to mirror real Exchange unflagged messages!
-        responseXml = soapEnvelope(`
-          <m:GetItemResponse xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages" xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">
-            <m:ResponseMessages>
-              <m:GetItemResponseMessage ResponseClass="Success">
-                <m:ResponseCode>NoError</m:ResponseCode>
-                <m:Items>
-                  <t:Message>
-                    <t:ItemId Id="${itemId}" ChangeKey="ck-m1"/>
-                    <t:ParentFolderId Id="f-inbox" ChangeKey="ck1"/>
-                    <t:Subject>Widevine Certification Follow-up</t:Subject>
-                    <t:Body BodyType="HTML">&lt;p&gt;Hello from &lt;b&gt;Widevine&lt;/b&gt; support!&lt;/p&gt;</t:Body>
-                    <t:DateTimeReceived>2026-11-24T10:30:00Z</t:DateTimeReceived>
-                    <t:DateTimeSent>2026-11-24T10:29:00Z</t:DateTimeSent>
-                    <t:HasAttachments>true</t:HasAttachments>
-                    <t:Attachments>
-                      <t:FileAttachment>
-                        <t:AttachmentId Id="att-file-1"/>
-                        <t:Name>report.txt</t:Name>
-                        <t:ContentType>text/plain</t:ContentType>
-                        <t:Size>11</t:Size>
-                        <t:IsInline>false</t:IsInline>
-                      </t:FileAttachment>
-                      <t:ItemAttachment>
-                        <t:AttachmentId Id="att-item-2"/>
-                        <t:Name>Forwarded Email</t:Name>
-                        <t:ContentType>message/rfc822</t:ContentType>
-                        <t:Size>128</t:Size>
-                        <t:IsInline>false</t:IsInline>
-                      </t:ItemAttachment>
-                    </t:Attachments>
-                    <t:Importance>High</t:Importance>
-                    <t:IsDraft>false</t:IsDraft>
-                    <t:ConversationId Id="${convId}"/>
-                    <t:InternetMessageId>&lt;wire-1@widevine.example&gt;</t:InternetMessageId>
-                    <t:From><t:Mailbox><t:EmailAddress>support@widevine.example</t:EmailAddress></t:Mailbox></t:From>
-                    <t:ToRecipients><t:Mailbox><t:EmailAddress>pm@company.com</t:EmailAddress></t:Mailbox></t:ToRecipients>
-                    <t:IsRead>false</t:IsRead>
-                  </t:Message>
-                </m:Items>
-              </m:GetItemResponseMessage>
-            </m:ResponseMessages>
-          </m:GetItemResponse>
-        `)
+        if (body.includes('Id="wire-reply-readback-fail"')) {
+          responseXml = soapEnvelope(`
+            <m:GetItemResponse xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages" xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">
+              <m:ResponseMessages>
+                <m:GetItemResponseMessage ResponseClass="Error">
+                  <m:MessageText>The specified object was not found in the store.</m:MessageText>
+                  <m:ResponseCode>ErrorItemNotFound</m:ResponseCode>
+                </m:GetItemResponseMessage>
+              </m:ResponseMessages>
+            </m:GetItemResponse>
+          `)
+        } else if (body.includes('Id="wire-reply-draft-1"') || body.includes('Id="wire-reply-all-draft-2"')) {
+          const isAll = body.includes('Id="wire-reply-all-draft-2"')
+          const draftId = isAll ? 'wire-reply-all-draft-2' : 'wire-reply-draft-1'
+          const ccXml = isAll
+            ? '<t:CcRecipients><t:Mailbox><t:EmailAddress>cc@widevine.example</t:EmailAddress></t:Mailbox></t:CcRecipients>'
+            : ''
+          responseXml = soapEnvelope(`
+            <m:GetItemResponse xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages" xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">
+              <m:ResponseMessages>
+                <m:GetItemResponseMessage ResponseClass="Success">
+                  <m:ResponseCode>NoError</m:ResponseCode>
+                  <m:Items>
+                    <t:Message>
+                      <t:ItemId Id="${draftId}" ChangeKey="ck-rd1"/>
+                      <t:Subject>RE: Widevine Certification Follow-up</t:Subject>
+                      <t:IsDraft>true</t:IsDraft>
+                      <t:ToRecipients><t:Mailbox><t:EmailAddress>support@widevine.example</t:EmailAddress></t:Mailbox></t:ToRecipients>
+                      ${ccXml}
+                    </t:Message>
+                  </m:Items>
+                </m:GetItemResponseMessage>
+              </m:ResponseMessages>
+            </m:GetItemResponse>
+          `)
+        } else {
+          const isMixedAnchor = body.includes('Id="wire-email-mixed"')
+          const isReadbackFailAnchor = body.includes('Id="wire-email-readback-fail"')
+          const itemId = isMixedAnchor
+            ? 'wire-email-mixed'
+            : (isReadbackFailAnchor ? 'wire-email-readback-fail' : 'wire-email-1')
+          const convId = isMixedAnchor ? 'conv-mixed' : 'conv-wire-1'
+          // Deliberately omit <t:Flag> to mirror real Exchange unflagged messages!
+          responseXml = soapEnvelope(`
+            <m:GetItemResponse xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages" xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">
+              <m:ResponseMessages>
+                <m:GetItemResponseMessage ResponseClass="Success">
+                  <m:ResponseCode>NoError</m:ResponseCode>
+                  <m:Items>
+                    <t:Message>
+                      <t:ItemId Id="${itemId}" ChangeKey="ck-m1"/>
+                      <t:ParentFolderId Id="f-inbox" ChangeKey="ck1"/>
+                      <t:Subject>Widevine Certification Follow-up</t:Subject>
+                      <t:Body BodyType="HTML">&lt;p&gt;Hello from &lt;b&gt;Widevine&lt;/b&gt; support!&lt;/p&gt;</t:Body>
+                      <t:DateTimeReceived>2026-11-24T10:30:00Z</t:DateTimeReceived>
+                      <t:DateTimeSent>2026-11-24T10:29:00Z</t:DateTimeSent>
+                      <t:HasAttachments>true</t:HasAttachments>
+                      <t:Attachments>
+                        <t:FileAttachment>
+                          <t:AttachmentId Id="att-file-1"/>
+                          <t:Name>report.txt</t:Name>
+                          <t:ContentType>text/plain</t:ContentType>
+                          <t:Size>11</t:Size>
+                          <t:IsInline>false</t:IsInline>
+                        </t:FileAttachment>
+                        <t:ItemAttachment>
+                          <t:AttachmentId Id="att-item-2"/>
+                          <t:Name>Forwarded Email</t:Name>
+                          <t:ContentType>message/rfc822</t:ContentType>
+                          <t:Size>128</t:Size>
+                          <t:IsInline>false</t:IsInline>
+                        </t:ItemAttachment>
+                      </t:Attachments>
+                      <t:Importance>High</t:Importance>
+                      <t:IsDraft>false</t:IsDraft>
+                      <t:ConversationId Id="${convId}"/>
+                      <t:InternetMessageId>&lt;wire-1@widevine.example&gt;</t:InternetMessageId>
+                      <t:From><t:Mailbox><t:EmailAddress>support@widevine.example</t:EmailAddress></t:Mailbox></t:From>
+                      <t:ToRecipients><t:Mailbox><t:EmailAddress>pm@company.com</t:EmailAddress></t:Mailbox></t:ToRecipients>
+                      <t:IsRead>false</t:IsRead>
+                    </t:Message>
+                  </m:Items>
+                </m:GetItemResponseMessage>
+              </m:ResponseMessages>
+            </m:GetItemResponse>
+          `)
+        }
       } else if (body.includes('GetAttachment')) {
         observed.soapActions.push('GetAttachment')
         if (body.includes('att-item-2')) {
@@ -359,6 +399,7 @@ test('real ews-javascript-api + @ewsjs/xhr + NTLM + gzip SOAP wire flow works en
         }
       } else if (body.includes('UpdateItem')) {
         observed.soapActions.push('UpdateItem')
+        const updatedId = body.includes('Id="wire-reply-all-draft-2"') ? 'wire-reply-all-draft-2' : 'wire-email-1'
         responseXml = soapEnvelope(`
           <m:UpdateItemResponse xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages" xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">
             <m:ResponseMessages>
@@ -366,7 +407,7 @@ test('real ews-javascript-api + @ewsjs/xhr + NTLM + gzip SOAP wire flow works en
                 <m:ResponseCode>NoError</m:ResponseCode>
                 <m:Items>
                   <t:Message>
-                    <t:ItemId Id="wire-email-1" ChangeKey="ck-m1-updated"/>
+                    <t:ItemId Id="${updatedId}" ChangeKey="ck-m1-updated"/>
                   </t:Message>
                 </m:Items>
                 <m:ConflictResults>
@@ -378,6 +419,19 @@ test('real ews-javascript-api + @ewsjs/xhr + NTLM + gzip SOAP wire flow works en
         `)
       } else if (body.includes('CreateItem')) {
         observed.soapActions.push('CreateItem')
+        let createdId = 'wire-draft-99'
+        if (body.includes('<t:ReplyToItem') || body.includes('<t:ReplyAllToItem')) {
+          if (!body.includes('MessageDisposition="SaveOnly"') || !body.includes('<t:DistinguishedFolderId Id="drafts"')) {
+            res.writeHead(500, { 'Content-Type': 'text/xml; charset=utf-8' })
+            res.end('ErrorPolicyViolation: Reply must use MessageDisposition=SaveOnly into drafts')
+            return
+          }
+          if (body.includes('Id="wire-email-readback-fail"')) {
+            createdId = 'wire-reply-readback-fail'
+          } else {
+            createdId = body.includes('<t:ReplyAllToItem') ? 'wire-reply-all-draft-2' : 'wire-reply-draft-1'
+          }
+        }
         responseXml = soapEnvelope(`
           <m:CreateItemResponse xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages" xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">
             <m:ResponseMessages>
@@ -385,7 +439,7 @@ test('real ews-javascript-api + @ewsjs/xhr + NTLM + gzip SOAP wire flow works en
                 <m:ResponseCode>NoError</m:ResponseCode>
                 <m:Items>
                   <t:Message>
-                    <t:ItemId Id="wire-draft-99" ChangeKey="ck-d99"/>
+                    <t:ItemId Id="${createdId}" ChangeKey="ck-d99"/>
                   </t:Message>
                 </m:Items>
               </m:CreateItemResponseMessage>
@@ -533,6 +587,71 @@ test('real ews-javascript-api + @ewsjs/xhr + NTLM + gzip SOAP wire flow works en
       },
     })
     assert.equal(draft.draft_id, 'wire-draft-99')
+
+    // 7. Native EWS Reply draft (default Reply on HTML email with plain-text bodyText -> HTML BodyPrefix, no UpdateItem)
+    const updateCountBeforeReply = observed.soapActions.filter((a) => a === 'UpdateItem').length
+    const replyDraftRes = await ewsClient.createReplyDraft({
+      emailId: 'wire-email-1',
+      replyAll: false,
+      bodyText: 'Thanks & noted!\nWill share logs <today>.',
+    })
+    assert.equal(replyDraftRes.draftId, 'wire-reply-draft-1')
+    assert.equal(replyDraftRes.subject, 'RE: Widevine Certification Follow-up')
+    assert.deepEqual(replyDraftRes.to, ['support@widevine.example'])
+    assert.deepEqual(replyDraftRes.cc, [])
+    assert.equal(observed.soapActions.filter((a) => a === 'UpdateItem').length, updateCountBeforeReply)
+    const replySoap = observed.soapBodies.find((b) => b.includes('<t:ReplyToItem'))
+    assert.ok(replySoap, 'expected <t:ReplyToItem> SOAP body')
+    assert.ok(replySoap.includes('MessageDisposition="SaveOnly"'))
+    assert.ok(replySoap.includes('<t:DistinguishedFolderId Id="drafts"'))
+    assert.ok(replySoap.includes('<t:ReferenceItemId Id="wire-email-1"'))
+    assert.ok(
+      replySoap.includes(
+        '<t:NewBodyContent BodyType="HTML">&lt;div&gt;Thanks &amp;amp; noted!&lt;br/&gt;Will share logs &amp;lt;today&amp;gt;.&lt;/div&gt;</t:NewBodyContent>',
+      ),
+    )
+
+    // 8. Native EWS Reply All draft with explicit overrides (cc: [], bcc, subject -> post-save UpdateItem)
+    const replyAllRes = await ewsClient.createReplyDraft({
+      emailId: 'wire-email-1',
+      replyAll: true,
+      bodyText: 'Looping in audit.',
+      cc: [],
+      bcc: ['audit@company.com'],
+      subject: 'RE: Custom Subject',
+    })
+    assert.equal(replyAllRes.draftId, 'wire-reply-all-draft-2')
+    assert.equal(replyAllRes.subject, 'RE: Custom Subject')
+    assert.deepEqual(replyAllRes.to, ['support@widevine.example'])
+    assert.deepEqual(replyAllRes.cc, [])
+    const replyAllSoap = observed.soapBodies.find((b) => b.includes('<t:ReplyAllToItem'))
+    assert.ok(replyAllSoap, 'expected <t:ReplyAllToItem> SOAP body')
+    const replyUpdateSoap = observed.soapBodies.find((b) => b.includes('UpdateItem') && b.includes('Id="wire-reply-all-draft-2"'))
+    assert.ok(replyUpdateSoap, 'expected UpdateItem for reply-all draft overrides')
+    assert.ok(replyUpdateSoap.includes('<t:DeleteItemField><t:FieldURI FieldURI="message:CcRecipients"'))
+    assert.ok(replyUpdateSoap.includes('audit@company.com'))
+    assert.ok(replyUpdateSoap.includes('RE: Custom Subject'))
+
+    // 9. Post-save read-back bind failure: degrades gracefully when no overrides; propagates error when overrides exist
+    const fallbackRes = await ewsClient.createReplyDraft({
+      emailId: 'wire-email-readback-fail',
+      replyAll: false,
+      bodyText: 'Checking in.',
+    })
+    assert.equal(fallbackRes.draftId, 'wire-reply-readback-fail')
+    assert.equal(fallbackRes.subject, 'RE: Widevine Certification Follow-up')
+    assert.deepEqual(fallbackRes.to, ['support@widevine.example'])
+
+    await assert.rejects(
+      () => ewsClient.createReplyDraft({
+        emailId: 'wire-email-readback-fail',
+        replyAll: false,
+        bodyText: 'Checking in.',
+        subject: 'Must Fail',
+      }),
+      (err) => err instanceof ExchangeError && err.code === ERROR_CODES.EMAIL_001,
+    )
+
     assert.equal(observed.sawSend, false)
     assert.ok(observed.soapActions.includes('GetConversationItems'))
     assert.ok(observed.soapActions.includes('UpdateItem'))

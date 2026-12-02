@@ -72,7 +72,11 @@ function extractErrorText(err) {
   if (typeof err.message === 'string') parts.push(err.message)
   if (typeof err.statusText === 'string') parts.push(err.statusText)
   if (typeof err.ResponseCode === 'string') parts.push(err.ResponseCode)
-  if (typeof err.ErrorCode === 'string') parts.push(err.ErrorCode)
+  if (typeof err.ErrorCode === 'string') {
+    parts.push(err.ErrorCode)
+  } else if (typeof err.ErrorCode === 'number' && typeof ews.ServiceError?.[err.ErrorCode] === 'string') {
+    parts.push(ews.ServiceError[err.ErrorCode])
+  }
   if (typeof err.response === 'string') parts.push(err.response.slice(0, 500))
   return parts.join(' | ')
 }
@@ -391,6 +395,30 @@ export function escapeXmlText(value) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;')
+}
+
+export function plainTextToReplyHtml(text) {
+  const normalized = String(text ?? '').replace(/\r\n?/g, '\n')
+  return `<div>${escapeXmlText(normalized).replace(/\n/g, '<br/>')}</div>`
+}
+
+export function buildReplyBodyPrefix({ bodyText = '', bodyHtml, originalIsHtml = false } = {}) {
+  if (typeof bodyHtml === 'string' && bodyHtml.trim().length > 0) {
+    return {
+      bodyType: ews.BodyType.HTML,
+      xmlEscapedContent: escapeXmlText(bodyHtml),
+    }
+  }
+  if (originalIsHtml) {
+    return {
+      bodyType: ews.BodyType.HTML,
+      xmlEscapedContent: escapeXmlText(plainTextToReplyHtml(bodyText)),
+    }
+  }
+  return {
+    bodyType: ews.BodyType.Text,
+    xmlEscapedContent: escapeXmlText(bodyText),
+  }
 }
 
 export function toEwsEmailAddress(raw) {
@@ -754,6 +782,118 @@ export function createEwsClient(options = {}) {
         return {
           draftId: String(msg.Id?.UniqueId ?? ''),
           savedTime: new Date().toISOString(),
+        }
+      }, signal)
+    },
+
+    async createReplyDraft(payload, signal) {
+      return run(async () => {
+        const origPropSet = new ews.PropertySet(ews.BasePropertySet.IdOnly, [
+          ews.ItemSchema.Body,
+          ews.ItemSchema.Subject,
+          ews.EmailMessageSchema.From,
+          ews.EmailMessageSchema.ToRecipients,
+          ews.EmailMessageSchema.CcRecipients,
+        ])
+        const orig = await ews.EmailMessage.Bind(service, new ews.ItemId(payload.emailId), origPropSet)
+        const originalIsHtml = safeProp(() => orig?.Body?.BodyType, null) === ews.BodyType.HTML
+        const { bodyType, xmlEscapedContent } = buildReplyBodyPrefix({
+          bodyText: payload.bodyText ?? '',
+          bodyHtml: payload.bodyHtml,
+          originalIsHtml,
+        })
+
+        const reply = orig.CreateReply(Boolean(payload.replyAll))
+        reply.BodyPrefix = new ews.MessageBody(bodyType, xmlEscapedContent)
+        // Draft-only by design: ONLY Save to Drafts (MessageDisposition="SaveOnly"), NEVER Send / SendAndSaveCopy.
+        const created = await reply.Save(ews.WellKnownFolderName.Drafts)
+        const draftId = String(created?.Id?.UniqueId ?? '')
+        const savedTime = new Date().toISOString()
+
+        const origSubject = String(safeProp(() => orig?.Subject, '') || '').trim()
+        const fallbackSubject = origSubject
+          ? (/^re:/i.test(origSubject) ? origSubject : `RE: ${origSubject}`)
+          : ''
+        const origFrom = String(safeProp(() => orig?.From?.Address, '') || '').trim()
+        const fallbackTo = origFrom ? [origFrom] : []
+
+        const hasOverrides =
+          payload.to !== undefined ||
+          payload.cc !== undefined ||
+          payload.bcc !== undefined ||
+          payload.subject !== undefined
+
+        const draftPropSet = new ews.PropertySet(ews.BasePropertySet.IdOnly, [
+          ews.ItemSchema.Subject,
+          ews.ItemSchema.IsDraft,
+          ews.EmailMessageSchema.ToRecipients,
+          ews.EmailMessageSchema.CcRecipients,
+          ews.EmailMessageSchema.BccRecipients,
+        ])
+
+        try {
+          throwIfAborted(signal)
+          const draft = await ews.EmailMessage.Bind(service, new ews.ItemId(draftId), draftPropSet)
+          const currentSubject = String(safeProp(() => draft?.Subject, '') || '')
+          const currentTo = extractAddressList(safeProp(() => draft?.ToRecipients, null))
+          const currentCc = extractAddressList(safeProp(() => draft?.CcRecipients, null))
+          const currentBcc = extractAddressList(safeProp(() => draft?.BccRecipients, null))
+
+          if (hasOverrides) {
+            let dirty = false
+            if (payload.subject !== undefined) {
+              draft.Subject = escapeXmlText(payload.subject)
+              dirty = true
+            }
+            if (payload.to !== undefined) {
+              draft.ToRecipients.Clear()
+              for (const addr of payload.to) draft.ToRecipients.Add(toEwsEmailAddress(addr))
+              dirty = true
+            }
+            if (payload.cc !== undefined) {
+              if (payload.cc.length > 0) {
+                draft.CcRecipients.Clear()
+                for (const addr of payload.cc) draft.CcRecipients.Add(toEwsEmailAddress(addr))
+                dirty = true
+              } else if (currentCc.length > 0 || safeProp(() => draft.CcRecipients?.Count, 0) > 0) {
+                draft.CcRecipients.Clear()
+                dirty = true
+              }
+            }
+            if (payload.bcc !== undefined) {
+              if (payload.bcc.length > 0) {
+                draft.BccRecipients.Clear()
+                for (const addr of payload.bcc) draft.BccRecipients.Add(toEwsEmailAddress(addr))
+                dirty = true
+              } else if (currentBcc.length > 0 || safeProp(() => draft.BccRecipients?.Count, 0) > 0) {
+                draft.BccRecipients.Clear()
+                dirty = true
+              }
+            }
+            if (dirty) {
+              throwIfAborted(signal)
+              await draft.Update(ews.ConflictResolutionMode.AlwaysOverwrite)
+            }
+          }
+
+          return {
+            draftId,
+            savedTime,
+            subject: payload.subject !== undefined ? payload.subject : (currentSubject || fallbackSubject),
+            to: payload.to !== undefined ? [...payload.to] : currentTo,
+            cc: payload.cc !== undefined ? [...payload.cc] : currentCc,
+          }
+        } catch (err) {
+          if (isAbortError(err) || signal?.aborted || hasOverrides) {
+            throw err
+          }
+          return {
+            draftId,
+            savedTime,
+            subject: fallbackSubject,
+            to: fallbackTo,
+            cc: [],
+          }
         }
       }, signal)
     },

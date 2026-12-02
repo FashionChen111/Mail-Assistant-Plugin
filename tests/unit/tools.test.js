@@ -9,14 +9,15 @@ import { runMailHook } from '../../adapters/codex/session-access.js'
 import { createCodexStorage } from '../../adapters/codex/storage.js'
 import { ExchangeError, ERROR_CODES } from '../../src/errors.js'
 import { writeState } from '../../src/state.js'
-import { TOOL_NAMES, createExchangeTools, registerExchangeTools } from '../../src/tools/index.js'
+import { TOOL_NAMES, EXCHANGE_SYSTEM_PROMPT, createExchangeTools, registerExchangeTools } from '../../src/tools/index.js'
 
-const EXPECTED_15_TOOLS = [
+const EXPECTED_16_TOOLS = [
   'exchange_list_folders',
   'exchange_search_emails',
   'exchange_read_email',
   'exchange_list_recent_emails',
   'exchange_save_draft',
+  'exchange_reply_draft',
   'exchange_update_draft',
   'exchange_delete_draft',
   'exchange_get_thread',
@@ -35,6 +36,7 @@ const TOOL_CALLS = [
   ['exchange_read_email', { email_id: 'email-1' }],
   ['exchange_list_recent_emails', { days: 7 }],
   ['exchange_save_draft', { to: ['support@apple.com'], subject: 'Gentle reminder', body_text: 'Hi there' }],
+  ['exchange_reply_draft', { email_id: 'email-1', body_text: 'Reply text here', reply_all: true }],
   ['exchange_update_draft', { draft_id: 'draft-1', subject: 'Updated reminder' }],
   ['exchange_delete_draft', { draft_id: 'draft-1' }],
   ['exchange_get_thread', { email_id: 'email-1' }],
@@ -89,6 +91,15 @@ function makeFakeEwsClient() {
       return { id: 'att-1', name: 'report.txt', size: 11, contentType: 'text/plain', buffer: Buffer.from('hello world') }
     },
     async saveDraft() { return { draftId: 'draft-1', savedTime: '2026-11-24T11:00:00.000Z' } },
+    async createReplyDraft() {
+      return {
+        draftId: 'reply-draft-1',
+        savedTime: '2026-11-24T11:02:00.000Z',
+        subject: 'RE: [JIRA] (CERT-101) AirPlay2 delay issue',
+        to: ['jira@company.com'],
+        cc: ['team@company.com'],
+      }
+    },
     async updateDraft(id) { return { draftId: id, savedTime: '2026-11-24T11:05:00.000Z' } },
     async deleteDraft() { return { deleted: true } },
     async moveItem() { return { moved: true } },
@@ -97,7 +108,7 @@ function makeFakeEwsClient() {
   }
 }
 
-test('the Codex command returns usable results for all 15 shared EWS operations', async (t) => {
+test('the Codex command returns usable results for all 16 shared EWS operations', async (t) => {
   const dataDir = await mkdtemp(join(tmpdir(), 'codex-mail-contract-'))
   t.after(() => rm(dataDir, { recursive: true, force: true }))
   const storage = createCodexStorage(dataDir)
@@ -136,7 +147,7 @@ test('the Codex command returns usable results for all 15 shared EWS operations'
   }
 })
 
-test('createExchangeTools defines all 15 tools with valid DSH defineTool schemas and zero send tool', async () => {
+test('createExchangeTools defines all 16 tools with valid DSH defineTool schemas and zero send tool', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-ex-tools-'))
   try {
     const statePath = join(dir, 'state.json')
@@ -171,14 +182,16 @@ test('createExchangeTools defines all 15 tools with valid DSH defineTool schemas
       getPasswordFn: async () => 'secret-pass',
     })
 
-    assert.deepEqual(TOOL_NAMES, EXPECTED_15_TOOLS)
-    assert.deepEqual(tools.map((t) => t.name), EXPECTED_15_TOOLS)
+    assert.deepEqual(TOOL_NAMES, EXPECTED_16_TOOLS)
+    assert.deepEqual(tools.map((t) => t.name), EXPECTED_16_TOOLS)
     assert.equal(tools.some((t) => /send/i.test(t.name)), false)
+    assert.match(EXCHANGE_SYSTEM_PROMPT, /exchange_reply_draft/)
+    assert.match(EXCHANGE_SYSTEM_PROMPT, /exchange_save_draft/)
 
     const byName = new Map(tools.map((t) => [t.name, t]))
     const exec = { signal: new AbortController().signal }
 
-    // Execute every single one of the 15 tools and confirm output.render succeeds
+    // Execute every single one of the 16 tools and confirm output.render succeeds
     for (const [name, fixtureArgs] of TOOL_CALLS) {
       const args = name === 'exchange_download_attachment' ? { ...fixtureArgs, save_path: dir } : fixtureArgs
       const def = byName.get(name)
@@ -207,15 +220,31 @@ test('createExchangeTools defines all 15 tools with valid DSH defineTool schemas
     // Verify audit log recorded calls and contains zero secret or email body text
     const auditRaw = await readFile(auditPath, 'utf8')
     const lines = auditRaw.trim().split('\n').map((l) => JSON.parse(l))
-    assert.ok(lines.length >= 16)
-    assert.doesNotMatch(auditRaw, /secret-pass|Gentle reminder|Audio sync blocked/)
+    assert.ok(lines.length >= 17)
+    assert.doesNotMatch(auditRaw, /secret-pass|Gentle reminder|Audio sync blocked|Reply text here/)
 
     // Verify activity.jsonl recorded rich safe summaries for UI history while NEVER leaking passwords, bodies, or base64
     const activityPath = join(dir, 'activity.jsonl')
     const activityRaw = await readFile(activityPath, 'utf8')
-    assert.doesNotMatch(activityRaw, /secret-pass|Audio sync blocked|Hi there|aGVsbG8gd29ybGQ=/)
+    assert.doesNotMatch(activityRaw, /secret-pass|Audio sync blocked|Hi there|Reply text here|aGVsbG8gd29ybGQ=/)
     const actLines = activityRaw.trim().split('\n').map((l) => JSON.parse(l))
-    assert.ok(actLines.length >= 16)
+    assert.ok(actLines.length >= 17)
+
+    const replyDraftDef = byName.get('exchange_reply_draft')
+    const replyBlocks = replyDraftDef.output.render(
+      { email_id: 'email-1', body_text: 'Reply text here', reply_all: true },
+      {
+        draft_id: 'reply-draft-1',
+        saved_time: '2026-11-24T11:02:00.000Z',
+        reply_all: true,
+        replied_to_email_id: 'email-1',
+        subject: 'RE: [JIRA] (CERT-101) AirPlay2 delay issue',
+        to: ['jira@company.com'],
+        cc: ['team@company.com'],
+      },
+    )
+    assert.match(replyBlocks[0].text, /草稿箱/)
+    assert.match(replyBlocks[0].text, /Outlook\/OWA/)
 
     const readRec = actLines.find((r) => r.action === 'read_email' && r.outcome === 'ok')
     assert.ok(readRec)
@@ -227,6 +256,16 @@ test('createExchangeTools defines all 15 tools with valid DSH defineTool schemas
     assert.equal(draftRec.summary.subject, 'Gentle reminder')
     assert.deepEqual(draftRec.summary.to, ['support@apple.com'])
     assert.equal(draftRec.summary.bodyChars, 'Hi there'.length)
+
+    const replyDraftRec = actLines.find((r) => r.action === 'reply_draft' && r.outcome === 'ok')
+    assert.ok(replyDraftRec)
+    assert.equal(replyDraftRec.category, 'draft')
+    assert.equal(replyDraftRec.summary.replyAll, true)
+    assert.equal(replyDraftRec.summary.isReply, true)
+    assert.equal(replyDraftRec.summary.subject, 'RE: [JIRA] (CERT-101) AirPlay2 delay issue')
+    assert.deepEqual(replyDraftRec.summary.to, ['jira@company.com'])
+    assert.equal(replyDraftRec.summary.ccCount, 1)
+    assert.equal(replyDraftRec.summary.bodyChars, 'Reply text here'.length)
 
     const updateRec = actLines.find((r) => r.action === 'update_draft' && r.outcome === 'ok')
     assert.ok(updateRec)
@@ -257,8 +296,13 @@ test('createExchangeTools defines all 15 tools with valid DSH defineTool schemas
     assert.equal(deniedDelRec.summary.permanentAttempt, true)
 
     // Verify denied read_email (PERM_001) NEVER records forbidden email subject or sender in activity.jsonl
+    let hrReplyCalls = 0
     const hrClient = {
       ...fakeClient,
+      async createReplyDraft(...args) {
+        hrReplyCalls += 1
+        return fakeClient.createReplyDraft(...args)
+      },
       async getItem(id) {
         if (id === 'email-hr') {
           return {
@@ -316,6 +360,26 @@ test('createExchangeTools defines all 15 tools with valid DSH defineTool schemas
     assert.equal(deniedReadRec.action, 'read_email')
     assert.equal(deniedReadRec.outcome, 'denied')
     assert.equal(deniedReadRec.summary.markAsRead, undefined, 'denied read_email must not claim markAsRead')
+
+    // Review Focus #4: denied exchange_reply_draft on restricted folder -> PERM_001, 0 createReplyDraft calls, zero subject/from leak
+    const hrReply = hrTools.find((t) => t.name === 'exchange_reply_draft')
+    await assert.rejects(
+      () => hrReply.execute({ email_id: 'email-hr', body_text: 'Draft reply attempt', reply_all: false }, exec),
+      (err) => err instanceof ExchangeError && err.code === ERROR_CODES.PERM_001,
+    )
+    assert.equal(hrReplyCalls, 0)
+    const [auditAfterHrReply, activityAfterHrReply] = await Promise.all([
+      readFile(auditPath, 'utf8'),
+      readFile(activityPath, 'utf8'),
+    ])
+    assert.doesNotMatch(auditAfterHrReply, /CONFIDENTIAL SALARY LETTER|hr-secret@company\.com|TOP SECRET COMP|Draft reply attempt/)
+    assert.doesNotMatch(activityAfterHrReply, /CONFIDENTIAL SALARY LETTER|hr-secret@company\.com|TOP SECRET COMP|Draft reply attempt/)
+    const hrReplyLines = activityAfterHrReply.trim().split('\n').map((l) => JSON.parse(l))
+    const deniedReplyRec = hrReplyLines[hrReplyLines.length - 1]
+    assert.equal(deniedReplyRec.action, 'reply_draft')
+    assert.equal(deniedReplyRec.outcome, 'denied')
+    assert.equal(deniedReplyRec.code, 'PERM_001')
+    assert.equal(deniedReplyRec.summary.subject, undefined)
 
     // C1 regression: exchange_extract_todos on an email with EMPTY subject must NEVER leak body_text into activity.jsonl
     const blankSubjEmail = {
@@ -423,7 +487,7 @@ test('rc.1 restricts inactive agents, activates on a session event, and releases
   const resumed = makeAgent('resumed', true)
   const scope = { isSessionActivated: (session) => session?.activated === true }
   const dispose = registerExchangeTools(mockCtx, {
-    tools: EXPECTED_15_TOOLS.map((name) => ({ name })),
+    tools: EXPECTED_16_TOOLS.map((name) => ({ name })),
     scope,
   })
 
@@ -431,7 +495,7 @@ test('rc.1 restricts inactive agents, activates on a session event, and releases
   listeners.get('agent/created')({ agent: fresh })
   assert.deepEqual(live.visible(), [])
   assert.deepEqual(fresh.visible(), [])
-  assert.deepEqual(resumed.visible(), EXPECTED_15_TOOLS)
+  assert.deepEqual(resumed.visible(), EXPECTED_16_TOOLS)
 
   const [guard] = guards
   const [prompt] = prompts
@@ -446,9 +510,10 @@ test('rc.1 restricts inactive agents, activates on a session event, and releases
   listeners.get('session/event')({ ...live.session }, splice)
   assert.deepEqual(live.visible(), [])
   listeners.get('session/event')(live.session, splice)
-  assert.deepEqual(live.visible(), EXPECTED_15_TOOLS)
+  assert.deepEqual(live.visible(), EXPECTED_16_TOOLS)
   assert.deepEqual(fresh.visible(), [])
   assert.equal(guard({ name, agent: live }), undefined)
+  assert.match(prompt.text({ agent: live }), /exchange_reply_draft/)
   assert.match(prompt.text({ agent: live }), /exchange_save_draft/)
 
   listeners.get('agent/disposed')({ agent: fresh })
@@ -670,5 +735,5 @@ test('index.js does not require credentials at top-level so dsh-headless can act
     inject() {}, // webServer/connection/credentials never become ready in headless
   }
   await entry.apply(headlessCtx, {})
-  assert.equal(registered.length, 15)
+  assert.equal(registered.length, 16)
 })

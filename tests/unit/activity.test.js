@@ -13,13 +13,14 @@ import {
 } from '../../src/activity.js'
 import { createAuditLogger } from '../../src/security/audit.js'
 
-test('ACTION_CATEGORIES maps all 15 Exchange actions and formatActivityRecord strips secrets, bodies, and raw attachments', () => {
+test('ACTION_CATEGORIES maps all 16 Exchange actions and formatActivityRecord strips secrets, bodies, and raw attachments', () => {
   const expectedActions = [
     'list_folders',
     'search_emails',
     'read_email',
     'list_recent_emails',
     'save_draft',
+    'reply_draft',
     'update_draft',
     'delete_draft',
     'get_thread',
@@ -37,6 +38,7 @@ test('ACTION_CATEGORIES maps all 15 Exchange actions and formatActivityRecord st
       `action ${act} must map to a valid category`,
     )
   }
+  assert.equal(ACTION_CATEGORIES.reply_draft, 'draft')
   assert.equal(MAX_ACTIVITY_ENTRIES, 500)
 
   const longSubject = 'S'.repeat(300)
@@ -83,6 +85,35 @@ test('ACTION_CATEGORIES maps all 15 Exchange actions and formatActivityRecord st
     serialized,
     /TOP_SECRET_PASSWORD|CONFIDENTIAL_DRAFT_BODY|CONFIDENTIAL_HTML|QUJDREVGRw==|NESTED_SECRET_BODY|NESTED_PASSWORD|BEARER_SECRET/,
   )
+
+  const replyRec = formatActivityRecord({
+    ts: '2026-12-02T10:00:00.000Z',
+    action: 'reply_draft',
+    folder: '草稿箱',
+    emailId: 'reply-draft-1',
+    outcome: 'ok',
+    elapsedMs: 55,
+    summary: {
+      subject: 'RE: Widevine Follow-up',
+      to: ['support@google.com'],
+      toCount: 1,
+      ccCount: 2,
+      isReply: true,
+      replyAll: true,
+      bodyChars: 120,
+      body_text: 'REPLY_SECRET_BODY',
+      body_html: '<p>REPLY_SECRET_HTML</p>',
+      password: 'REPLY_SECRET_PASSWORD',
+    },
+  })
+  assert.equal(replyRec.category, 'draft')
+  assert.equal(replyRec.summary.replyAll, true)
+  assert.equal(replyRec.summary.isReply, true)
+  assert.equal(replyRec.summary.subject, 'RE: Widevine Follow-up')
+  assert.deepEqual(replyRec.summary.to, ['support@google.com'])
+  assert.equal(replyRec.summary.ccCount, 2)
+  assert.equal(replyRec.summary.bodyChars, 120)
+  assert.doesNotMatch(JSON.stringify(replyRec), /REPLY_SECRET_BODY|REPLY_SECRET_HTML|REPLY_SECRET_PASSWORD/)
 })
 
 test('createActivityLogger writes 0600 JSONL, handles concurrent logs, and compacts at rolling maxEntries cap', async () => {

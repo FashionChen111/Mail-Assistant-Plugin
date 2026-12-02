@@ -4,8 +4,9 @@ import { mkdtemp, rm, readFile, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, basename } from 'node:path'
 
+import { ToolArgsError } from '@deepseek-ai/dsh-tools'
 import { ExchangeError, ERROR_CODES } from '../../src/errors.js'
-import { saveDraft, updateDraft, deleteDraft } from '../../src/ews/draft.js'
+import { saveDraft, replyDraft, updateDraft, deleteDraft } from '../../src/ews/draft.js'
 import { getThread, sortThreadEmails } from '../../src/ews/thread.js'
 import { sanitizeAttachmentName, downloadAttachment } from '../../src/ews/attachment.js'
 import { moveEmail, markEmail, deleteEmail } from '../../src/ews/mutate.js'
@@ -96,6 +97,166 @@ test('draft operations validate inputs, enrich in_reply_to headers, gracefully d
   const del = await deleteDraft({ ewsClient, state, args: { draft_id: 'draft-1' } })
   assert.deepEqual(del, { deleted: true })
   assert.equal(deletedId, 'draft-1')
+})
+
+test('replyDraft validates inputs, enforces emergency lock and folder ACL, rejects replying to drafts, and passes reply overrides cleanly', async () => {
+  let ewsCalls = 0
+  const replyPayloads = []
+  const ewsClient = {
+    async findFolders() {
+      ewsCalls += 1
+      return RAW_FOLDERS
+    },
+    async getItem(id) {
+      ewsCalls += 1
+      if (id === 'orig-1') {
+        return {
+          id: 'orig-1',
+          parentFolderId: 'f-inbox',
+          isDraft: false,
+          subject: 'Widevine Issue #123',
+          from: 'support@google.com',
+        }
+      }
+      if (id === 'hr-1') {
+        return { id: 'hr-1', parentFolderId: 'f-hr', isDraft: false, subject: 'Confidential' }
+      }
+      if (id === 'unknown-folder-1') {
+        return { id: 'unknown-folder-1', parentFolderId: 'f-missing', isDraft: false, subject: 'Orphan' }
+      }
+      if (id === 'draft-item-1') {
+        return { id: 'draft-item-1', parentFolderId: 'f-drafts', isDraft: true, subject: 'Unsent draft' }
+      }
+      throw new ExchangeError(ERROR_CODES.EMAIL_001, 'not found')
+    },
+    async createReplyDraft(payload) {
+      ewsCalls += 1
+      replyPayloads.push(payload)
+      return {
+        draftId: `reply-draft-${replyPayloads.length}`,
+        savedTime: '2026-12-02T10:00:00.000Z',
+        subject: payload.subject ?? 'RE: Widevine Issue #123',
+        to: payload.to ?? ['support@google.com'],
+        cc: payload.cc ?? (payload.replyAll ? ['team@company.com'] : []),
+      }
+    },
+  }
+  const state = {
+    access: { mode: 'whitelist', folders: ['收件箱', '草稿箱'], emergencyLock: false },
+  }
+  const lockedState = {
+    access: { mode: 'whitelist', folders: ['收件箱', '草稿箱'], emergencyLock: true },
+  }
+
+  // Input validation + emergency lock -> 0 EWS calls
+  ewsCalls = 0
+  await assert.rejects(
+    () => replyDraft({ ewsClient, state, args: { email_id: '   ', body_text: 'Hi' } }),
+    (err) => err instanceof ToolArgsError,
+  )
+  await assert.rejects(
+    () => replyDraft({ ewsClient, state, args: { email_id: 'orig-1', body_text: '   ' } }),
+    (err) => err instanceof ToolArgsError,
+  )
+  await assert.rejects(
+    () => replyDraft({ ewsClient, state, args: { email_id: 'orig-1', body_text: 'Hi', to: [] } }),
+    (err) => err instanceof ToolArgsError,
+  )
+  await assert.rejects(
+    () => replyDraft({ ewsClient, state, args: { email_id: 'orig-1', body_text: 'Hi', subject: '  ' } }),
+    (err) => err instanceof ToolArgsError,
+  )
+  await assert.rejects(
+    () => replyDraft({ ewsClient, state, args: { email_id: 'orig-1', body_text: 'Hi', reply_all: 'yes' } }),
+    (err) => err instanceof ToolArgsError,
+  )
+  await assert.rejects(
+    () => replyDraft({ ewsClient, state: lockedState, args: { email_id: 'orig-1', body_text: 'Hi' } }),
+    (err) => err instanceof ExchangeError && err.code === ERROR_CODES.PERM_001,
+  )
+  assert.equal(ewsCalls, 0)
+
+  // Missing original email -> EMAIL_001, 0 createReplyDraft calls (no silent downgrade)
+  await assert.rejects(
+    () => replyDraft({ ewsClient, state, args: { email_id: 'missing-id', body_text: 'Hi' } }),
+    (err) => err instanceof ExchangeError && err.code === ERROR_CODES.EMAIL_001,
+  )
+  assert.equal(replyPayloads.length, 0)
+
+  // Restricted folder & unknown folder -> PERM_001, 0 createReplyDraft calls
+  await assert.rejects(
+    () => replyDraft({ ewsClient, state, args: { email_id: 'hr-1', body_text: 'Hi' } }),
+    (err) => err instanceof ExchangeError && err.code === ERROR_CODES.PERM_001,
+  )
+  await assert.rejects(
+    () => replyDraft({ ewsClient, state, args: { email_id: 'unknown-folder-1', body_text: 'Hi' } }),
+    (err) => err instanceof ExchangeError && err.code === ERROR_CODES.PERM_001,
+  )
+  assert.equal(replyPayloads.length, 0)
+
+  // Replying to an unsent draft -> ToolArgsError, 0 createReplyDraft calls
+  await assert.rejects(
+    () => replyDraft({ ewsClient, state, args: { email_id: 'draft-item-1', body_text: 'Hi' } }),
+    (err) => err instanceof ToolArgsError,
+  )
+  assert.equal(replyPayloads.length, 0)
+
+  // Default Reply (reply_all omitted -> false, no overrides passed)
+  const r1 = await replyDraft({
+    ewsClient,
+    state,
+    args: { email_id: ' orig-1 ', body_text: 'Thanks, we will check.' },
+  })
+  assert.deepEqual(r1, {
+    draft_id: 'reply-draft-1',
+    saved_time: '2026-12-02T10:00:00.000Z',
+    reply_all: false,
+    replied_to_email_id: 'orig-1',
+    subject: 'RE: Widevine Issue #123',
+    to: ['support@google.com'],
+    cc: [],
+  })
+  assert.equal(replyPayloads[0].emailId, 'orig-1')
+  assert.equal(replyPayloads[0].replyAll, false)
+  assert.equal('to' in replyPayloads[0], false)
+  assert.equal('cc' in replyPayloads[0], false)
+  assert.equal('bcc' in replyPayloads[0], false)
+  assert.equal('subject' in replyPayloads[0], false)
+
+  // Empty body_text allowed when non-empty body_html is provided + Reply All with overrides
+  const r2 = await replyDraft({
+    ewsClient,
+    state,
+    args: {
+      email_id: 'orig-1',
+      body_text: '',
+      body_html: '<p>Reply HTML</p>',
+      reply_all: true,
+      to: ['support@google.com', 'lead@company.com'],
+      cc: [],
+      bcc: ['audit@company.com'],
+      subject: 'RE: Custom Widevine Thread',
+    },
+  })
+  assert.deepEqual(r2, {
+    draft_id: 'reply-draft-2',
+    saved_time: '2026-12-02T10:00:00.000Z',
+    reply_all: true,
+    replied_to_email_id: 'orig-1',
+    subject: 'RE: Custom Widevine Thread',
+    to: ['support@google.com', 'lead@company.com'],
+    cc: [],
+  })
+  assert.deepEqual(replyPayloads[1], {
+    emailId: 'orig-1',
+    replyAll: true,
+    bodyText: '',
+    bodyHtml: '<p>Reply HTML</p>',
+    to: ['support@google.com', 'lead@company.com'],
+    cc: [],
+    bcc: ['audit@company.com'],
+    subject: 'RE: Custom Widevine Thread',
+  })
 })
 
 test('getThread reconstructs 10-email thread in chronological + References order, deduplicates, and rejects entire thread if any member is forbidden', async () => {

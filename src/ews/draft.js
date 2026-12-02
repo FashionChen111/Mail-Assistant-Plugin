@@ -1,6 +1,6 @@
 import { ToolArgsError } from '@deepseek-ai/dsh-tools'
 import { ERROR_CODES, ExchangeError, isAbortError, throwIfAborted } from '../errors.js'
-import { isFolderAllowed } from '../security/permissions.js'
+import { assertFolderAllowed, isFolderAllowed } from '../security/permissions.js'
 import { fetchMailFolders, folderMapById } from './folders.js'
 
 function cleanEmailList(list, fieldName, { required = false } = {}) {
@@ -105,6 +105,77 @@ export async function saveDraft({ ewsClient, state, args = {}, signal }) {
   return {
     draft_id: String(saved.draftId ?? saved.draft_id ?? ''),
     saved_time: String(saved.savedTime ?? saved.saved_time ?? new Date().toISOString()),
+  }
+}
+
+export async function replyDraft({ ewsClient, state, args = {}, signal }) {
+  throwIfAborted(signal)
+  assertNotLocked(state)
+
+  if (typeof args.email_id !== 'string' || !args.email_id.trim()) {
+    throw new ToolArgsError(['email_id 参数必填且不能为空'])
+  }
+  if (typeof args.body_text !== 'string') {
+    throw new ToolArgsError(['body_text 必须为字符串'])
+  }
+  if (args.body_html !== undefined && typeof args.body_html !== 'string') {
+    throw new ToolArgsError(['body_html 必须为字符串'])
+  }
+  const bodyHtml = typeof args.body_html === 'string' && args.body_html.trim().length > 0
+    ? args.body_html
+    : undefined
+  if (!args.body_text.trim() && !bodyHtml) {
+    throw new ToolArgsError(['body_text 和 body_html 不能同时为空'])
+  }
+  if (args.reply_all !== undefined && typeof args.reply_all !== 'boolean') {
+    throw new ToolArgsError(['reply_all 必须为布尔值'])
+  }
+
+  const emailId = args.email_id.trim()
+  const replyAll = Boolean(args.reply_all)
+  const payload = {
+    emailId,
+    replyAll,
+    bodyText: args.body_text,
+  }
+  if (bodyHtml !== undefined) payload.bodyHtml = bodyHtml
+  if (args.to !== undefined) payload.to = cleanEmailList(args.to, 'to', { required: true })
+  if (args.cc !== undefined) payload.cc = cleanEmailList(args.cc, 'cc')
+  if (args.bcc !== undefined) payload.bcc = cleanEmailList(args.bcc, 'bcc')
+  if (args.subject !== undefined) {
+    if (typeof args.subject !== 'string' || !args.subject.trim()) {
+      throw new ToolArgsError(['subject 不能为空'])
+    }
+    payload.subject = args.subject.trim()
+  }
+
+  const [orig, folders] = await Promise.all([
+    ewsClient.getItem(emailId, signal),
+    fetchMailFolders(ewsClient, signal),
+  ])
+  const folderEntry = folderMapById(folders).get(String(orig.parentFolderId ?? ''))
+  if (!folderEntry) {
+    throw new ExchangeError(ERROR_CODES.PERM_001, '无法确认原邮件所在文件夹，出于安全策略已拒绝创建回复草稿', {
+      email_id: emailId,
+    })
+  }
+  assertFolderAllowed(folderEntry.path, state.access)
+
+  if (orig.isDraft === true) {
+    throw new ToolArgsError(['不能对草稿邮件创建回复，请改用 exchange_update_draft 或选择已收到/已发送的邮件'])
+  }
+
+  throwIfAborted(signal)
+  const saved = await ewsClient.createReplyDraft(payload, signal)
+
+  return {
+    draft_id: String(saved.draftId ?? saved.draft_id ?? ''),
+    saved_time: String(saved.savedTime ?? saved.saved_time ?? new Date().toISOString()),
+    reply_all: replyAll,
+    replied_to_email_id: emailId,
+    subject: String(saved.subject ?? ''),
+    to: Array.isArray(saved.to) ? saved.to.map(String) : [],
+    cc: Array.isArray(saved.cc) ? saved.cc.map(String) : [],
   }
 }
 

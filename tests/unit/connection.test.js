@@ -9,6 +9,8 @@ import {
   withRetry,
   createEwsTransport,
   escapeXmlText,
+  plainTextToReplyHtml,
+  buildReplyBodyPrefix,
   toEwsEmailAddress,
   buildSearchFilter,
   buildAqsQueryString,
@@ -69,6 +71,7 @@ test('mapEwsError classifies auth, rate limit, not-found, and network failures d
   assert.equal(mapEwsError({ message: 'ErrorServerBusy: try later' }).code, ERROR_CODES.RATE_001)
 
   assert.equal(mapEwsError({ message: 'ErrorItemNotFound' }).code, ERROR_CODES.EMAIL_001)
+  assert.equal(mapEwsError({ message: 'The specified object was not found in the store.', ErrorCode: 249 }).code, ERROR_CODES.EMAIL_001)
   assert.equal(mapEwsError({ message: 'ErrorFolderNotFound' }).code, ERROR_CODES.EMAIL_001)
   assert.equal(mapEwsError({ message: 'ErrorInvalidIdMalformed' }).code, ERROR_CODES.EMAIL_001)
 
@@ -225,4 +228,39 @@ test('escapeXmlText, toEwsEmailAddress, buildSearchFilter, and buildAqsQueryStri
   assert.ok(aqs.includes('received&gt;=2026-11-01T00:00:00Z'))
   assert.ok(aqs.includes('received&lt;=2026-11-25T23:59:59Z'))
   assert.doesNotMatch(aqs, /"hello"/) // inner double quotes sanitized before AQS quoting
+})
+
+test('plainTextToReplyHtml and buildReplyBodyPrefix preserve HTML threads and XML-escape safely', () => {
+  assert.equal(
+    plainTextToReplyHtml('Hi <Team> & "All",\r\nLine 2\nLine 3'),
+    '<div>Hi &lt;Team&gt; &amp; &quot;All&quot;,<br/>Line 2<br/>Line 3</div>',
+  )
+
+  // HTML original + plain body_text -> HTML BodyPrefix, XML-escaped once for EWS SOAP
+  const htmlFromText = buildReplyBodyPrefix({
+    bodyText: 'A & B\nC < D',
+    originalIsHtml: true,
+  })
+  assert.equal(htmlFromText.bodyType, 0) // ews.BodyType.HTML === 0
+  assert.equal(
+    htmlFromText.xmlEscapedContent,
+    '&lt;div&gt;A &amp;amp; B&lt;br/&gt;C &amp;lt; D&lt;/div&gt;',
+  )
+
+  // Plain-text original + plain body_text -> Text BodyPrefix, no HTML tags inserted
+  const plainFromText = buildReplyBodyPrefix({
+    bodyText: 'A & B\nC < D',
+    originalIsHtml: false,
+  })
+  assert.equal(plainFromText.bodyType, 1) // ews.BodyType.Text === 1
+  assert.equal(plainFromText.xmlEscapedContent, 'A &amp; B\nC &lt; D')
+
+  // Explicit non-empty body_html takes precedence over body_text even on plain-text original
+  const explicitHtml = buildReplyBodyPrefix({
+    bodyText: 'ignored',
+    bodyHtml: '<p>Hi &amp; thanks</p>',
+    originalIsHtml: false,
+  })
+  assert.equal(explicitHtml.bodyType, 0)
+  assert.equal(explicitHtml.xmlEscapedContent, '&lt;p&gt;Hi &amp;amp; thanks&lt;/p&gt;')
 })

@@ -1161,6 +1161,64 @@ test('client.js renders Configuration/Activity History tabs, formats all activit
   assert.match(fmtDraftZh.details.join(' '), /support@google\.com/)
   assert.match(fmtDraftZh.details.join(' '), /340/)
 
+  const replyDraftItem = {
+    id: 'a-reply-1',
+    ts: '2026-12-02T10:00:00.000Z',
+    action: 'reply_draft',
+    category: 'draft',
+    outcome: 'ok',
+    code: null,
+    folder: '草稿箱',
+    emailId: 'reply-draft-1',
+    elapsedMs: 120,
+    source: 'activity',
+    summary: {
+      subject: 'RE: Widevine L1 Follow-up',
+      to: ['support@google.com'],
+      toCount: 1,
+      ccCount: 0,
+      isReply: true,
+      replyAll: false,
+      bodyChars: 88,
+    },
+  }
+  const replyAllDraftItem = {
+    ...replyDraftItem,
+    id: 'a-reply-2',
+    emailId: 'reply-draft-2',
+    summary: {
+      subject: 'RE: AirPlay2 Timeline',
+      to: ['support@apple.com'],
+      toCount: 1,
+      ccCount: 2,
+      isReply: true,
+      replyAll: true,
+      bodyChars: 156,
+    },
+  }
+
+  assert.equal(enT('act_reply_draft'), 'Reply Draft')
+  assert.equal(zhT('act_reply_draft'), '回复草稿')
+
+  const fmtReplyEn = plugin.__formatActivityEntry(replyDraftItem, enT)
+  assert.match(fmtReplyEn.headline, /RE: Widevine L1 Follow-up/)
+  assert.ok(fmtReplyEn.details.includes('Reply (with quoted thread)'))
+  assert.ok(fmtReplyEn.details.includes('Draft-only (not sent)'))
+
+  const fmtReplyAllEn = plugin.__formatActivityEntry(replyAllDraftItem, enT)
+  assert.match(fmtReplyAllEn.headline, /RE: AirPlay2 Timeline/)
+  assert.ok(fmtReplyAllEn.details.includes('Reply all (with quoted thread)'))
+  assert.ok(fmtReplyAllEn.details.includes('+2 CC'))
+  assert.ok(fmtReplyAllEn.details.includes('Draft-only (not sent)'))
+
+  const fmtReplyZh = plugin.__formatActivityEntry(replyDraftItem, zhT)
+  assert.ok(fmtReplyZh.details.includes('回复原邮件（含引用历史）'))
+  assert.ok(fmtReplyZh.details.includes('仅存草稿箱，未发送'))
+
+  const fmtReplyAllZh = plugin.__formatActivityEntry(replyAllDraftItem, zhT)
+  assert.ok(fmtReplyAllZh.details.includes('回复全部（含原邮件引用）'))
+  assert.ok(fmtReplyAllZh.details.includes('抄送 2 人'))
+
   const fmtDeniedDelEn = plugin.__formatActivityEntry({
     action: 'delete_email',
     outcome: 'denied',

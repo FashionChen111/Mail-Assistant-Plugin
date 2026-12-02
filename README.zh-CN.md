@@ -17,7 +17,7 @@
 [![删除保护](https://img.shields.io/badge/%E5%88%A0%E9%99%A4%E4%BF%9D%E6%8A%A4-%E7%A6%81%E6%AD%A2%E6%B0%B8%E4%B9%85%E5%88%A0%E9%99%A4-d97706?style=flat-square)](#安全与隐私保障)
 [![隐私隔离](https://img.shields.io/badge/%E9%9A%90%E7%A7%81%E9%9A%94%E7%A6%BB-%E7%9B%AE%E5%BD%95%E7%99%BD%E9%BB%91%E5%90%8D%E5%8D%95_%C2%B7_0600-4f46e5?style=flat-square)](#安全与隐私保障)
 [![按需触发](https://img.shields.io/badge/%E6%8C%89%E9%9C%80%E8%A7%A6%E5%8F%91-%40mail_%E4%BC%9A%E8%AF%9D%E9%9A%94%E7%A6%BB-7c3aed?style=flat-square)](#日常使用示例)
-[![内置工具](https://img.shields.io/badge/%E5%86%85%E7%BD%AE%E5%B7%A5%E5%85%B7-15_%E4%B8%AA_EWS_%E8%83%BD%E5%8A%9B-0ea5e9?style=flat-square)](#工具能力速查表15-个工具)
+[![内置工具](https://img.shields.io/badge/%E5%86%85%E7%BD%AE%E5%B7%A5%E5%85%B7-16_%E4%B8%AA_EWS_%E8%83%BD%E5%8A%9B-0ea5e9?style=flat-square)](#工具能力速查表16-个工具)
 
 </div>
 
@@ -58,7 +58,7 @@
 
 - **仅草稿箱（架构级防误发）**：插件未注册任何 `exchange_send_email` 工具，源码中不存在任何 EWS `Send` / `SendAndSaveCopy` 调用路径，所有草稿仅保存至 Exchange「草稿箱」，需由用户在 Outlook/OWA 人工确认后发送。
 - **禁止永久删除**：调用 `exchange_delete_email` 并传入 `permanent: true` 时，会在发起任何 EWS 请求前无条件拒绝并返回 `PERM_001`；支持的删除操作仅移至「已删除项目」，保留可恢复性。
-- **`@mail` 会话按需激活**：全部 15 个 `exchange_*` 工具与邮箱系统提示词默认对模型完全隐藏，仅在用户输入独立的 `@mail` 触发词后（严格词边界校验，自动忽略 `@mail2`、`user@mail.company.com` 以及助手/工具消息）才在当前会话激活。
+- **`@mail` 会话按需激活**：全部 16 个 `exchange_*` 工具与邮箱系统提示词默认对模型完全隐藏，仅在用户输入独立的 `@mail` 触发词后（严格词边界校验，自动忽略 `@mail2`、`user@mail.company.com` 以及助手/工具消息）才在当前会话激活。
 - **文件夹级权限隔离**：支持 **白名单**（严格精确匹配目录路径，绝不隐式继承子目录）与 **黑名单**（禁用目录及其全部子目录），搭配顶部常驻 **紧急访问锁定**。每次工具调用均实时读取磁盘 `state.json`（`0600` 原子写入），策略变更立即生效、无需重启 DSH。
 - **凭据严格隔离**：Exchange 密码仅存储于 DSH 宿主凭据服务（`ctx.credentials` → `$DSH_HOME/.credentials.yaml`，权限 `0600`）或通过环境变量 `DSH_EXCHANGE_PASSWORD` 注入，绝不落盘至 `state.json`、配置文件、日志或 HTTP 接口响应。
 - **强制 HTTPS**：保存配置与建立 EWS 连接两处均严格拦截明文 `http://` 地址（返回 `NET_001`）。
@@ -179,7 +179,7 @@ dsh --profile <你的profile名称> --dump-config
 
 ---
 
-## 工具能力速查表（15 个工具）
+## 工具能力速查表（16 个工具）
 
 | 工具名称 | 优先级 | 功能说明 |
 | --- | --- | --- |
@@ -188,6 +188,7 @@ dsh --profile <你的profile名称> --dump-config
 | `exchange_read_email` | P0 | 读取邮件完整正文（纯文本/HTML）、头部与附件元信息（读取前实时复核所属目录权限） |
 | `exchange_list_recent_emails` | P0 | 跨所有可读文件夹聚合近期邮件并按时间倒序合并（支持 1–90 天） |
 | `exchange_save_draft` | P0 | 保存新草稿至 Exchange 草稿箱（支持 `in_reply_to` 关联原线程，绝不发送） |
+| `exchange_reply_draft` | P0 | 在原邮件基础上创建原生 Exchange 回复 / 全部回复草稿（保留引用历史、原生线程关联与默认收件人，绝不发送） |
 | `exchange_update_draft` | P0 | 按字段局部更新已有草稿 |
 | `exchange_delete_draft` | P0 | 删除已有草稿（移至「已删除项目」） |
 | `exchange_get_thread` | P1 | 按时间与 `References` 重建完整邮件会话线程（若线程中任一邮件处于受限目录则整体拒绝） |

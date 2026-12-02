@@ -13,7 +13,7 @@ Draft-only, privacy-first Microsoft Exchange (HTTPS EWS + NTLM) mail assistant f
 
 - **Draft-only by architecture:** No `exchange_send_email` tool is registered and no EWS `Send` / `SendAndSaveCopy` call exists anywhere in the source.
 - **No permanent delete:** Calling `exchange_delete_email` with `permanent: true` is unconditionally refused with `PERM_001` before any EWS request is sent.
-- **On-demand `@mail` activation:** All 15 `exchange_*` tools and mail system prompt guidance stay hidden from the model until the user explicitly types a standalone `@mail` token (word-boundary matched; ignores `@mail2`, `user@mail.company.com`, and assistant/tool messages).
+- **On-demand `@mail` activation:** All 16 `exchange_*` tools and mail system prompt guidance stay hidden from the model until the user explicitly types a standalone `@mail` token (word-boundary matched; ignores `@mail2`, `user@mail.company.com`, and assistant/tool messages).
 - **Folder-level ACLs:** Supports **Whitelist** (strict exact folder path match, zero implicit subfolder inheritance) and **Blacklist** (blocks listed folder and all descendants). Every tool call reads live `state.json` (`0600` atomic writes) so changes apply immediately.
 - **Credential isolation:** Passwords are stored exclusively in DSH's host credential service (`$DSH_HOME/.credentials.yaml`, mode `0600`) or injected via `DSH_EXCHANGE_PASSWORD`—never written to `state.json`, config files, logs, or API responses.
 - **Strict HTTPS:** Plain `http://` EWS endpoints are rejected at both save time and connect time (`NET_001`).
@@ -35,7 +35,7 @@ Draft-only, privacy-first Microsoft Exchange (HTTPS EWS + NTLM) mail assistant f
 
 Follow-up turns in the same conversation retain access automatically, while other conversations without `@mail` remain completely isolated.
 
-## Tool Reference (15 Tools)
+## Tool Reference (16 Tools)
 
 | Tool | Tier | Description |
 | --- | --- | --- |
@@ -43,7 +43,8 @@ Follow-up turns in the same conversation retain access automatically, while othe
 | `exchange_search_emails` | P0 | Search emails inside a single permitted folder (ACL checked before any EWS request) |
 | `exchange_read_email` | P0 | Read full email body, headers, and attachment metadata (re-verifies live folder ACL before read) |
 | `exchange_list_recent_emails` | P0 | Aggregate recent emails across all readable folders sorted newest-first (1–90 days) |
-| `exchange_save_draft` | P0 | Save a new draft to Exchange Drafts (supports `in_reply_to`; never sends) |
+| `exchange_save_draft` | P0 | Save a new standalone draft to Exchange Drafts (supports `in_reply_to`; never sends) |
+| `exchange_reply_draft` | P0 | Create a native threaded Exchange Reply / Reply All draft on top of an existing email (preserves quoted history and default recipients; never sends) |
 | `exchange_update_draft` | P0 | Partially update an existing draft |
 | `exchange_delete_draft` | P0 | Delete an existing draft (moves to Deleted Items) |
 | `exchange_get_thread` | P1 | Reconstruct full conversation thread chronologically (rejects whole thread if any member is in a forbidden folder) |

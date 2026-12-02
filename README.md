@@ -16,7 +16,7 @@
 [![Delete Guard](https://img.shields.io/badge/Delete-Recoverable_Only-d97706?style=flat-square)](#safety--privacy-guarantees)
 [![Privacy](https://img.shields.io/badge/Privacy-Folder_ACL_%C2%B7_Local_0600-4f46e5?style=flat-square)](#safety--privacy-guarantees)
 [![Trigger](https://img.shields.io/badge/Trigger-%40mail_On--Demand-7c3aed?style=flat-square)](#usage)
-[![Tools](https://img.shields.io/badge/Tools-15_EWS_Actions-0ea5e9?style=flat-square)](#tool-reference-15-tools)
+[![Tools](https://img.shields.io/badge/Tools-16_EWS_Actions-0ea5e9?style=flat-square)](#tool-reference-16-tools)
 
 </div>
 
@@ -39,7 +39,7 @@ Designed for enterprise and certification project management workflows (Widevine
 
 - **Draft-only (structural):** No `exchange_send_email` tool exists, and the codebase contains zero EWS `Send` / `SendAndSaveCopy` execution paths. All drafted emails are saved to Exchange Drafts for manual review and sending in Outlook/OWA.
 - **No permanent deletion:** `exchange_delete_email` with `permanent: true` is unconditionally rejected with `PERM_001` before any EWS request. Supported deletion only moves messages to **Deleted Items**.
-- **On-demand `@mail` activation:** All 15 `exchange_*` tools and Exchange prompt instructions remain hidden from the model until the user explicitly sends a standalone `@mail` token (word-bounded; ignores `@mail2`, `user@mail.company.com`, and assistant/tool messages).
+- **On-demand `@mail` activation:** All 16 `exchange_*` tools and Exchange prompt instructions remain hidden from the model until the user explicitly sends a standalone `@mail` token (word-bounded; ignores `@mail2`, `user@mail.company.com`, and assistant/tool messages).
 - **Folder-level access control:** Supports `whitelist` (exact path match, no implicit inheritance) and `blacklist` (path + all subfolders denied), plus an instant **Emergency Lock** switch. `state.json` (`0600`, atomic writes) is read fresh on every tool call so policy updates take effect immediately without restarting DSH.
 - **Credential isolation:** Passwords are stored exclusively in DSH's host credential service (`ctx.credentials` → `$DSH_HOME/.credentials.yaml`, mode `0600`) or supplied via the `DSH_EXCHANGE_PASSWORD` environment variable. Passwords are never written to `state.json`, config files, logs, or API responses.
 - **Strict HTTPS:** Plain `http://` EWS endpoints are rejected at both save time and connect time (`NET_001`).
@@ -148,7 +148,7 @@ When you fork a session or open a subagent conversation, type `@mail` in that co
 
 ---
 
-## Tool Reference (15 Tools)
+## Tool Reference (16 Tools)
 
 | Tool | Priority | Description |
 | --- | --- | --- |
@@ -156,7 +156,8 @@ When you fork a session or open a subagent conversation, type `@mail` in that co
 | `exchange_search_emails` | P0 | Search emails inside a single permitted folder (pre-checked before EWS call) |
 | `exchange_read_email` | P0 | Read full email text/HTML, headers, and attachment metadata (re-checks live folder) |
 | `exchange_list_recent_emails` | P0 | Merge recent emails across all currently readable folders (1–90 days) |
-| `exchange_save_draft` | P0 | Save a new draft to Exchange Drafts (supports `in_reply_to` threading headers) |
+| `exchange_save_draft` | P0 | Save a new standalone draft to Exchange Drafts (supports `in_reply_to` headers; never sends) |
+| `exchange_reply_draft` | P0 | Create a native threaded Exchange Reply / Reply All draft on top of an existing email (preserves quoted history and default recipients; never sends) |
 | `exchange_update_draft` | P0 | Update specified fields of an existing draft |
 | `exchange_delete_draft` | P0 | Move an existing draft to Deleted Items |
 | `exchange_get_thread` | P1 | Reconstruct full thread chronologically (`ConversationId` + `References`); denies whole thread if any member is in a restricted folder |

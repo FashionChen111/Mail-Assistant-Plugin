@@ -141,6 +141,7 @@ window.__ModuleLoader__.load({
         act_read_email: 'Read Email',
         act_list_recent_emails: 'Recent Emails',
         act_save_draft: 'Save Draft',
+        act_reply_draft: 'Reply Draft',
         act_update_draft: 'Update Draft',
         act_delete_draft: 'Delete Draft',
         act_get_thread: 'Read Thread',
@@ -156,6 +157,8 @@ window.__ModuleLoader__.load({
         histCcCount: '+{count} CC',
         histFolder: 'Folder: {val}',
         histDraftReply: 'Reply draft',
+        histDraftReplyThreaded: 'Reply (with quoted thread)',
+        histDraftReplyAll: 'Reply all (with quoted thread)',
         histDraftOnly: 'Draft-only (not sent)',
         histChars: '{count} chars',
         histMarkedRead: 'Marked as read',
@@ -335,6 +338,7 @@ window.__ModuleLoader__.load({
         act_read_email: '阅读邮件',
         act_list_recent_emails: '浏览最近邮件',
         act_save_draft: '新建草稿',
+        act_reply_draft: '回复草稿',
         act_update_draft: '更新草稿',
         act_delete_draft: '删除草稿',
         act_get_thread: '重建邮件会话',
@@ -350,6 +354,8 @@ window.__ModuleLoader__.load({
         histCcCount: '抄送 {count} 人',
         histFolder: '目录：{val}',
         histDraftReply: '回复原邮件',
+        histDraftReplyThreaded: '回复原邮件（含引用历史）',
+        histDraftReplyAll: '回复全部（含原邮件引用）',
         histDraftOnly: '仅存草稿箱，未发送',
         histChars: '约 {count} 字',
         histMarkedRead: '已同步标为已读',
@@ -1371,6 +1377,18 @@ window.__ModuleLoader__.load({
         }
         if (s.ccCount > 0) details.push(t('histCcCount', { count: String(s.ccCount) }));
         if (s.isReply) details.push(t('histDraftReply'));
+        if (typeof s.bodyChars === 'number' && s.bodyChars > 0) {
+          details.push(t('histChars', { count: String(s.bodyChars) }));
+        }
+        if (outcome === 'ok') details.push(t('histDraftOnly'));
+      } else if (action === 'reply_draft') {
+        headline = s.subject ? t('histDraftHeadline', { subject: s.subject }) : actionLabel;
+        if (Array.isArray(s.to) && s.to.length > 0) {
+          const toText = s.toCount > s.to.length ? `${s.to.join(', ')} (+${s.toCount - s.to.length})` : s.to.join(', ');
+          details.push(t('histTo', { val: toText }));
+        }
+        if (s.ccCount > 0) details.push(t('histCcCount', { count: String(s.ccCount) }));
+        details.push(s.replyAll ? t('histDraftReplyAll') : t('histDraftReplyThreaded'));
         if (typeof s.bodyChars === 'number' && s.bodyChars > 0) {
           details.push(t('histChars', { count: String(s.bodyChars) }));
         }

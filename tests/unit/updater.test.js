@@ -165,11 +165,20 @@ test('detectInstallMode and checkForUpdates handle git, tarball, unknown, and si
     },
   }
 
+  let requestedUrl = ''
+  let requestedInit = null
   const res = await checkForUpdates({
     ctx: gitCtx,
     currentVersion: '1.5.0',
-    fetchFn: async () => new Response(validBody, { status: 200, headers: { 'content-type': 'application/json' } }),
+    fetchFn: async (url, init) => {
+      requestedUrl = url
+      requestedInit = init
+      return new Response(validBody, { status: 200, headers: { 'content-type': 'application/json' } })
+    },
   })
+  assert.match(new URL(requestedUrl).searchParams.get('_ts') || '', /^\d+$/)
+  assert.equal(requestedInit?.cache, 'no-store')
+  assert.equal(requestedInit?.headers?.['cache-control'], 'no-cache')
   assert.equal(res.currentVersion, '1.5.0')
   assert.equal(res.latestVersion, '1.6.0')
   assert.equal(res.updateAvailable, true)

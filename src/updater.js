@@ -192,9 +192,15 @@ async function fetchBoundedJson(url, { fetchFn, timeoutMs }) {
   const ac = new AbortController()
   const timer = setTimeout(() => ac.abort(new Error(`Update index fetch timed out after ${timeoutMs}ms`)), timeoutMs)
   try {
-    const resp = await fetchFn(url, {
+    const reqUrl = new URL(url)
+    reqUrl.searchParams.set('_ts', String(Date.now()))
+    const resp = await fetchFn(reqUrl.href, {
       method: 'GET',
-      headers: { accept: 'application/json' },
+      cache: 'no-store',
+      headers: {
+        accept: 'application/json',
+        'cache-control': 'no-cache',
+      },
       signal: ac.signal,
     })
     if (!resp || !resp.ok) {

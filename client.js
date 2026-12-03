@@ -213,9 +213,9 @@ window.__ModuleLoader__.load({
         updateAvailableText: 'Update available: v{version}',
         updateAvailableTarballText: 'New version v{version} available (installed from local .tgz)',
         updateNowBtn: 'Update to v{version}',
-        updateConfirmText: 'Update from v{from} to v{to}? The plugin will briefly reload; your Exchange settings and credentials are preserved.',
+        updateConfirmText: 'Update from v{from} to v{to}? During the update, Mail Assistant will temporarily exit and its sidebar icon will briefly disappear (typically 10–30 seconds) before reappearing automatically. Your Exchange settings, folder rules, and credentials are preserved.',
         updateConfirmBtn: 'Confirm Update',
-        updateApplyingText: 'Updating to v{version}… waiting for DSH hot reload',
+        updateApplyingText: 'Updating to v{version}… Mail Assistant will briefly exit and its sidebar icon will disappear (~10–30s) until DSH finishes reloading',
         updateCompletedText: 'Updated to v{version}!',
         updateReloadPageBtn: 'Refresh UI',
         updateCopyGitSpecBtn: 'Copy Git Install URL',
@@ -428,9 +428,9 @@ window.__ModuleLoader__.load({
         updateAvailableText: '发现新版本：v{version}',
         updateAvailableTarballText: '发现新版本 v{version}（当前通过本地 .tgz 安装）',
         updateNowBtn: '一键更新到 v{version}',
-        updateConfirmText: '确认从 v{from} 更新到 v{to}？更新期间插件会短暂重载，邮箱配置与凭据完整保留。',
+        updateConfirmText: '确认从 v{from} 更新到 v{to}？升级过程中会暂时退出 Mail Assistant 页面且左侧入口图标会短暂消失（通常约 10–30 秒），安装完成后会自动恢复，邮箱配置、权限与凭据完整保留。',
         updateConfirmBtn: '确认更新',
-        updateApplyingText: '正在更新至 v{version}…等待 DSH 热加载完成',
+        updateApplyingText: '正在更新至 v{version}…期间页面会暂时退出且左侧图标会短暂消失，请稍候约 10–30 秒待其自动恢复',
         updateCompletedText: '已成功更新至 v{version}！',
         updateReloadPageBtn: '刷新界面',
         updateCopyGitSpecBtn: '复制 Git 安装地址',
@@ -1834,7 +1834,7 @@ window.__ModuleLoader__.load({
           setCopiedGitSpec(false);
         }
         try {
-          const resp = await fetch('dsh-exchange/api/update/check', { method: 'GET' });
+          const resp = await fetch('dsh-exchange/api/update/check', { method: 'GET', cache: 'no-store' });
           const data = await readJsonSafely(resp);
           if (!mountedRef.current) return;
           if (resp.status === 404) return;
@@ -1904,7 +1904,7 @@ window.__ModuleLoader__.load({
             if (!mountedRef.current) return;
             attempts += 1;
             try {
-              const sResp = await fetch('dsh-exchange/api/status', { method: 'GET' });
+              const sResp = await fetch('dsh-exchange/api/status', { method: 'GET', cache: 'no-store' });
               const sData = await readJsonSafely(sResp);
               if (sResp.ok && sData.ok && typeof sData.pluginVersion === 'string' && sData.pluginVersion !== prevVer) {
                 if (!mountedRef.current) return;

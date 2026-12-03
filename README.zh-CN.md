@@ -119,6 +119,8 @@ dsh plugin --profile <你的profile名称> add /path/to/Mail-Assistant-DSH-0.2.2
 
 在 DSH **插件 → 添加插件**（或 `dsh plugin --profile <你的profile名称> add ...`）中使用该 Git 安装地址安装后，即可在插件页顶部直接点击 **检查更新 → 一键更新** 原地热更新到最新版本。
 
+> **升级过程提示：** DSH 卸载旧包并重新加载新版本期间（通常约 10–30 秒），页面会暂时退出 Mail Assistant 且左侧入口图标会短暂消失，安装完成后会自动恢复；你的邮箱配置、文件夹权限规则、凭据与操作历史均会完整保留。
+
 ### 方式三：从本地源码目录安装
 
 ```bash

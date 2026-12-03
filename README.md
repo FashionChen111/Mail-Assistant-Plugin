@@ -94,7 +94,7 @@ Download `Mail-Assistant-DSH-0.2.2-rc.3-v1.5.0.tgz` from the [GitHub Releases](h
    ```
    > **Note:** Do **not** use a tilde prefix (`~/Downloads/...`). The Web UI input does not expand `~` like a shell and will treat it as an npm package name (`not a package name the registry accepts`).
 3. Leave the **Registry / Install source** on its default option (**npm official registry** or **China mirror**) — do **not** switch to **Custom URL**. Because EWS is pre-bundled with zero runtime npm dependencies, installation does not fetch external packages from any registry.
-4. Click **Install / Add**. When upgrading from an older version, uninstall the previous version first before installing the new `.tgz` (your Exchange configuration, folder ACLs, credentials, and activity history live in separate local storage and are preserved across reinstalls).
+4. Click **Install / Add**. When upgrading from an older tarball version, uninstall the previous version first before installing the new `.tgz` (your Exchange configuration, folder ACLs, credentials, and activity history live in separate local storage and are preserved across reinstalls).
 
 #### 2. Via CLI
 
@@ -102,7 +102,24 @@ Download `Mail-Assistant-DSH-0.2.2-rc.3-v1.5.0.tgz` from the [GitHub Releases](h
 dsh plugin --profile <your-profile> add /path/to/Mail-Assistant-DSH-0.2.2-rc.3-v1.5.0.tgz
 ```
 
-### Option 2: From Local Source Directory
+> Note: `.tgz` installs display current/latest versions and update status in the panel, and provide a one-click copy of the pinned Git spec plus a direct link to GitHub Releases. To enable **in-panel one-click hot-updates** natively, use Option 2 below.
+
+### Option 2: GitHub Market Index / Pinned Git URL (Supports One-Click In-Panel Updates)
+
+Each tag release also publishes a pre-bundled runtime tree (no `prepare` build script required) to the [`dist-0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/dist-0.2.2-rc3) branch and updates the DSH `format: 1` market index on [`market`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/market):
+
+- **DSH Market Index URL (`market-index.json`):**
+  ```text
+  https://raw.githubusercontent.com/FashionChen111/Mail-Assistant-Plugin/market/market-index.json
+  ```
+- **Pinned Git Install Spec (replace `<40-char-dist-commit-sha>` with the latest `dist-0.2.2-rc3` commit SHA shown in `market-index.json` or the in-panel copy button):**
+  ```text
+  git+https://github.com/FashionChen111/Mail-Assistant-Plugin.git#<40-char-dist-commit-sha>
+  ```
+
+You can paste the pinned Git spec into **Plugins → Add plugin** (or pass it to `dsh plugin --profile <your-profile> add ...`). Once installed from Git, clicking **Check for Updates → Update** in the plugin header upgrades `@local/dsh-exchange` in place.
+
+### Option 3: From Local Source Directory
 
 ```bash
 git clone https://github.com/FashionChen111/Mail-Assistant-Plugin.git
@@ -129,7 +146,8 @@ Open **Mail Assistant** directly from the top-left global sidebar (alongside **P
 
 ### 1. Configuration Tab (`Configuration`)
 
-1. **Emergency Access Lock (pinned at top):** One-click instant lock/unlock across all tabs—blocks every Exchange tool immediately with `PERM_001`.
+1. **Version & Update Bar (in header):** Displays the running plugin version (`v1.x.y`), automatically checks the GitHub market index (`market-index.json`) for newer releases (with a manual **Check** button), and offers inline-confirmed **One-Click Update** for Git/registry-installed copies (or copyable pinned Git spec + GitHub Releases link for `.tgz` installs).
+2. **Emergency Access Lock (pinned at top):** One-click instant lock/unlock across all tabs—blocks every Exchange tool immediately with `PERM_001`.
 2. **Exchange Connection:** Enter your HTTPS **EWS URL** (e.g. `https://exchange.company.com/EWS/Exchange.asmx`), **Email**, **Domain** (optional if logging in with email), **Username**, and **Password** (or set `DSH_EXCHANGE_PASSWORD` in your environment).
 3. **Connect & Load Folders:** Tests connectivity and loads your full Exchange mail folder hierarchy.
 4. **Folder Access Policy:** Choose **Whitelist** or **Blacklist** mode and select folders. Checking a parent folder cascades to all subfolders in the UI so saved paths remain explicit.

@@ -94,7 +94,7 @@
    ```
    > **注意**：请勿使用 `~/` 简写（如 `~/Downloads/...`）。Web 端输入框不会自动展开 `~`，以 `~/` 开头会被当成 npm 包名校验并提示 `not a package name the registry accepts`。
 3. 下方的 **安装源** 保持默认（**npm 官方源** 或 **中国大陆镜像源**）即可，**不要切换到「自定义地址」**——本插件已预打包 EWS，运行时外部 npm 依赖为 0，安装时无需从远程源拉取依赖。
-4. 点击 **安装 / 添加** 即可生效。若此前已安装旧版本，请先在「已安装插件」中**卸载旧版**再安装新版（邮箱配置、权限规则、凭据与操作历史独立保存在本地数据目录中，卸载重装不会丢失）。
+4. 点击 **安装 / 添加** 即可生效。若此前已安装旧版本 `.tgz`，请先在「已安装插件」中**卸载旧版**再安装新版（邮箱配置、权限规则、凭据与操作历史独立保存在本地数据目录中，卸载重装不会丢失）。
 
 #### 2. 通过命令行安装
 
@@ -102,7 +102,24 @@
 dsh plugin --profile <你的profile名称> add /path/to/Mail-Assistant-DSH-0.2.2-rc.3-v1.5.0.tgz
 ```
 
-### 方式二：从本地源码目录安装
+> 说明：使用 `.tgz` 安装同样会在面板内显示当前版本、检查最新版本并提供可一键复制的锁定 Commit Git 地址及 GitHub Releases 跳转链接；如需开启**面板内原生一键热更新**，请使用下方「方式二」。
+
+### 方式二：GitHub 市场索引 / 锁定 Commit Git 地址安装（支持面板内一键热更新）
+
+每次发版都会同步将已预打包 EWS、移除 `prepare` 构建脚本的纯净运行时产物发布到 [`dist-0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/dist-0.2.2-rc3) 分支，并更新 [`market`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/market) 分支上的 DSH `format: 1` 市场索引：
+
+- **DSH 插件市场索引地址（`market-index.json`）：**
+  ```text
+  https://raw.githubusercontent.com/FashionChen111/Mail-Assistant-Plugin/market/market-index.json
+  ```
+- **锁定 Commit 的 Git 安装地址（将 `<40-char-dist-commit-sha>` 替换为 `market-index.json` 或面板「复制 Git 安装地址」按钮提供的完整 SHA）：**
+  ```text
+  git+https://github.com/FashionChen111/Mail-Assistant-Plugin.git#<40-char-dist-commit-sha>
+  ```
+
+在 DSH **插件 → 添加插件**（或 `dsh plugin --profile <你的profile名称> add ...`）中使用该 Git 安装地址安装后，即可在插件页顶部直接点击 **检查更新 → 一键更新** 原地热更新到最新版本。
+
+### 方式三：从本地源码目录安装
 
 ```bash
 git clone https://github.com/FashionChen111/Mail-Assistant-Plugin.git
@@ -132,7 +149,8 @@ dsh --profile <你的profile名称> --dump-config
 
 ### 1.「配置与权限」标签页
 
-1. **顶部紧急访问锁定栏（跨标签页常驻）**：点击 **立即紧急锁定** 后立即阻断 Agent 所有邮箱工具调用（返回 `PERM_001`），随时可解除。
+1. **顶部版本与检查更新栏**：显示当前运行版本（`v1.x.y`），自动从 GitHub 市场索引（`market-index.json`）检查最新可用版本并支持手动点击 **检查更新**；通过 Git/源安装时支持二次确认后 **一键更新**，`.tgz` 本地包安装时提供可复制的锁定 Git 安装地址与 GitHub Releases 下载入口。
+2. **顶部紧急访问锁定栏（跨标签页常驻）**：点击 **立即紧急锁定** 后立即阻断 Agent 所有邮箱工具调用（返回 `PERM_001`），随时可解除。
 2. **Exchange 连接配置**：填写 HTTPS **EWS 地址**（如 `https://exchange.company.com/EWS/Exchange.asmx`）、**邮箱地址**、**域**（使用邮箱登录时可留空）、**用户名** 与 **密码**（也可通过环境变量 `DSH_EXCHANGE_PASSWORD` 提供）。
 3. **连接并加载文件夹**：验证连通性并拉取完整的 Exchange 邮件文件夹目录树。
 4. **文件夹权限控制**：切换 **白名单** 或 **黑名单** 模式并勾选目标文件夹（勾选父目录时界面会自动级联勾选子目录，保证保存的目录路径明确透明）。

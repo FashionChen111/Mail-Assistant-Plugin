@@ -114,3 +114,62 @@ jobs:
               --notes-file "$notes_file" \
               "${extra_flags[@]}"
           fi
+
+      - name: Publish GitHub dist branch & DSH market index
+        if: ${{ !contains(github.ref_name, '-dsh-') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          DIST_BRANCH="dist-0.2.2-rc3"
+          MARKET_BRANCH="market"
+          DIST_DIR="$(mktemp -d)"
+          WORK_DIST="$(mktemp -d)"
+          WORK_MARKET="$(mktemp -d)"
+          SRC_REPO="$(pwd)"
+
+          node scripts/build-dist.mjs --out-dir "$DIST_DIR"
+
+          git clone --no-checkout "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$WORK_DIST"
+          pushd "$WORK_DIST" >/dev/null
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin "$DIST_BRANCH" >/dev/null 2>&1; then
+            git fetch origin "$DIST_BRANCH"
+            git checkout -B "$DIST_BRANCH" "origin/$DIST_BRANCH"
+            git rm -rfq --ignore-unmatch .
+          else
+            git checkout --orphan "$DIST_BRANCH"
+            git rm -rfq --ignore-unmatch .
+          fi
+          cp -R "$DIST_DIR"/. .
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "release(dist): @local/dsh-exchange v${VERSION}"
+            git push origin "$DIST_BRANCH"
+          fi
+          DIST_SHA=$(git rev-parse HEAD)
+          popd >/dev/null
+
+          git clone --no-checkout "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$WORK_MARKET"
+          pushd "$WORK_MARKET" >/dev/null
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin "$MARKET_BRANCH" >/dev/null 2>&1; then
+            git fetch origin "$MARKET_BRANCH"
+            git checkout -B "$MARKET_BRANCH" "origin/$MARKET_BRANCH"
+          else
+            git checkout --orphan "$MARKET_BRANCH"
+            git rm -rfq --ignore-unmatch .
+          fi
+          node "$SRC_REPO/scripts/build-dist.mjs" \
+            --market-index "$WORK_MARKET/market-index.json" \
+            --commit "$DIST_SHA" \
+            --version "$VERSION"
+          git add market-index.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(market): publish @local/dsh-exchange v${VERSION}"
+            git push origin "$MARKET_BRANCH"
+          fi
+          popd >/dev/null

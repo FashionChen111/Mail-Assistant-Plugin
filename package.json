@@ -34,6 +34,7 @@
   ],
   "scripts": {
     "prepare": "node scripts/build-ews.mjs",
+    "dist:build": "node scripts/build-dist.mjs",
     "pack:release": "node scripts/pack.mjs",
     "test": "node --test tests/unit/*.test.js",
     "test:integration": "node --test tests/integration/*.test.js"

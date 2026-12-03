@@ -206,6 +206,24 @@ window.__ModuleLoader__.load({
         histFoldersFallback: 'Listed mailbox folders',
         histThreadFallback: 'Reconstructed conversation thread',
         histMarkFallback: 'Updated email flags',
+        versionBarLabel: 'Plugin Version',
+        checkUpdateBtn: 'Check for updates',
+        checkingUpdateBtn: 'Checking…',
+        updateUpToDate: 'Up to date',
+        updateAvailableText: 'Update available: v{version}',
+        updateAvailableTarballText: 'New version v{version} available (installed from local .tgz)',
+        updateNowBtn: 'Update to v{version}',
+        updateConfirmText: 'Update from v{from} to v{to}? The plugin will briefly reload; your Exchange settings and credentials are preserved.',
+        updateConfirmBtn: 'Confirm Update',
+        updateApplyingText: 'Updating to v{version}… waiting for DSH hot reload',
+        updateCompletedText: 'Updated to v{version}!',
+        updateReloadPageBtn: 'Refresh UI',
+        updateCopyGitSpecBtn: 'Copy Git Install URL',
+        updateCopiedGitSpec: 'Copied! Uninstall the old .tgz once and install via this URL to unlock one-click updates.',
+        updateDownloadReleaseBtn: 'Download Release',
+        updateCheckFailed: 'Update check failed: {msg}',
+        updateApplyFailed: 'Update failed: {msg}',
+        updateTimeoutHint: 'Update was triggered in DSH. Refresh the page in a moment to verify the new version.',
       },
       zh: {
         nav: 'Mail Assistant',
@@ -403,6 +421,24 @@ window.__ModuleLoader__.load({
         histFoldersFallback: '获取邮箱目录列表',
         histThreadFallback: '重建邮件往来会话',
         histMarkFallback: '更新邮件状态标记',
+        versionBarLabel: '插件版本',
+        checkUpdateBtn: '检查更新',
+        checkingUpdateBtn: '正在检查…',
+        updateUpToDate: '已是最新版本',
+        updateAvailableText: '发现新版本：v{version}',
+        updateAvailableTarballText: '发现新版本 v{version}（当前通过本地 .tgz 安装）',
+        updateNowBtn: '一键更新到 v{version}',
+        updateConfirmText: '确认从 v{from} 更新到 v{to}？更新期间插件会短暂重载，邮箱配置与凭据完整保留。',
+        updateConfirmBtn: '确认更新',
+        updateApplyingText: '正在更新至 v{version}…等待 DSH 热加载完成',
+        updateCompletedText: '已成功更新至 v{version}！',
+        updateReloadPageBtn: '刷新界面',
+        updateCopyGitSpecBtn: '复制 Git 安装地址',
+        updateCopiedGitSpec: '已复制！在插件页卸载旧版并用此地址重装一次，以后即可直接一键更新。',
+        updateDownloadReleaseBtn: '下载最新安装包',
+        updateCheckFailed: '检查更新失败：{msg}',
+        updateApplyFailed: '更新失败：{msg}',
+        updateTimeoutHint: '已向 DSH 发起更新，请稍后刷新页面确认新版本状态。',
       },
     };
 
@@ -684,6 +720,50 @@ window.__ModuleLoader__.load({
         color: var(--dsw-alias-label-secondary, #6b7280);
         border-color: var(--dsw-alias-border-l3, rgba(128,128,128,0.3));
         background: color-mix(in srgb, currentColor 8%, transparent);
+      }
+      .dsh-ex-version-bar {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 10px 14px;
+        border-radius: 10px;
+        border: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,0.22));
+        background: var(--dsw-alias-bg-layer-1, rgba(128,128,128,0.04));
+      }
+      .dsh-ex-version-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .dsh-ex-version-meta {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        font-size: 12px;
+      }
+      .dsh-ex-version-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .dsh-ex-version-pill {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 11px;
+        font-weight: 600;
+        padding: 2px 8px;
+        border-radius: 999px;
+        border: 1px solid var(--dsw-alias-border-l3, rgba(128,128,128,0.3));
+        background: var(--dsw-alias-bg-base, transparent);
+        color: var(--dsw-alias-label-primary, #111827);
+      }
+      .dsh-ex-link-btn {
+        text-decoration: none;
+        display: inline-flex;
+        align-items: center;
       }
       .dsh-ex-footer-bar {
         display: flex;
@@ -1590,6 +1670,15 @@ window.__ModuleLoader__.load({
       const [historyFeedback, setHistoryFeedback] = useState(null); // { tone: 'ok' | 'err', text: string }
       const [confirmingClearHistory, setConfirmingClearHistory] = useState(false);
       const [clearingHistory, setClearingHistory] = useState(false);
+      const [pluginVersion, setPluginVersion] = useState('');
+      const [updateCheck, setUpdateCheck] = useState(null);
+      const [checkingUpdate, setCheckingUpdate] = useState(false);
+      const [updateError, setUpdateError] = useState('');
+      const [confirmingUpdate, setConfirmingUpdate] = useState(false);
+      const [updatingTo, setUpdatingTo] = useState('');
+      const [updatedVersion, setUpdatedVersion] = useState('');
+      const [copiedGitSpec, setCopiedGitSpec] = useState(false);
+      const updatePollTimerRef = useRef(null);
       const historyReqSeqRef = useRef(0);
       const historyDebounceRef = useRef(null);
       const historyCategoryRef = useRef(historyCategory);
@@ -1665,6 +1754,9 @@ window.__ModuleLoader__.load({
             writeStoredSidebarVisibility(data.ui.showSidebarEntry);
           }
           setLimits(data.limits || null);
+          if (typeof data.pluginVersion === 'string' && data.pluginVersion.trim()) {
+            setPluginVersion(data.pluginVersion.trim());
+          }
           setSavedSnapshot(
             makeFormSnapshot({
               serverUrl: nextUrl,
@@ -1734,14 +1826,130 @@ window.__ModuleLoader__.load({
         }
       }, [historyCategory, historyQuery]);
 
+      const handleCheckUpdate = useCallback(async ({ silent = false } = {}) => {
+        if (checkingUpdate) return;
+        setCheckingUpdate(true);
+        if (!silent) {
+          setUpdateError('');
+          setCopiedGitSpec(false);
+        }
+        try {
+          const resp = await fetch('dsh-exchange/api/update/check', { method: 'GET' });
+          const data = await readJsonSafely(resp);
+          if (!mountedRef.current) return;
+          if (resp.status === 404) return;
+          if (!resp.ok || !data.ok) {
+            if (!silent) {
+              setUpdateError(tRef.current('updateCheckFailed', { msg: formatApiError(data, resp.status, tRef.current) }));
+            }
+            return;
+          }
+          if (typeof data.currentVersion === 'string' && data.currentVersion.trim()) {
+            setPluginVersion(data.currentVersion.trim());
+          }
+          setUpdateCheck(data);
+          setUpdateError('');
+        } catch (err) {
+          if (mountedRef.current && !silent) {
+            setUpdateError(tRef.current('updateCheckFailed', { msg: err?.message || String(err) }));
+          }
+        } finally {
+          if (mountedRef.current) setCheckingUpdate(false);
+        }
+      }, [checkingUpdate]);
+
+      const handleCopyGitSpec = async () => {
+        const spec = updateCheck?.targetSpec;
+        if (!spec) return;
+        try {
+          if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            await navigator.clipboard.writeText(spec);
+            if (mountedRef.current) setCopiedGitSpec(true);
+          }
+        } catch {
+          // Clipboard may be unavailable in restricted contexts; the spec stays visible inline.
+        }
+      };
+
+      const handleApplyUpdateConfirmed = async () => {
+        if (updatingTo || !updateCheck?.latestVersion) return;
+        const targetVer = updateCheck.latestVersion;
+        const prevVer = pluginVersion || updateCheck.currentVersion || '';
+        setConfirmingUpdate(false);
+        setUpdateError('');
+        setUpdatedVersion('');
+        setUpdatingTo(targetVer);
+        try {
+          const resp = await fetch('dsh-exchange/api/update/apply', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({}),
+          });
+          const data = await readJsonSafely(resp);
+          if (!mountedRef.current) return;
+          if (!resp.ok || !data.ok) {
+            setUpdatingTo('');
+            setUpdateError(tRef.current('updateApplyFailed', { msg: formatApiError(data, resp.status, tRef.current) }));
+            return;
+          }
+          if (data.status === 'updated') {
+            setPluginVersion(targetVer);
+            setUpdatedVersion(targetVer);
+            setUpdatingTo('');
+            setUpdateCheck((prev) => (prev ? { ...prev, currentVersion: targetVer, updateAvailable: false, canOneClickUpdate: false } : prev));
+            return;
+          }
+          let attempts = 0;
+          const poll = async () => {
+            if (!mountedRef.current) return;
+            attempts += 1;
+            try {
+              const sResp = await fetch('dsh-exchange/api/status', { method: 'GET' });
+              const sData = await readJsonSafely(sResp);
+              if (sResp.ok && sData.ok && typeof sData.pluginVersion === 'string' && sData.pluginVersion !== prevVer) {
+                if (!mountedRef.current) return;
+                const liveVer = sData.pluginVersion.trim();
+                setPluginVersion(liveVer);
+                setUpdatedVersion(liveVer);
+                setUpdatingTo('');
+                setUpdateCheck((prev) => (prev ? { ...prev, currentVersion: liveVer, updateAvailable: false, canOneClickUpdate: false } : prev));
+                return;
+              }
+            } catch {
+              // Expected transiently while DSH HMR swaps bundles.
+            }
+            if (attempts >= 60) {
+              if (mountedRef.current) {
+                setUpdatingTo('');
+                setUpdateError(tRef.current('updateTimeoutHint'));
+              }
+              return;
+            }
+            updatePollTimerRef.current = setTimeout(() => { void poll(); }, 1500);
+          };
+          updatePollTimerRef.current = setTimeout(() => { void poll(); }, 1500);
+        } catch (err) {
+          if (mountedRef.current) {
+            setUpdatingTo('');
+            setUpdateError(tRef.current('updateApplyFailed', { msg: err?.message || String(err) }));
+          }
+        }
+      };
+
       useEffect(() => {
-        void loadStatus();
+        void loadStatus().then(() => {
+          if (mountedRef.current) void handleCheckUpdate({ silent: true });
+        });
         void loadHistory({ category: 'all', q: '', offset: 0, append: false, silent: true });
       }, [loadStatus]);
 
       useEffect(() => {
         return () => {
           cancelHistoryDebounce();
+          if (updatePollTimerRef.current) {
+            clearTimeout(updatePollTimerRef.current);
+            updatePollTimerRef.current = null;
+          }
         };
       }, [cancelHistoryDebounce]);
 
@@ -2148,6 +2356,141 @@ window.__ModuleLoader__.load({
               ),
             )
           : null,
+        // Compact Plugin Version & Update Bar (visible across Sidebar, Settings, and Plugins views)
+        h(
+          'section',
+          { className: 'dsh-ex-version-bar', 'data-testid': 'dsh-ex-version-bar' },
+          h(
+            'div',
+            { className: 'dsh-ex-version-row' },
+            h(
+              'div',
+              { className: 'dsh-ex-version-meta' },
+              h('span', { style: { fontWeight: 600 } }, t('versionBarLabel')),
+              pluginVersion
+                ? h('span', { className: 'dsh-ex-version-pill', 'data-testid': 'dsh-ex-current-version' }, `v${pluginVersion}`)
+                : null,
+              updatedVersion
+                ? h('span', { className: 'dsh-ex-pill dsh-ex-pill-allow' }, t('updateCompletedText', { version: updatedVersion }))
+                : updatingTo
+                  ? h('span', { className: 'dsh-ex-pill dsh-ex-pill-warn' }, t('updateApplyingText', { version: updatingTo }))
+                  : updateCheck && updateCheck.updateAvailable
+                    ? h(
+                        'span',
+                        { className: 'dsh-ex-pill dsh-ex-pill-warn' },
+                        updateCheck.canOneClickUpdate
+                          ? t('updateAvailableText', { version: updateCheck.latestVersion })
+                          : t('updateAvailableTarballText', { version: updateCheck.latestVersion }),
+                      )
+                    : updateCheck
+                      ? h('span', { className: 'dsh-ex-pill dsh-ex-pill-allow' }, t('updateUpToDate'))
+                      : null,
+            ),
+            h(
+              'div',
+              { className: 'dsh-ex-version-actions' },
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'dsh-ex-btn',
+                  'data-testid': 'dsh-ex-check-update-btn',
+                  disabled: checkingUpdate || Boolean(updatingTo),
+                  onClick: () => handleCheckUpdate({ silent: false }),
+                },
+                checkingUpdate ? t('checkingUpdateBtn') : t('checkUpdateBtn'),
+              ),
+              updateCheck && updateCheck.updateAvailable && updateCheck.canOneClickUpdate && !updatingTo && !updatedVersion
+                ? h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'dsh-ex-btn dsh-ex-btn-primary',
+                      'data-testid': 'dsh-ex-update-now-btn',
+                      onClick: () => setConfirmingUpdate(true),
+                    },
+                    t('updateNowBtn', { version: updateCheck.latestVersion }),
+                  )
+                : null,
+              updateCheck && updateCheck.updateAvailable && !updateCheck.canOneClickUpdate && updateCheck.targetSpec
+                ? h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'dsh-ex-btn dsh-ex-btn-primary',
+                      'data-testid': 'dsh-ex-copy-git-spec-btn',
+                      onClick: () => handleCopyGitSpec(),
+                    },
+                    t('updateCopyGitSpecBtn'),
+                  )
+                : null,
+              updateCheck && updateCheck.updateAvailable && !updateCheck.canOneClickUpdate && updateCheck.releaseUrl
+                ? h(
+                    'a',
+                    {
+                      className: 'dsh-ex-btn dsh-ex-link-btn',
+                      'data-testid': 'dsh-ex-download-release-link',
+                      href: updateCheck.releaseUrl,
+                      target: '_blank',
+                      rel: 'noopener noreferrer',
+                    },
+                    t('updateDownloadReleaseBtn'),
+                  )
+                : null,
+              updatedVersion && typeof window !== 'undefined' && window.location && typeof window.location.reload === 'function'
+                ? h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'dsh-ex-btn dsh-ex-btn-primary',
+                      onClick: () => window.location.reload(),
+                    },
+                    t('updateReloadPageBtn'),
+                  )
+                : null,
+            ),
+          ),
+          confirmingUpdate && updateCheck
+            ? h(
+                'div',
+                { className: 'dsh-ex-banner dsh-ex-banner-warn', role: 'status' },
+                h('span', null, t('updateConfirmText', { from: pluginVersion || updateCheck.currentVersion, to: updateCheck.latestVersion })),
+                h(
+                  'div',
+                  { className: 'dsh-ex-version-actions' },
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'dsh-ex-btn dsh-ex-btn-primary',
+                      'data-testid': 'dsh-ex-update-confirm-btn',
+                      onClick: () => handleApplyUpdateConfirmed(),
+                    },
+                    t('updateConfirmBtn'),
+                  ),
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'dsh-ex-btn',
+                      onClick: () => setConfirmingUpdate(false),
+                    },
+                    t('cancelBtn'),
+                  ),
+                ),
+              )
+            : null,
+          updateCheck && updateCheck.updateAvailable && !updateCheck.canOneClickUpdate && updateCheck.targetSpec
+            ? h(
+                'div',
+                { className: 'dsh-ex-hint' },
+                copiedGitSpec ? t('updateCopiedGitSpec') : updateCheck.targetSpec,
+              )
+            : null,
+          updateError
+            ? h('div', { className: 'dsh-ex-banner dsh-ex-banner-err', role: 'alert' }, updateError)
+            : null,
+        ),
         // Prominent top Emergency Lock bar — persists immediately to disk (UX C2)
         h(
           'section',

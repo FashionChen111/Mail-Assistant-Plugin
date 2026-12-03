@@ -1198,6 +1198,16 @@ test('client.js renders Configuration/Activity History tabs, formats all activit
     },
   }
   const fetchCalls = []
+  let updateCheckResponse = {
+    ok: true,
+    currentVersion: '1.5.0',
+    latestVersion: '1.6.0',
+    updateAvailable: true,
+    installMode: 'git',
+    canOneClickUpdate: true,
+    targetSpec: `git+https://github.com/FashionChen111/Mail-Assistant-Plugin.git#${'a'.repeat(40)}`,
+    releaseUrl: 'https://github.com/FashionChen111/Mail-Assistant-Plugin/releases',
+  }
   let loaded = null
   const sandbox = {
     window: {
@@ -1211,7 +1221,21 @@ test('client.js renders Configuration/Activity History tabs, formats all activit
         return {
           ok: true,
           status: 200,
-          async text() { return JSON.stringify({ ok: true, account: {}, access: { mode: 'blacklist', folders: [], emergencyLock: false }, ui: { showSidebarEntry: true } }) },
+          async text() { return JSON.stringify({ ok: true, pluginVersion: '1.5.0', account: {}, access: { mode: 'blacklist', folders: [], emergencyLock: false }, ui: { showSidebarEntry: true } }) },
+        }
+      }
+      if (url === 'dsh-exchange/api/update/check') {
+        return {
+          ok: true,
+          status: 200,
+          async text() { return JSON.stringify(updateCheckResponse) },
+        }
+      }
+      if (url === 'dsh-exchange/api/update/apply') {
+        return {
+          ok: true,
+          status: 202,
+          async text() { return JSON.stringify({ ok: true, status: 'updating', fromVersion: '1.5.0', toVersion: '1.6.0' }) },
         }
       }
       if (String(url).startsWith('dsh-exchange/api/history/clear')) {
@@ -1526,4 +1550,35 @@ test('client.js renders Configuration/Activity History tabs, formats all activit
   const treeAfterLockErr = renderPanel()
   const lockFeedbackAlerts = collectNodes(treeAfterLockErr, (n) => n.props?.role === 'alert' && collectText(n).includes('404'))
   assert.ok(lockFeedbackAlerts.length >= 1, 'Emergency Lock feedback/error must render visibly even when on Activity History tab')
+
+  // 5. Version bar & update check/apply UI (git one-click vs tarball guidance)
+  assert.equal(enT('checkUpdateBtn'), 'Check for updates')
+  assert.equal(zhT('checkUpdateBtn'), '检查更新')
+  assert.equal(zhT('updateNowBtn', { version: '1.6.0' }), '一键更新到 v1.6.0')
+
+  const versionTree = renderPanel()
+  const checkUpdateBtn = collectNodes(versionTree, (n) => n.type === 'button' && n.props?.['data-testid'] === 'dsh-ex-check-update-btn')[0]
+  assert.ok(checkUpdateBtn, 'Panel must render Check for updates button')
+  await checkUpdateBtn.props.onClick()
+
+  const treeGitUpdate = renderPanel()
+  const gitVersionText = collectText(treeGitUpdate)
+  assert.match(gitVersionText, /1\.6\.0/)
+  const updateNowBtn = collectNodes(treeGitUpdate, (n) => n.type === 'button' && n.props?.['data-testid'] === 'dsh-ex-update-now-btn')[0]
+  assert.ok(updateNowBtn, 'Git-installed mode must render one-click Update button when updateAvailable=true')
+  updateNowBtn.props.onClick()
+  const confirmUpdateTree = renderPanel()
+  const confirmUpdateBtn = collectNodes(confirmUpdateTree, (n) => n.type === 'button' && n.props?.['data-testid'] === 'dsh-ex-update-confirm-btn')[0]
+  assert.ok(confirmUpdateBtn, 'Clicking Update must show inline confirmation button')
+
+  // Tarball mode renders Copy Git Install URL + Download Release link instead of one-click update
+  updateCheckResponse = {
+    ...updateCheckResponse,
+    installMode: 'tarball',
+    canOneClickUpdate: false,
+  }
+  await checkUpdateBtn.props.onClick()
+  const treeTarballUpdate = renderPanel()
+  assert.ok(collectNodes(treeTarballUpdate, (n) => n.type === 'button' && n.props?.['data-testid'] === 'dsh-ex-copy-git-spec-btn').length === 1)
+  assert.ok(collectNodes(treeTarballUpdate, (n) => n.type === 'a' && n.props?.['data-testid'] === 'dsh-ex-download-release-link').length === 1)
 })

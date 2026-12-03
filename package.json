@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-exchange",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Mail Assistant — Microsoft Exchange (EWS + NTLM) plugin for DeepSeek Harness",
   "private": true,
   "type": "module",

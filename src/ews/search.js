@@ -143,15 +143,32 @@ function compareDescByReceivedTime(a, b) {
   return tb - ta
 }
 
+const ALL_FOLDERS_TOKENS = new Set(['', '*', 'all', '全部', '全部邮件'])
+
+export function isAllFoldersSpec(folder) {
+  if (folder === undefined || folder === null) return true
+  if (typeof folder !== 'string') return false
+  return ALL_FOLDERS_TOKENS.has(folder.trim().toLowerCase())
+}
+
 export async function searchEmails({ ewsClient, state, limits, args = {}, signal, now = new Date() }) {
   throwIfAborted(signal)
 
-  if (typeof args.folder !== 'string' || !args.folder.trim()) {
-    throw new ToolArgsError(['folder 参数必填且不能为空'])
+  const allFolders = isAllFoldersSpec(args.folder)
+  let allowedFolderPath = null
+  if (allFolders) {
+    if (state.access.emergencyLock === true) {
+      throw new ExchangeError(ERROR_CODES.PERM_001, '邮箱访问已处于紧急锁定状态，Agent 无权访问任何文件夹', {
+        reason: 'emergency_lock',
+      })
+    }
+  } else {
+    if (typeof args.folder !== 'string' || !args.folder.trim()) {
+      throw new ToolArgsError(['folder 参数必须为有效文件夹路径（或留空/"*" 以搜索全部有权限目录）'])
+    }
+    // Permission check strictly BEFORE any EWS call.
+    allowedFolderPath = assertFolderAllowed(args.folder, state.access)
   }
-
-  // Permission check strictly BEFORE any EWS call.
-  const allowedFolderPath = assertFolderAllowed(args.folder, state.access)
 
   let sinceIso
   let untilIso
@@ -173,34 +190,70 @@ export async function searchEmails({ ewsClient, state, limits, args = {}, signal
   }
 
   const limit = clampLimit(args.limit, limits.maxSearchResults, 20)
+  const filterOpts = {
+    query: args.query,
+    from: args.from,
+    to: args.to,
+    cc: args.cc,
+    subject: args.subject,
+    sinceIso,
+    untilIso,
+    unreadOnly: Boolean(args.unread_only),
+    importantOnly: Boolean(args.important_only),
+    hasAttachments: args.has_attachments === true,
+    limit,
+  }
+
+  if (allFolders) {
+    if (state.access.mode === 'whitelist' && (!Array.isArray(state.access.folders) || state.access.folders.length === 0)) {
+      return { emails: [], total: 0 }
+    }
+    const folders = await fetchMailFolders(ewsClient, signal)
+    const readableFolders = folders.filter((f) => isFolderAllowed(f.path, state.access).allowed)
+    const seenIds = new Set()
+    const merged = []
+    let sumTotal = 0
+
+    for (const folder of readableFolders) {
+      throwIfAborted(signal)
+      const { items, total } = await ewsClient.findItems(folder.id, filterOpts, signal)
+      let folderKept = 0
+      for (const item of items) {
+        if (!item.id || seenIds.has(item.id)) continue
+        const summary = buildEmailSummary(item, folder.path)
+        if (args.has_attachments === true && !summary.has_attachments) continue
+        seenIds.add(item.id)
+        merged.push(summary)
+        folderKept += 1
+      }
+      const nTotal = Number(total)
+      sumTotal += args.has_attachments === true ? folderKept : (Number.isFinite(nTotal) ? Math.max(nTotal, folderKept) : folderKept)
+    }
+
+    merged.sort(compareDescByReceivedTime)
+    return {
+      emails: merged.slice(0, limit),
+      total: Math.max(merged.length, sumTotal),
+    }
+  }
+
   const folders = await fetchMailFolders(ewsClient, signal)
   const targetFolder = resolveFolder({ folders, targetPath: allowedFolderPath })
 
   throwIfAborted(signal)
-  const { items, total } = await ewsClient.findItems(
-    targetFolder.id,
-    {
-      query: args.query,
-      from: args.from,
-      to: args.to,
-      subject: args.subject,
-      sinceIso,
-      untilIso,
-      unreadOnly: Boolean(args.unread_only),
-      importantOnly: Boolean(args.important_only),
-      limit,
-    },
-    signal,
-  )
+  const { items, total } = await ewsClient.findItems(targetFolder.id, filterOpts, signal)
 
-  const emails = items
-    .map((item) => buildEmailSummary(item, targetFolder.path))
-    .sort(compareDescByReceivedTime)
-    .slice(0, limit)
+  let emails = items.map((item) => buildEmailSummary(item, targetFolder.path))
+  if (args.has_attachments === true) {
+    emails = emails.filter((e) => e.has_attachments)
+  }
+  emails = emails.sort(compareDescByReceivedTime).slice(0, limit)
 
   return {
     emails,
-    total: Number.isFinite(Number(total)) ? Number(total) : emails.length,
+    total: args.has_attachments === true
+      ? emails.length
+      : (Number.isFinite(Number(total)) ? Number(total) : emails.length),
   }
 }
 

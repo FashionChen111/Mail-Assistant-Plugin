@@ -261,3 +261,118 @@ test('readEmail re-verifies live folder after whitelist revocation, converts HTM
   assert.equal(htmlToText('<script>alert(1)</script><div>Hi&nbsp;there</div>'), 'Hi there')
   assert.equal(makeSnippet('x'.repeat(250), 200).length, 200)
 })
+
+test('searchEmails across all permitted folders ("*"/omitted) obeys ACLs, emergencyLock, and cc/has_attachments filters', async () => {
+  const queriedFolders = []
+  let capturedFilter = null
+  const ewsClient = {
+    async findFolders() { return RAW_FOLDERS },
+    async findItems(folderId, filterOpts) {
+      queriedFolders.push(folderId)
+      capturedFilter = filterOpts
+      if (folderId === 'f-inbox') {
+        return {
+          total: 2,
+          items: [
+            {
+              id: 'm-noatt',
+              parentFolderId: 'f-inbox',
+              from: 'a@x.com',
+              subject: 'No att',
+              bodyText: 'body',
+              receivedTime: '2026-11-24T09:00:00.000Z',
+              isRead: false,
+              hasAttachments: false,
+            },
+            {
+              id: 'm-inbox',
+              parentFolderId: 'f-inbox',
+              from: 'b@x.com',
+              subject: 'Spec PDF',
+              bodyText: 'attached',
+              receivedTime: '2026-11-23T09:00:00.000Z',
+              isRead: false,
+              hasAttachments: true,
+            },
+          ],
+        }
+      }
+      if (folderId === 'f-wv') {
+        return {
+          total: 2,
+          items: [
+            {
+              id: 'm-inbox', // Duplicate across views/folders -> deduplicated
+              parentFolderId: 'f-wv',
+              from: 'b@x.com',
+              subject: 'Spec PDF',
+              bodyText: 'attached',
+              receivedTime: '2026-11-23T09:00:00.000Z',
+              isRead: false,
+              hasAttachments: true,
+            },
+            {
+              id: 'm-wv',
+              parentFolderId: 'f-wv',
+              from: 'c@x.com',
+              subject: 'Widevine cert',
+              bodyText: 'cert zip',
+              receivedTime: '2026-11-25T10:00:00.000Z',
+              isRead: true,
+              hasAttachments: true,
+            },
+          ],
+        }
+      }
+      return { total: 0, items: [] }
+    },
+  }
+
+  // 1. Emergency Lock -> PERM_001 with ZERO EWS calls
+  await assert.rejects(
+    () => searchEmails({
+      ewsClient,
+      state: { access: { mode: 'blacklist', folders: [], emergencyLock: true } },
+      limits: { maxSearchResults: 10 },
+      args: { folder: '*', subject: 'Spec' },
+    }),
+    (err) => err instanceof ExchangeError && err.code === ERROR_CODES.PERM_001,
+  )
+  assert.equal(queriedFolders.length, 0)
+
+  // 2. Empty whitelist -> returns empty immediately with ZERO EWS calls
+  const emptyRes = await searchEmails({
+    ewsClient,
+    state: { access: { mode: 'whitelist', folders: [], emergencyLock: false } },
+    limits: { maxSearchResults: 10 },
+    args: { subject: 'Spec' },
+  })
+  assert.deepEqual(emptyRes, { emails: [], total: 0 })
+  assert.equal(queriedFolders.length, 0)
+
+  // 3. Whitelist allows ONLY 收件箱 and 认证项目/Widevine (never queries f-hr, f-sent, or f-cert)
+  const res = await searchEmails({
+    ewsClient,
+    state: { access: { mode: 'whitelist', folders: ['收件箱', '认证项目/Widevine'], emergencyLock: false } },
+    limits: { maxSearchResults: 10 },
+    args: { cc: 'pm@x.com', has_attachments: true, limit: 5 },
+  })
+  assert.deepEqual(queriedFolders, ['f-inbox', 'f-wv'])
+  assert.equal(capturedFilter.cc, 'pm@x.com')
+  assert.equal(capturedFilter.hasAttachments, true)
+  assert.deepEqual(res.emails.map((e) => e.id), ['m-wv', 'm-inbox'])
+  assert.equal(res.emails[0].folder, '认证项目/Widevine')
+  assert.equal(res.emails[1].folder, '收件箱')
+  assert.equal(res.total, 2)
+
+  // 4. Blacklist excludes 人事资料 (f-hr) and queries other mail folders
+  queriedFolders.length = 0
+  await searchEmails({
+    ewsClient,
+    state: { access: { mode: 'blacklist', folders: ['人事资料'], emergencyLock: false } },
+    limits: { maxSearchResults: 10 },
+    args: { folder: 'ALL', query: 'Widevine' },
+  })
+  assert.equal(queriedFolders.includes('f-hr'), false)
+  assert.ok(queriedFolders.includes('f-inbox') && queriedFolders.includes('f-wv'))
+})

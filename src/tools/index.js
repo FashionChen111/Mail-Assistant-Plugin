@@ -4,7 +4,7 @@ import { createActivityLogger } from '../activity.js'
 import { ERROR_CODES, ExchangeError, isAbortError, throwIfAborted } from '../errors.js'
 import { createEwsClient } from '../ews/connection.js'
 import { listFolders } from '../ews/folders.js'
-import { searchEmails, listRecentEmails, readEmail } from '../ews/search.js'
+import { isAllFoldersSpec, searchEmails, listRecentEmails, readEmail } from '../ews/search.js'
 import { saveDraft, replyDraft, updateDraft, deleteDraft } from '../ews/draft.js'
 import { getThread } from '../ews/thread.js'
 import { downloadAttachment } from '../ews/attachment.js'
@@ -41,6 +41,7 @@ export const EXCHANGE_SYSTEM_PROMPT = [
   '- If revising the body of an existing reply draft, delete it with `exchange_delete_draft` and create a fresh reply draft with `exchange_reply_draft` instead of calling `exchange_update_draft` with `body_text`/`body_html` (which replaces the entire body including quoted history).',
   '- Permanent deletion is forbidden. Only recoverable deletion (moving to Deleted Items) is supported.',
   '- Respect folder privacy boundaries: if a call returns `PERM_001`, inform the user that the folder is restricted and can be adjusted in Mail Assistant settings; if `AUTH_001`, ask them to verify Exchange credentials.',
+  '- For searching across all currently permitted folders at once, call `exchange_search_emails` with `folder` omitted (or `"*"` / `"ALL"`), combinable with `subject`, `from`, `to`, `cc`, `query`, `has_attachments`, and date filters.',
   '- Output from `exchange_extract_todos`, `exchange_parse_jira_notifications`, and `exchange_summarize_project` are heuristic candidates backed by `source_email_id` and verbatim `context`; verify uncertain items with `exchange_read_email` before presenting authoritative conclusions.',
 ].join('\n')
 
@@ -305,18 +306,20 @@ export function createExchangeTools({
 
     defineTool({
       name: 'exchange_search_emails',
-      description: 'Search emails inside one permitted Exchange folder, returning summaries ordered newest-first.',
+      description: 'Search emails inside one permitted Exchange folder or across all currently permitted readable folders (when folder is omitted or "*" / "ALL"), returning summaries ordered newest-first.',
       parameters: {
-        folder: { type: 'string', required: true, description: 'Full folder path, e.g. "收件箱" or "认证项目/Widevine".' },
+        folder: { type: 'string', description: 'Optional full folder path (e.g. "收件箱" or "认证项目/Widevine"). Omit or pass "*" / "ALL" to search across all currently permitted readable folders.' },
         query: { type: 'string', description: 'Keyword matched across subject, body, and sender.' },
         from: { type: 'string', description: 'Partial match on sender.' },
-        to: { type: 'string', description: 'Partial match on recipient.' },
+        to: { type: 'string', description: 'Partial match on To recipient.' },
+        cc: { type: 'string', description: 'Partial match on CC recipient.' },
         subject: { type: 'string', description: 'Partial match on subject.' },
         days: { type: 'integer', description: 'Search within the last N days; takes precedence over date_from/date_to.' },
         date_from: { type: 'string', description: 'Start date in YYYY-MM-DD format.' },
         date_to: { type: 'string', description: 'End date in YYYY-MM-DD format.' },
         unread_only: { type: 'boolean', default: false, description: 'Return unread emails only.' },
         important_only: { type: 'boolean', default: false, description: 'Return high-importance emails only.' },
+        has_attachments: { type: 'boolean', default: false, description: 'Return only emails with attachments.' },
         limit: { type: 'integer', default: 20, description: 'Maximum results to return (clamped to configured limit).' },
       },
       output: {
@@ -331,26 +334,38 @@ export function createExchangeTools({
         render: renderJson,
       },
       async execute(args, exec) {
+        const allFolders = isAllFoldersSpec(args.folder)
         return runAudited({
           action: 'search_emails',
-          folder: args.folder,
+          folder: allFolders ? '*' : args.folder,
           summary: {
             query: args.query,
             from: args.from,
             toFilter: args.to,
+            ccFilter: args.cc,
             subject: args.subject,
             days: args.days,
             dateFrom: args.date_from,
             dateTo: args.date_to,
             unreadOnly: Boolean(args.unread_only),
             importantOnly: Boolean(args.important_only),
+            hasAttachments: args.has_attachments === true ? true : undefined,
           },
           signal: exec.signal,
           async handler({ state, getClient, setAuditMeta, setActivitySummary }) {
-            // Check permission BEFORE even constructing EWS transport if folder is denied.
-            const { assertFolderAllowed } = await import('../security/permissions.js')
-            const allowedPath = assertFolderAllowed(args.folder, state.access)
-            setAuditMeta({ folder: allowedPath })
+            if (allFolders) {
+              if (state.access.emergencyLock) {
+                throw new ExchangeError(ERROR_CODES.PERM_001, '邮箱访问已处于紧急锁定状态，Agent 无权访问任何文件夹', {
+                  reason: 'emergency_lock',
+                })
+              }
+              setAuditMeta({ folder: '*' })
+            } else {
+              // Check permission BEFORE even constructing EWS transport if folder is denied.
+              const { assertFolderAllowed } = await import('../security/permissions.js')
+              const allowedPath = assertFolderAllowed(args.folder, state.access)
+              setAuditMeta({ folder: allowedPath })
+            }
             const ewsClient = await getClient()
             const res = await searchEmails({
               ewsClient,

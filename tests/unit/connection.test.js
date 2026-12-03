@@ -202,29 +202,36 @@ test('escapeXmlText, toEwsEmailAddress, buildSearchFilter, and buildAqsQueryStri
   assert.equal(bare.Name, null)
   assert.equal(bare.Address, 'bob@corp.com')
 
-  // buildSearchFilter must use string "High" for Importance and support unreadOrImportant
+  // buildSearchFilter must use string "High" for Importance and support unreadOrImportant, cc, and hasAttachments
   const impFilter = buildSearchFilter({ importantOnly: true })
   assert.equal(impFilter.Value, 'High')
 
   const orFilter = buildSearchFilter({ unreadOrImportant: true })
   assert.ok(orFilter && orFilter.Count === 2)
 
-  // buildAqsQueryString handles query, from, quotes, flags, and date bounds cleanly
+  const ccAttFilter = buildSearchFilter({ cc: 'bob@corp.com', hasAttachments: true })
+  assert.ok(ccAttFilter && ccAttFilter.Count === 2)
+
+  // buildAqsQueryString handles query, from, cc, quotes, flags, hasattachment, and date bounds cleanly
   const aqs = buildAqsQueryString({
     query: 'say "hello" & bye',
     from: 'alice@corp.com',
     to: 'pm@corp.com',
+    cc: 'bob@corp.com',
     subject: 'Widevine',
     unreadOnly: true,
     importantOnly: true,
+    hasAttachments: true,
     sinceIso: '2026-11-01T00:00:00.000Z',
     untilIso: '2026-11-25T23:59:59.999Z',
   })
   assert.ok(aqs.includes('from:&quot;alice@corp.com&quot;'))
   assert.ok(aqs.includes('to:&quot;pm@corp.com&quot;'))
+  assert.ok(aqs.includes('cc:&quot;bob@corp.com&quot;'))
   assert.ok(aqs.includes('subject:&quot;Widevine&quot;'))
   assert.ok(aqs.includes('isread:false'))
   assert.ok(aqs.includes('importance:high'))
+  assert.ok(aqs.includes('hasattachment:true'))
   assert.ok(aqs.includes('received&gt;=2026-11-01T00:00:00Z'))
   assert.ok(aqs.includes('received&lt;=2026-11-25T23:59:59Z'))
   assert.doesNotMatch(aqs, /"hello"/) // inner double quotes sanitized before AQS quoting

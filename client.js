@@ -196,6 +196,9 @@ window.__ModuleLoader__.load({
         histUpdatedFields: 'Updated: {val}',
         histBlockedFolder: 'Blocked access to restricted folder',
         histSearchQuery: 'Query: "{q}"',
+        histAllReadableFolders: 'All permitted folders',
+        histCc: 'CC: {val}',
+        histHasAttachmentsOnly: 'Has attachments',
         histReadFallback: 'Read email in {folder}',
         histReadFallbackNoFolder: 'Read email',
         histDraftHeadline: 'Draft: "{subject}"',
@@ -418,6 +421,9 @@ window.__ModuleLoader__.load({
         histUpdatedFields: '更新字段：{val}',
         histBlockedFolder: '尝试访问受限目录（已拦截）',
         histSearchQuery: '关键词：「{q}」',
+        histAllReadableFolders: '全部有权限目录',
+        histCc: '抄送：{val}',
+        histHasAttachmentsOnly: '仅含附件',
         histReadFallback: '阅读「{folder}」中的邮件',
         histReadFallbackNoFolder: '阅读邮件',
         histDraftHeadline: '草稿：《{subject}》',
@@ -1773,13 +1779,17 @@ window.__ModuleLoader__.load({
           : s.subject
             ? t('histSearchQuery', { q: s.subject })
             : t('histSearchFallback');
-        if (folder) details.push(t('histFolder', { val: folder }));
+        if (folder) {
+          details.push(t('histFolder', { val: folder === '*' ? t('histAllReadableFolders') : folder }));
+        }
         const hitCount = typeof s.total === 'number' ? s.total : item.count;
         if (outcome === 'ok' && typeof hitCount === 'number') details.push(t('histHits', { count: String(hitCount) }));
         if (s.from) details.push(t('histFrom', { val: s.from }));
+        if (s.ccFilter) details.push(t('histCc', { val: s.ccFilter }));
         if (typeof s.days === 'number') details.push(t('histDays', { days: String(s.days) }));
         if (s.unreadOnly) details.push(t('histUnreadOnly'));
         if (s.importantOnly) details.push(t('histImportantOnly'));
+        if (s.hasAttachments) details.push(t('histHasAttachmentsOnly'));
       } else if (action === 'list_recent_emails') {
         headline = t('histRecentHeadline', { days: String(s.days || 7) });
         const retCount = typeof s.returnedCount === 'number' ? s.returnedCount : item.count;

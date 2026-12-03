@@ -1469,6 +1469,18 @@ test('client.js renders Configuration/Activity History tabs, formats all activit
   assert.match(fmtAuditFoldersZh.details.join(' '), /共 43 个目录/)
   assert.doesNotMatch(fmtAuditFoldersZh.details.join(' '), /封/)
 
+  const allPermittedSearchZh = plugin.__formatActivityEntry({
+    action: 'search_emails',
+    outcome: 'ok',
+    folder: '*',
+    count: 3,
+    source: 'activity',
+    summary: { ccFilter: 'bob@corp.com', hasAttachments: true, total: 3 },
+  }, zhT)
+  assert.ok(allPermittedSearchZh.details.includes('目录：全部有权限目录'))
+  assert.ok(allPermittedSearchZh.details.includes('抄送：bob@corp.com'))
+  assert.ok(allPermittedSearchZh.details.includes('仅含附件'))
+
   // I6: Blocked/failed tool calls must NOT display completed-action wording or fabricated 0 hit counts
   const fmtBlockedReadZh = plugin.__formatActivityEntry({
     action: 'read_email',

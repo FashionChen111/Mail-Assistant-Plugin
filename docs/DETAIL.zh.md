@@ -41,7 +41,7 @@
 | 工具名称 | 优先级 | 功能说明 |
 | --- | --- | --- |
 | `exchange_list_folders` | P0 | 列出邮箱文件夹目录树（仅返回 `path`、`name`、`readable`，不暴露内部 ID 或未读数） |
-| `exchange_search_emails` | P0 | 在单个有权限的文件夹内搜索邮件（发起 EWS 请求前先校验权限） |
+| `exchange_search_emails` | P0 | 在指定目录或全部有权限目录内搜索邮件（留空/`"*"` 自动跨可读目录检索，支持主题/发件人/收件人/抄送/关键词/仅含附件筛选，严格受 ACL 约束） |
 | `exchange_read_email` | P0 | 读取邮件完整正文、头部与附件元信息（读取前实时复核目录权限） |
 | `exchange_list_recent_emails` | P0 | 跨所有可读文件夹聚合近期邮件并按时间倒序合并（支持 1–90 天） |
 | `exchange_save_draft` | P0 | 保存新草稿至 Exchange 草稿箱（支持 `in_reply_to` 关联原线程，绝不发送） |

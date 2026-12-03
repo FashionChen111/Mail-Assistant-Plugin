@@ -317,6 +317,7 @@ test('HTTP routes use ctx.get() before property access so Cordis 4 undeclared-se
     const out = res._read()
     assert.equal(out.statusCode, 200)
     assert.equal(out.json.ok, true)
+    assert.ok(typeof out.json.pluginVersion === 'string' && out.json.pluginVersion.length > 0)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
@@ -491,6 +492,152 @@ test('HTTP history routes serve merged activity/audit records with filtering and
       assert.equal(out.statusCode, 200)
       assert.equal(out.json.total, 0)
       assert.deepEqual(out.json.items, [])
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('HTTP update check/apply routes enforce trust fence, ignore client-supplied spec, and handle git vs tarball modes', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-ex-update-routes-'))
+  try {
+    const statePath = join(dir, 'state.json')
+    const routes = new Map()
+    let rejectCode
+    let bundleMode = 'git'
+    const updateCalls = []
+    const shaNew = 'd'.repeat(40)
+    const shaOld = 'a'.repeat(40)
+    const marketJson = JSON.stringify({
+      format: 1,
+      title: { en: 'Market', zh: '市场' },
+      metadata: { categories: {}, labels: {}, sortKeys: {} },
+      plugins: [
+        {
+          name: '@local/dsh-exchange',
+          metadata: { keywords: [], labels: [], sortKeys: {} },
+          versions: [
+            {
+              version: '1.6.0',
+              publishTimestamp: 1700000200,
+              source: { type: 'git', url: 'https://github.com/FashionChen111/Mail-Assistant-Plugin', commit: shaNew },
+              engines: { dsh: '>=0.2.2-rc.3 <0.3.0' },
+            },
+          ],
+        },
+      ],
+    })
+
+    const services = {
+      webServer: {
+        register(route) { routes.set(route.path, route); return () => {} },
+      },
+      connection: {
+        requestRejection() { return rejectCode },
+      },
+      credentials: {
+        async readRecord() { return undefined },
+        async describeRecord() { return { configured: false, writable: true } },
+      },
+      pluginManager: {
+        async listBundles() {
+          if (bundleMode === 'git') {
+            return [{ name: '@local/dsh-exchange', update: 'git', source: `git+https://github.com/FashionChen111/Mail-Assistant-Plugin.git#${shaOld}` }]
+          }
+          return [{ name: '@local/dsh-exchange', update: 'none', source: 'file:/tmp/plugin.tgz' }]
+        },
+        updateBundle(name, version, options) {
+          updateCalls.push({ name, version, options })
+          return new Promise(() => {})
+        },
+      },
+    }
+    const ctx = { get: (n) => services[n], effect: (fn) => fn() }
+
+    registerExchangeRoutes(ctx, {
+      statePath,
+      config: { maxSearchResults: 100, maxAttachmentMb: 25, maxBodyChars: 20000, requestTimeoutSeconds: 30, requestTimeoutMs: 30000, explicitPrefix: '@mail' },
+      env: {},
+      pluginVersion: '1.5.0',
+      updateFetchFn: async () => new Response(marketJson, { status: 200 }),
+    })
+
+    // Trust fence & method guards
+    rejectCode = 403
+    {
+      const { req, res } = createMockReqRes({ method: 'GET' })
+      await routes.get(ROUTE_PATHS.updateCheck).handler(req, res)
+      assert.equal(res._read().statusCode, 403)
+    }
+    {
+      const { req, res } = createMockReqRes({ method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+      await routes.get(ROUTE_PATHS.updateApply).handler(req, res)
+      assert.equal(res._read().statusCode, 403)
+    }
+    rejectCode = undefined
+
+    {
+      const { req, res } = createMockReqRes({ method: 'POST' })
+      await routes.get(ROUTE_PATHS.updateCheck).handler(req, res)
+      assert.equal(res._read().statusCode, 405)
+    }
+    {
+      const { req, res } = createMockReqRes({ method: 'GET' })
+      await routes.get(ROUTE_PATHS.updateApply).handler(req, res)
+      assert.equal(res._read().statusCode, 405)
+    }
+    {
+      const { req, res } = createMockReqRes({ method: 'POST', headers: { 'content-type': 'text/plain' }, body: '{}' })
+      await routes.get(ROUTE_PATHS.updateApply).handler(req, res)
+      assert.equal(res._read().statusCode, 415)
+    }
+
+    // GET /update/check -> git one-click available
+    {
+      const { req, res } = createMockReqRes({ method: 'GET' })
+      await routes.get(ROUTE_PATHS.updateCheck).handler(req, res)
+      const out = res._read()
+      assert.equal(out.statusCode, 200)
+      assert.equal(out.json.ok, true)
+      assert.equal(out.json.currentVersion, '1.5.0')
+      assert.equal(out.json.latestVersion, '1.6.0')
+      assert.equal(out.json.updateAvailable, true)
+      assert.equal(out.json.installMode, 'git')
+      assert.equal(out.json.canOneClickUpdate, true)
+    }
+
+    // POST /update/apply ignores malicious client spec and uses trusted market index target
+    {
+      const { req, res } = createMockReqRes({
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ spec: 'git+https://evil.example/repo.git#deadbeef', version: '99.9.9' }),
+      })
+      await routes.get(ROUTE_PATHS.updateApply).handler(req, res)
+      const out = res._read()
+      assert.equal(out.statusCode, 202)
+      assert.equal(out.json.ok, true)
+      assert.equal(out.json.status, 'updating')
+      assert.equal(updateCalls.length, 1)
+      assert.equal(updateCalls[0].version, '1.6.0')
+      assert.equal(updateCalls[0].options.spec, `git+https://github.com/FashionChen111/Mail-Assistant-Plugin.git#${shaNew}`)
+    }
+
+    // Fresh registration for tarball mode -> 400 ONE_CLICK_UNAVAILABLE
+    bundleMode = 'tarball'
+    registerExchangeRoutes(ctx, {
+      statePath,
+      config: { maxSearchResults: 100, maxAttachmentMb: 25, maxBodyChars: 20000, requestTimeoutSeconds: 30, requestTimeoutMs: 30000, explicitPrefix: '@mail' },
+      env: {},
+      pluginVersion: '1.5.0',
+      updateFetchFn: async () => new Response(marketJson, { status: 200 }),
+    })
+    {
+      const { req, res } = createMockReqRes({ method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+      await routes.get(ROUTE_PATHS.updateApply).handler(req, res)
+      const out = res._read()
+      assert.equal(out.statusCode, 400)
+      assert.equal(out.json.error, 'ONE_CLICK_UNAVAILABLE')
     }
   } finally {
     await rm(dir, { recursive: true, force: true })

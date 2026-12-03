@@ -13,6 +13,7 @@ import {
   validateServerUrl,
   writeState,
 } from './state.js'
+import { createUpdateController, readCurrentPluginVersion } from './updater.js'
 
 export const ROUTE_PATHS = Object.freeze({
   status: '/dsh-exchange/api/status',
@@ -20,6 +21,8 @@ export const ROUTE_PATHS = Object.freeze({
   save: '/dsh-exchange/api/save',
   history: '/dsh-exchange/api/history',
   historyClear: '/dsh-exchange/api/history/clear',
+  updateCheck: '/dsh-exchange/api/update/check',
+  updateApply: '/dsh-exchange/api/update/apply',
 })
 
 const MAX_BODY_BYTES = 64 * 1024
@@ -129,6 +132,8 @@ export function registerExchangeRoutes(
     config,
     env = process.env,
     clientFactory = createEwsClient,
+    updateFetchFn = globalThis.fetch,
+    pluginVersion = readCurrentPluginVersion(),
   },
 ) {
   const webServer = getService(ctx, 'webServer')
@@ -137,6 +142,12 @@ export function registerExchangeRoutes(
   }
 
   const activityLogger = createActivityLogger(activityPath, { auditPath })
+  const updater = createUpdateController({
+    ctx,
+    env,
+    fetchFn: updateFetchFn,
+    currentVersionFn: () => pluginVersion,
+  })
   const disposers = []
 
   const registerRoute = (label, route) => {
@@ -168,6 +179,7 @@ export function registerExchangeRoutes(
         sendJson(res, 200, {
           ok: true,
           version: state.version,
+          pluginVersion,
           account: state.account,
           access: state.access,
           ui: state.ui,
@@ -415,6 +427,60 @@ export function registerExchangeRoutes(
           ok: false,
           error: 'INTERNAL_ERROR',
           message: 'Failed to clear local activity history',
+        })
+      }
+    },
+  })
+
+  // 6. GET /dsh-exchange/api/update/check
+  registerRoute('dsh-exchange: GET /dsh-exchange/api/update/check', {
+    kind: 'exact',
+    path: ROUTE_PATHS.updateCheck,
+    async handler(req, res) {
+      if (checkTrustFence(ctx, req, res)) return
+      if (req.method !== 'GET') {
+        sendMethodNotAllowed(res, 'GET')
+        return
+      }
+      try {
+        const result = await updater.check()
+        sendJson(res, 200, {
+          ok: true,
+          ...result,
+        })
+      } catch (err) {
+        const mapped = err instanceof ExchangeError ? err : mapEwsError(err)
+        sendJson(res, 502, {
+          ok: false,
+          error: 'UPDATE_CHECK_FAILED',
+          message: mapped.message || '检查更新失败',
+        })
+      }
+    },
+  })
+
+  // 7. POST /dsh-exchange/api/update/apply
+  registerRoute('dsh-exchange: POST /dsh-exchange/api/update/apply', {
+    kind: 'exact',
+    path: ROUTE_PATHS.updateApply,
+    async handler(req, res) {
+      if (checkTrustFence(ctx, req, res)) return
+      if (req.method !== 'POST') {
+        sendMethodNotAllowed(res, 'POST')
+        return
+      }
+      const body = await readBoundedJsonBody(req, res)
+      if (!body) return
+      try {
+        // Ignore any client-supplied spec or version; updater.apply() resolves the trusted target server-side.
+        const result = await updater.apply()
+        sendJson(res, result.statusCode ?? 200, result)
+      } catch (err) {
+        const mapped = err instanceof ExchangeError ? err : mapEwsError(err)
+        sendJson(res, 502, {
+          ok: false,
+          error: 'UPDATE_FAILED',
+          message: mapped.message || '执行更新失败',
         })
       }
     },

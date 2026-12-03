@@ -3,6 +3,10 @@ import assert from 'node:assert/strict'
 import { ExchangeError, ERROR_CODES } from '../../src/errors.js'
 import {
   DEFAULT_MARKET_INDEX_URL,
+  GITEE_API_MARKET_INDEX_URL,
+  GITEE_MARKET_INDEX_URL,
+  GITEE_RELEASES_PAGE_URL,
+  GITEE_REPO_URL,
   MAX_INDEX_BYTES,
   PLUGIN_PACKAGE_NAME,
   RELEASES_PAGE_URL,
@@ -11,6 +15,7 @@ import {
   compareSemver,
   createUpdateController,
   detectInstallMode,
+  detectMirrorFromSource,
   normalizeRepoUrl,
   parseSemver,
   parseTrustedMarketIndex,
@@ -295,4 +300,91 @@ test('createUpdateController.apply invokes pluginManager.updateBundle safely, en
   assert.equal(failRes.ok, false)
   assert.equal(failRes.statusCode, 400)
   assert.equal(failRes.error, 'UPDATE_FAILED')
+})
+
+test('detectMirrorFromSource and Gitee mirror auto-detection work without GitHub access', async () => {
+  assert.equal(detectMirrorFromSource(`git+${GITEE_REPO_URL}.git#${SHA_A}`)?.id, 'gitee')
+  assert.equal(detectMirrorFromSource(`git@gitee.com:chongfengshi/Mail-Assistant-Plugin.git#${SHA_A}`)?.id, 'gitee')
+  assert.equal(detectMirrorFromSource(`github:FashionChen111/Mail-Assistant-Plugin#${SHA_A}`)?.id, 'github')
+  assert.equal(detectMirrorFromSource('file:/tmp/plugin.tgz'), null)
+
+  const indexJson = makeIndex([
+    { version: '2.2.0', publishTimestamp: 1700000500, source: { type: 'git', url: TRUSTED_REPO_URL, commit: SHA_B }, engines: { dsh: '>=0.2.2-rc.3 <0.3.0' } },
+  ])
+  const encodedContent = Buffer.from(JSON.stringify(indexJson), 'utf8').toString('base64')
+
+  const seenUrls = []
+  const giteeCtx = {
+    get(k) {
+      if (k !== 'pluginManager') return undefined
+      return {
+        async listBundles() {
+          return [{ name: PLUGIN_PACKAGE_NAME, update: 'git', source: `git+${GITEE_REPO_URL}.git#${SHA_A}` }]
+        },
+      }
+    },
+  }
+
+  // 1. Gitee install hits Gitee API v5 (decodes base64) and rewrites targetSpec to same-origin Gitee
+  const giteeRes = await checkForUpdates({
+    ctx: giteeCtx,
+    currentVersion: '2.1.0',
+    fetchFn: async (url) => {
+      seenUrls.push(url)
+      if (url.startsWith('https://gitee.com/api/v5/')) {
+        return new Response(JSON.stringify({ encoding: 'base64', content: encodedContent }), { status: 200 })
+      }
+      throw new Error('Unexpected URL: ' + url)
+    },
+  })
+  assert.equal(seenUrls.length, 1)
+  assert.equal(giteeRes.mirror, 'gitee')
+  assert.equal(giteeRes.latestVersion, '2.2.0')
+  assert.equal(giteeRes.targetSpec, `git+${GITEE_REPO_URL}.git#${SHA_B}`)
+  assert.equal(giteeRes.releaseUrl, GITEE_RELEASES_PAGE_URL)
+
+  // 2. When Gitee API v5 fails, falls back to Gitee raw WITHOUT _ts query param
+  const rawUrls = []
+  const rawFallbackRes = await checkForUpdates({
+    ctx: giteeCtx,
+    currentVersion: '2.1.0',
+    fetchFn: async (url) => {
+      rawUrls.push(url)
+      if (url.startsWith('https://gitee.com/api/v5/')) {
+        return new Response('rate limited', { status: 429 })
+      }
+      return new Response(JSON.stringify(indexJson), { status: 200 })
+    },
+  })
+  assert.equal(rawUrls.length, 2)
+  assert.equal(rawUrls[1], GITEE_MARKET_INDEX_URL)
+  assert.equal(rawFallbackRes.targetSpec, `git+${GITEE_REPO_URL}.git#${SHA_B}`)
+
+  // 3. Tarball install with blocked GitHub falls back to Gitee mirror automatically
+  const tarballCtx = {
+    get(k) {
+      if (k !== 'pluginManager') return undefined
+      return {
+        async listBundles() {
+          return [{ name: PLUGIN_PACKAGE_NAME, update: 'none', source: 'file:/tmp/plugin.tgz' }]
+        },
+      }
+    },
+  }
+  const tarballFallback = await checkForUpdates({
+    ctx: tarballCtx,
+    currentVersion: '2.1.0',
+    fetchFn: async (url) => {
+      if (url.includes('raw.githubusercontent.com')) {
+        throw new Error('connect ETIMEDOUT github')
+      }
+      if (url.startsWith(GITEE_API_MARKET_INDEX_URL.split('?')[0])) {
+        return new Response(JSON.stringify({ encoding: 'base64', content: encodedContent }), { status: 200 })
+      }
+      throw new Error('Unexpected URL: ' + url)
+    },
+  })
+  assert.equal(tarballFallback.mirror, 'gitee')
+  assert.equal(tarballFallback.targetSpec, `git+${GITEE_REPO_URL}.git#${SHA_B}`)
+  assert.equal(tarballFallback.releaseUrl, GITEE_RELEASES_PAGE_URL)
 })

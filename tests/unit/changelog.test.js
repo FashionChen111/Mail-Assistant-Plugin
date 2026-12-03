@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { RELEASE_NOTES, getReleaseNote } from '../../src/changelog.js'
 
 test('RELEASE_NOTES entries define valid bilingual titles and highlights newest-first', () => {
-  assert.ok(Array.isArray(RELEASE_NOTES) && RELEASE_NOTES.length >= 7)
-  assert.equal(RELEASE_NOTES[0].version, '2.1.0')
+  assert.ok(Array.isArray(RELEASE_NOTES) && RELEASE_NOTES.length >= 8)
+  assert.equal(RELEASE_NOTES[0].version, '2.2.0')
 
   for (const entry of RELEASE_NOTES) {
     assert.ok(entry.version && entry.date)

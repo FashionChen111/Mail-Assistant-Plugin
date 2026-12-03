@@ -2,6 +2,7 @@
   "name": "@local/dsh-exchange",
   "version": "2.1.0",
   "description": "Mail Assistant — Microsoft Exchange (EWS + NTLM) plugin for DeepSeek Harness",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "main": "./index.js",
@@ -30,7 +31,8 @@
     "docs/DETAIL.zh.md",
     "src/**/*.js",
     "README.md",
-    "README.zh-CN.md"
+    "README.zh-CN.md",
+    "LICENSE"
   ],
   "scripts": {
     "prepare": "node scripts/build-ews.mjs",

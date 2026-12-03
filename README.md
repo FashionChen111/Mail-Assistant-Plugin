@@ -119,6 +119,8 @@ Each tag release also publishes a pre-bundled runtime tree (no `prepare` build s
 
 You can paste the pinned Git spec into **Plugins → Add plugin** (or pass it to `dsh plugin --profile <your-profile> add ...`). Once installed from Git, clicking **Check for Updates → Update** in the plugin header upgrades `@local/dsh-exchange` in place.
 
+> **China / Gitee Mirror Option (No GitHub Access Required):** A synchronized public mirror is hosted on Gitee (`https://gitee.com/chongfengshi/Mail-Assistant-Plugin`). Install via `git+https://gitee.com/chongfengshi/Mail-Assistant-Plugin.git#<40-char-dist-commit-sha>`, and Mail Assistant will automatically check updates and hot-update directly from Gitee without connecting to GitHub.
+
 > **Note during upgrade:** While DSH swaps and reloads the plugin bundle (~10–30 seconds), Mail Assistant will temporarily exit and its sidebar icon will briefly disappear before returning automatically. Your configuration, folder ACLs, credentials, and activity history remain intact.
 
 ### Option 3: From Local Source Directory

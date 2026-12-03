@@ -173,3 +173,25 @@ jobs:
             git push origin "$MARKET_BRANCH"
           fi
           popd >/dev/null
+
+      - name: Sync branches and tag to Gitee mirror (optional)
+        if: ${{ !contains(github.ref_name, '-dsh-') }}
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITEE_USERNAME: ${{ secrets.GITEE_USERNAME }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GITEE_TOKEN:-}" ]; then
+            echo "GITEE_TOKEN secret is not configured; skipping automatic Gitee mirror sync."
+            exit 0
+          fi
+          git fetch origin main 0.2.2-rc3 dist-0.2.2-rc3 market || true
+          GITEE_USER="${GITEE_USERNAME:-chongfengshi}"
+          GITEE_REMOTE="https://${GITEE_USER}:${GITEE_TOKEN}@gitee.com/chongfengshi/Mail-Assistant-Plugin.git"
+          git push "$GITEE_REMOTE" \
+            "refs/remotes/origin/main:refs/heads/main" \
+            "refs/remotes/origin/0.2.2-rc3:refs/heads/0.2.2-rc3" \
+            "refs/remotes/origin/dist-0.2.2-rc3:refs/heads/dist-0.2.2-rc3" \
+            "refs/remotes/origin/market:refs/heads/market" \
+            "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}" \
+            2>&1 | sed -E "s#${GITEE_TOKEN}#***#g"

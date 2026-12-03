@@ -1,5 +1,25 @@
 export const RELEASE_NOTES = Object.freeze([
   {
+    version: '2.2.0',
+    date: '2026-12-03',
+    title: {
+      zh: '支持 Gitee 国内镜像热更新与 MIT 开源许可证',
+      en: 'Gitee Mirror Hot-Updates & MIT License',
+    },
+    highlights: {
+      zh: [
+        '新增 Gitee + GitHub 双源自动识别与同源一键热更新：从 Gitee 镜像安装的同事全程无需连接 GitHub，自动通过 Gitee 公开接口检查更新并完成同源热更新。',
+        '本地 .tgz 安装用户当 GitHub 无法访问时自动回退至 Gitee 检测最新版本与升级指引。',
+        '仓库正式补充 MIT 开源许可证文件（LICENSE 及 package.json license 字段）。',
+      ],
+      en: [
+        'Added GitHub + Gitee dual-mirror auto-detection and same-origin one-click hot-updates so users installing from Gitee never require GitHub connectivity.',
+        'Tarball (.tgz) installs automatically fall back to the Gitee mirror when GitHub is unreachable.',
+        'Added official MIT LICENSE and package.json license metadata.',
+      ],
+    },
+  },
+  {
     version: '2.1.0',
     date: '2026-12-03',
     title: {

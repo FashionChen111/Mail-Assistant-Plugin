@@ -12,6 +12,7 @@ export function createRuntimeManifest(pkg) {
     'name',
     'version',
     'description',
+    'license',
     'private',
     'type',
     'main',

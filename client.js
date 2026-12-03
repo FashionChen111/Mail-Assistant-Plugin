@@ -2467,7 +2467,7 @@ window.__ModuleLoader__.load({
                       className: 'dsh-ex-btn',
                       onClick: () => setConfirmingUpdate(false),
                     },
-                    t('cancelBtn'),
+                    t('cancelChange'),
                   ),
                 ),
               )

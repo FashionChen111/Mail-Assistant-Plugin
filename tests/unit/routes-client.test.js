@@ -1570,6 +1570,17 @@ test('client.js renders Configuration/Activity History tabs, formats all activit
   const confirmUpdateTree = renderPanel()
   const confirmUpdateBtn = collectNodes(confirmUpdateTree, (n) => n.type === 'button' && n.props?.['data-testid'] === 'dsh-ex-update-confirm-btn')[0]
   assert.ok(confirmUpdateBtn, 'Clicking Update must show inline confirmation button')
+  assert.equal(enT('cancelChange'), 'Cancel')
+  assert.equal(zhT('cancelChange'), '取消')
+  assert.ok(
+    collectNodes(confirmUpdateTree, (n) => n.type === 'button' && collectText(n) === '取消').length >= 1,
+    'Update confirmation banner must render localized 取消 button',
+  )
+  assert.equal(
+    collectNodes(confirmUpdateTree, (n) => n.type === 'button' && collectText(n) === 'cancelBtn').length,
+    0,
+    'Update confirmation banner must not leak raw cancelBtn key',
+  )
 
   // Tarball mode renders Copy Git Install URL + Download Release link instead of one-click update
   updateCheckResponse = {

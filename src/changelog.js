@@ -1,5 +1,25 @@
 export const RELEASE_NOTES = Object.freeze([
   {
+    version: '2.1.0',
+    date: '2026-12-03',
+    title: {
+      zh: '支持全邮箱有权限目录统一搜索与抄送/附件筛选',
+      en: 'All-Permitted-Folder Search, CC & Attachment Filters',
+    },
+    highlights: {
+      zh: [
+        'exchange_search_emails 支持省略 folder 或传入 "*" / "ALL"，类似 Outlook「全部项目」一键跨目录检索，并严格限定在设置页配置的白/黑名单与紧急锁定权限范围之内。',
+        '新增按抄送人（cc）模糊筛选与仅搜含附件邮件（has_attachments）两个查询条件，可与主题、发件人、收件人、关键词及时间范围任意组合。',
+        'Agent 操作历史同步展示「全部有权限目录」、抄送人及仅含附件检索标签。',
+      ],
+      en: [
+        'exchange_search_emails now supports omitting folder (or passing "*" / "ALL") to search across all currently permitted readable folders in one call, strictly honoring your Whitelist/Blacklist policy and Emergency Lock.',
+        'Added CC recipient (cc) and attachment-only (has_attachments) filters, combinable with subject, from, to, query, and date filters.',
+        'Agent Activity History displays All permitted folders, CC, and Has attachments search tags.',
+      ],
+    },
+  },
+  {
     version: '2.0.0',
     date: '2026-12-03',
     title: {

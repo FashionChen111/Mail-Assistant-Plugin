@@ -32,6 +32,7 @@ const SUMMARY_STRING_KEYS = new Set([
   'from',
   'query',
   'toFilter',
+  'ccFilter',
   'dateFrom',
   'dateTo',
   'project',

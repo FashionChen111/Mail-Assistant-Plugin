@@ -41,7 +41,7 @@ Follow-up turns in the same conversation retain access automatically, while othe
 | Tool | Tier | Description |
 | --- | --- | --- |
 | `exchange_list_folders` | P0 | List mail folder tree (`path`, `name`, `readable` only; no internal IDs or unread counts) |
-| `exchange_search_emails` | P0 | Search emails inside a single permitted folder (ACL checked before any EWS request) |
+| `exchange_search_emails` | P0 | Search emails inside a permitted folder or across all permitted folders (`folder` omitted / `"*"`), with `subject`/`from`/`to`/`cc`/`query`/`has_attachments` & date filters |
 | `exchange_read_email` | P0 | Read full email body, headers, and attachment metadata (re-verifies live folder ACL before read) |
 | `exchange_list_recent_emails` | P0 | Aggregate recent emails across all readable folders sorted newest-first (1–90 days) |
 | `exchange_save_draft` | P0 | Save a new standalone draft to Exchange Drafts (supports `in_reply_to`; never sends) |

@@ -460,6 +460,10 @@ export function buildAqsQueryString(filterOpts = {}) {
     const q = formatAqsQuoted(filterOpts.to)
     if (q) clauses.push(`to:${q}`)
   }
+  if (filterOpts.cc) {
+    const q = formatAqsQuoted(filterOpts.cc)
+    if (q) clauses.push(`cc:${q}`)
+  }
   if (filterOpts.subject) {
     const q = formatAqsQuoted(filterOpts.subject)
     if (q) clauses.push(`subject:${q}`)
@@ -467,6 +471,9 @@ export function buildAqsQueryString(filterOpts = {}) {
   if (filterOpts.query) {
     const q = formatAqsQuoted(filterOpts.query)
     if (q) clauses.push(q)
+  }
+  if (filterOpts.hasAttachments === true) {
+    clauses.push('hasattachment:true')
   }
   if (filterOpts.unreadOrImportant) {
     clauses.push('(isread:false OR importance:high)')
@@ -493,8 +500,14 @@ export function buildSearchFilter(filterOpts = {}) {
   if (filterOpts.to) {
     filters.push(new ews.SearchFilter.ContainsSubstring(ews.ItemSchema.DisplayTo, escapeXmlText(filterOpts.to), sub, ci))
   }
+  if (filterOpts.cc) {
+    filters.push(new ews.SearchFilter.ContainsSubstring(ews.ItemSchema.DisplayCc, escapeXmlText(filterOpts.cc), sub, ci))
+  }
   if (filterOpts.subject) {
     filters.push(new ews.SearchFilter.ContainsSubstring(ews.ItemSchema.Subject, escapeXmlText(filterOpts.subject), sub, ci))
+  }
+  if (filterOpts.hasAttachments === true) {
+    filters.push(new ews.SearchFilter.IsEqualTo(ews.ItemSchema.HasAttachments, true))
   }
   if (filterOpts.unreadOrImportant) {
     const orGroup = new ews.SearchFilter.SearchFilterCollection(ews.LogicalOperator.Or)

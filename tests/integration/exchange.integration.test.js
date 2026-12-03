@@ -77,7 +77,7 @@ test('real ews-javascript-api + @ewsjs/xhr + NTLM + gzip SOAP wire flow works en
     const { keyPath, certPath } = makeSelfSignedCert(certDir)
     const [key, cert] = await Promise.all([readFile(keyPath), readFile(certPath)])
     const type2Header = buildNtlmType2Header()
-    const observed = { ntlmHandshakes: 0, soapActions: [], sawSend: false, soapBodies: [] }
+    const observed = { ntlmHandshakes: 0, soapActions: [], sawSend: false, soapBodies: [], retryUpdateAttempts: 0, retryCreateCalls: 0 }
 
     server = https.createServer({ key, cert }, async (req, res) => {
       const auth = String(req.headers.authorization || '')
@@ -278,9 +278,11 @@ test('real ews-javascript-api + @ewsjs/xhr + NTLM + gzip SOAP wire flow works en
               </m:ResponseMessages>
             </m:GetItemResponse>
           `)
-        } else if (body.includes('Id="wire-reply-draft-1"') || body.includes('Id="wire-reply-all-draft-2"')) {
+        } else if (body.includes('Id="wire-reply-draft-1"') || body.includes('Id="wire-reply-all-draft-2"') || body.includes('Id="wire-reply-retry-draft"')) {
           const isAll = body.includes('Id="wire-reply-all-draft-2"')
-          const draftId = isAll ? 'wire-reply-all-draft-2' : 'wire-reply-draft-1'
+          const draftId = body.includes('Id="wire-reply-retry-draft"')
+            ? 'wire-reply-retry-draft'
+            : (isAll ? 'wire-reply-all-draft-2' : 'wire-reply-draft-1')
           const ccXml = isAll
             ? '<t:CcRecipients><t:Mailbox><t:EmailAddress>cc@widevine.example</t:EmailAddress></t:Mailbox></t:CcRecipients>'
             : ''
@@ -305,9 +307,12 @@ test('real ews-javascript-api + @ewsjs/xhr + NTLM + gzip SOAP wire flow works en
         } else {
           const isMixedAnchor = body.includes('Id="wire-email-mixed"')
           const isReadbackFailAnchor = body.includes('Id="wire-email-readback-fail"')
+          const isRetryOverrideAnchor = body.includes('Id="wire-email-retry-override"')
           const itemId = isMixedAnchor
             ? 'wire-email-mixed'
-            : (isReadbackFailAnchor ? 'wire-email-readback-fail' : 'wire-email-1')
+            : (isReadbackFailAnchor
+              ? 'wire-email-readback-fail'
+              : (isRetryOverrideAnchor ? 'wire-email-retry-override' : 'wire-email-1'))
           const convId = isMixedAnchor ? 'conv-mixed' : 'conv-wire-1'
           // Deliberately omit <t:Flag> to mirror real Exchange unflagged messages!
           responseXml = soapEnvelope(`
@@ -399,7 +404,17 @@ test('real ews-javascript-api + @ewsjs/xhr + NTLM + gzip SOAP wire flow works en
         }
       } else if (body.includes('UpdateItem')) {
         observed.soapActions.push('UpdateItem')
-        const updatedId = body.includes('Id="wire-reply-all-draft-2"') ? 'wire-reply-all-draft-2' : 'wire-email-1'
+        if (body.includes('Id="wire-reply-retry-draft"')) {
+          observed.retryUpdateAttempts += 1
+          if (observed.retryUpdateAttempts === 1) {
+            res.writeHead(503, { 'Content-Type': 'text/xml; charset=utf-8' })
+            res.end('ErrorServerBusy')
+            return
+          }
+        }
+        const updatedId = body.includes('Id="wire-reply-retry-draft"')
+          ? 'wire-reply-retry-draft'
+          : (body.includes('Id="wire-reply-all-draft-2"') ? 'wire-reply-all-draft-2' : 'wire-email-1')
         responseXml = soapEnvelope(`
           <m:UpdateItemResponse xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages" xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">
             <m:ResponseMessages>
@@ -428,6 +443,9 @@ test('real ews-javascript-api + @ewsjs/xhr + NTLM + gzip SOAP wire flow works en
           }
           if (body.includes('Id="wire-email-readback-fail"')) {
             createdId = 'wire-reply-readback-fail'
+          } else if (body.includes('Id="wire-email-retry-override"')) {
+            observed.retryCreateCalls += 1
+            createdId = 'wire-reply-retry-draft'
           } else {
             createdId = body.includes('<t:ReplyAllToItem') ? 'wire-reply-all-draft-2' : 'wire-reply-draft-1'
           }
@@ -473,6 +491,7 @@ test('real ews-javascript-api + @ewsjs/xhr + NTLM + gzip SOAP wire flow works en
       username: 'pm',
       password: 'test-ntlm-password',
       timeoutMs: 10000,
+      retryDelaysMs: [5, 10, 20],
       rejectUnauthorized: false, // Self-signed localhost test cert ONLY
     })
 
@@ -651,6 +670,18 @@ test('real ews-javascript-api + @ewsjs/xhr + NTLM + gzip SOAP wire flow works en
       }),
       (err) => err instanceof ExchangeError && err.code === ERROR_CODES.EMAIL_001,
     )
+
+    // 10. Transient RATE_001 during post-save override Update retries ONLY Bind+Update, never re-invoking reply.Save (no duplicate drafts)
+    const retryOverrideRes = await ewsClient.createReplyDraft({
+      emailId: 'wire-email-retry-override',
+      replyAll: false,
+      bodyText: 'Retry override body.',
+      subject: 'RE: Retried Override',
+    })
+    assert.equal(retryOverrideRes.draftId, 'wire-reply-retry-draft')
+    assert.equal(retryOverrideRes.subject, 'RE: Retried Override')
+    assert.equal(observed.retryCreateCalls, 1, 'reply.Save(Drafts) must execute only once when UpdateItem hits RATE_001')
+    assert.equal(observed.retryUpdateAttempts, 2, 'UpdateItem must retry against the already-saved draftId')
 
     assert.equal(observed.sawSend, false)
     assert.ok(observed.soapActions.includes('GetConversationItems'))

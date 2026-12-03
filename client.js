@@ -1382,13 +1382,20 @@ window.__ModuleLoader__.load({
         }
         if (outcome === 'ok') details.push(t('histDraftOnly'));
       } else if (action === 'reply_draft') {
-        headline = s.subject ? t('histDraftHeadline', { subject: s.subject }) : actionLabel;
+        if (outcome === 'denied') {
+          headline = t('histBlockedFolder');
+        } else {
+          headline = s.subject ? t('histDraftHeadline', { subject: s.subject }) : actionLabel;
+        }
         if (Array.isArray(s.to) && s.to.length > 0) {
           const toText = s.toCount > s.to.length ? `${s.to.join(', ')} (+${s.toCount - s.to.length})` : s.to.join(', ');
           details.push(t('histTo', { val: toText }));
         }
         if (s.ccCount > 0) details.push(t('histCcCount', { count: String(s.ccCount) }));
-        details.push(s.replyAll ? t('histDraftReplyAll') : t('histDraftReplyThreaded'));
+        if (outcome !== 'ok' && folder) details.push(t('histFolder', { val: folder }));
+        if (typeof s.replyAll === 'boolean') {
+          details.push(s.replyAll ? t('histDraftReplyAll') : t('histDraftReplyThreaded'));
+        }
         if (typeof s.bodyChars === 'number' && s.bodyChars > 0) {
           details.push(t('histChars', { count: String(s.bodyChars) }));
         }

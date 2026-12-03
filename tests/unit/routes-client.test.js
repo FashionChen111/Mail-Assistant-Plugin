@@ -1223,6 +1223,26 @@ test('client.js renders Configuration/Activity History tabs, formats all activit
   assert.ok(fmtReplyAllZh.details.includes('回复全部（含原邮件引用）'))
   assert.ok(fmtReplyAllZh.details.includes('抄送 2 人'))
 
+  const deniedReplyZh = plugin.__formatActivityEntry({
+    action: 'reply_draft',
+    outcome: 'denied',
+    code: 'PERM_001',
+    folder: '人事资料',
+    summary: { isReply: true, replyAll: false },
+  }, zhT)
+  assert.equal(deniedReplyZh.headline, zhT('histBlockedFolder'))
+  assert.ok(deniedReplyZh.details.includes(zhT('histFolder', { val: '人事资料' })))
+
+  const auditReplyEn = plugin.__formatActivityEntry({
+    action: 'reply_draft',
+    outcome: 'ok',
+    source: 'audit',
+    summary: {},
+  }, enT)
+  assert.equal(auditReplyEn.headline, 'Reply Draft')
+  assert.equal(auditReplyEn.details.includes('Reply (with quoted thread)'), false)
+  assert.equal(auditReplyEn.details.includes('Reply all (with quoted thread)'), false)
+
   const fmtDeniedDelEn = plugin.__formatActivityEntry({
     action: 'delete_email',
     outcome: 'denied',

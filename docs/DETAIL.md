@@ -8,7 +8,7 @@ Draft-only, privacy-first Microsoft Exchange (HTTPS EWS + NTLM) mail assistant f
 - **Agent Activity History Panel:** Inspect which emails the Agent read (subject, sender, folder), which drafts it created or updated (subject, recipients, length), searches and analyses run, and blocked attempts (`PERM_001`), with KPI counters, category filters, keyword search, and two-step display clear.
 - **Draft-Only & Recoverable-Only Delete:** Zero email-sending capability exists in the codebase or tool registry; all composition saves to Exchange **Drafts** for human review in Outlook/OWA, and deletes only move messages to **Deleted Items**.
 - **Folder Whitelist/Blacklist & Instant Emergency Lock:** Folder privacy policy updates take effect immediately without restart, with a top-pinned **Emergency Access Lock** switch to cut off all Agent mailbox access in one click.
-- **In-Panel Version Check & One-Click GitHub Updates:** Displays the running plugin version in the header, automatically checks the GitHub market index (`market-index.json`) for newer releases, supports inline-confirmed one-click hot-updates for Git-installed copies, and offers copyable upgrade guidance for `.tgz` installs.
+- **In-Panel Version Check & One-Click GitHub Updates:** Displays the running plugin version in the header, automatically checks the GitHub market index (`market-index.json`) for newer releases, supports inline-confirmed one-click hot-updates for Git-installed copies (temporarily exiting the panel and hiding the sidebar icon for ~10–30s while DSH reloads), and offers copyable upgrade guidance for `.tgz` installs.
 
 ## Safety & Privacy Guarantees
 
@@ -25,7 +25,7 @@ Draft-only, privacy-first Microsoft Exchange (HTTPS EWS + NTLM) mail assistant f
 
 ## Quick Start
 
-1. Configure your connection in the panel below, or via **Mail Assistant** in the left rail / **Settings → Mail Assistant**: enter your HTTPS **EWS URL** (e.g. `https://exchange.company.com/EWS/Exchange.asmx`), **Email**, **Domain** (optional if logging in with email), **Username**, and **Password** (or set `DSH_EXCHANGE_PASSWORD`).
+1. Configure your connection in the panel below, or via **Mail Assistant** in the left rail / **Settings → Mail Assistant**: enter your HTTPS **EWS URL** (e.g. `https://exchange.company.com/EWS/Exchange.asmx`), **Login Account (Email or AD Username, not your display name)**, **Domain (optional)**, and **Password** (or set `DSH_EXCHANGE_PASSWORD`).
 2. Click **Connect & Load Folders** to verify connectivity and fetch your Exchange folder tree.
 3. Choose **Whitelist** or **Blacklist**, select folders, and click **Save**—changes take effect on the very next tool call.
 4. Type `@mail` (or pick `mail` from the `@` trigger menu) in any conversation:

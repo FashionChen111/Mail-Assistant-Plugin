@@ -30,12 +30,11 @@ window.__ModuleLoader__.load({
         serverUrl: 'EWS URL',
         serverUrlPlaceholder: 'https://exchange.company.com/EWS/Exchange.asmx',
         httpsHint: 'HTTPS is strictly required. Plain http:// endpoints are rejected.',
-        email: 'Email address',
-        emailPlaceholder: 'user@company.com',
-        domain: 'Domain',
-        domainPlaceholder: 'COMPANY (optional if using email login)',
-        username: 'Username',
-        usernamePlaceholder: 'user123 or user@company.com',
+        domain: 'Domain (optional)',
+        domainPlaceholder: 'COMPANY (leave blank for email login)',
+        username: 'Login Account (Email or AD Username)',
+        usernamePlaceholder: 'user@company.com or user123',
+        usernameHint: 'Enter your Exchange login email or AD username (not your display name).',
         password: 'Password',
         passwordSetCred: 'Configured (credential store)',
         passwordSetEnv: 'Configured (DSH_EXCHANGE_PASSWORD env)',
@@ -83,7 +82,7 @@ window.__ModuleLoader__.load({
         loadError: 'Failed to load Mail Assistant status: {msg}',
         errHttpsOnly: 'Only https:// URLs are allowed. Plain http:// endpoints are rejected.',
         errInvalidUrl: 'Enter a valid https:// EWS URL (e.g. https://exchange.company.com/EWS/Exchange.asmx).',
-        errAuth: 'Authentication failed. Check your email, domain, username, and password.',
+        errAuth: 'Authentication failed. Check your login account (email or AD username, not display name), domain, and password.',
         errRate: 'Exchange server is busy or rate-limited. Please retry shortly.',
         errPerm: 'Access denied by current folder policy or Emergency Lock.',
         errNetDns: 'Could not resolve Exchange server hostname (DNS failure).',
@@ -213,9 +212,9 @@ window.__ModuleLoader__.load({
         updateAvailableText: 'Update available: v{version}',
         updateAvailableTarballText: 'New version v{version} available (installed from local .tgz)',
         updateNowBtn: 'Update to v{version}',
-        updateConfirmText: 'Update from v{from} to v{to}? The plugin will briefly reload; your Exchange settings and credentials are preserved.',
+        updateConfirmText: 'Update from v{from} to v{to}? During the update, Mail Assistant will temporarily exit and its sidebar icon will briefly disappear (typically 10–30 seconds) before reappearing automatically. Your Exchange settings, folder rules, and credentials are preserved.',
         updateConfirmBtn: 'Confirm Update',
-        updateApplyingText: 'Updating to v{version}… waiting for DSH hot reload',
+        updateApplyingText: 'Updating to v{version}… Mail Assistant will briefly exit and its sidebar icon will disappear (~10–30s) until DSH finishes reloading',
         updateCompletedText: 'Updated to v{version}!',
         updateReloadPageBtn: 'Refresh UI',
         updateCopyGitSpecBtn: 'Copy Git Install URL',
@@ -245,12 +244,11 @@ window.__ModuleLoader__.load({
         serverUrl: 'EWS 地址',
         serverUrlPlaceholder: 'https://exchange.company.com/EWS/Exchange.asmx',
         httpsHint: '强制使用 HTTPS，保存与连接两处均拒绝 http:// 端点。',
-        email: '邮箱地址',
-        emailPlaceholder: 'user@company.com',
-        domain: '域',
+        domain: '域（可选）',
         domainPlaceholder: 'COMPANY（使用邮箱地址登录时可留空）',
-        username: '用户名',
-        usernamePlaceholder: 'user123 或 user@company.com',
+        username: '登录账号（邮箱或域账号）',
+        usernamePlaceholder: 'user@company.com 或 user123',
+        usernameHint: '请填写用于登录 Exchange 的邮箱地址或 AD 登录账号（不是中文/英文显示姓名）。',
         password: '密码',
         passwordSetCred: '已设置（宿主凭据库）',
         passwordSetEnv: '已设置（环境变量 DSH_EXCHANGE_PASSWORD）',
@@ -298,7 +296,7 @@ window.__ModuleLoader__.load({
         loadError: '加载 Mail Assistant 状态失败：{msg}',
         errHttpsOnly: '仅允许使用 https:// 协议，已拒绝非加密的 http:// 地址。',
         errInvalidUrl: '请输入合法的 https:// EWS 地址（例如 https://exchange.company.com/EWS/Exchange.asmx）。',
-        errAuth: 'Exchange 认证失败，请检查邮箱、域、用户名及密码配置。',
+        errAuth: 'Exchange 认证失败，请检查登录账号（邮箱或 AD 账号，非显示姓名）、域及密码配置。',
         errRate: 'Exchange 服务器繁忙或触发速率限制，请稍后重试。',
         errPerm: '当前目录权限策略或紧急锁定已拒绝该访问。',
         errNetDns: '无法解析 Exchange 服务器域名（DNS 失败）。',
@@ -428,9 +426,9 @@ window.__ModuleLoader__.load({
         updateAvailableText: '发现新版本：v{version}',
         updateAvailableTarballText: '发现新版本 v{version}（当前通过本地 .tgz 安装）',
         updateNowBtn: '一键更新到 v{version}',
-        updateConfirmText: '确认从 v{from} 更新到 v{to}？更新期间插件会短暂重载，邮箱配置与凭据完整保留。',
+        updateConfirmText: '确认从 v{from} 更新到 v{to}？升级过程中会暂时退出 Mail Assistant 页面且左侧入口图标会短暂消失（通常约 10–30 秒），安装完成后会自动恢复，邮箱配置、权限与凭据完整保留。',
         updateConfirmBtn: '确认更新',
-        updateApplyingText: '正在更新至 v{version}…等待 DSH 热加载完成',
+        updateApplyingText: '正在更新至 v{version}…期间页面会暂时退出且左侧图标会短暂消失，请稍候约 10–30 秒待其自动恢复',
         updateCompletedText: '已成功更新至 v{version}！',
         updateReloadPageBtn: '刷新界面',
         updateCopyGitSpecBtn: '复制 Git 安装地址',
@@ -1385,10 +1383,9 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function makeFormSnapshot({ serverUrl, email, domain, username, mode, folders }) {
+    function makeFormSnapshot({ serverUrl, domain, username, mode, folders }) {
       return JSON.stringify({
         serverUrl: String(serverUrl || '').trim(),
-        email: String(email || '').trim(),
         domain: String(domain || '').trim(),
         username: String(username || '').trim(),
         mode,
@@ -1628,7 +1625,6 @@ window.__ModuleLoader__.load({
       const [loadErrorMsg, setLoadErrorMsg] = useState('');
 
       const [serverUrl, setServerUrl] = useState('');
-      const [email, setEmail] = useState('');
       const [domain, setDomain] = useState('');
       const [username, setUsername] = useState('');
       const [passwordSet, setPasswordSet] = useState(false);
@@ -1713,16 +1709,14 @@ window.__ModuleLoader__.load({
             throw new Error(formatApiError(data, resp.status, tRef.current));
           }
           const nextUrl = data.account?.serverUrl || '';
-          const nextEmail = data.account?.email || '';
           const nextDomain = data.account?.domain || '';
-          const nextUser = data.account?.username || '';
+          const nextUser = data.account?.username || data.account?.email || '';
           const nextPassSet = Boolean(data.passwordSet);
           const nextPassSource = data.passwordSource || 'none';
           const nextMode = data.access?.mode === 'whitelist' ? 'whitelist' : 'blacklist';
           const savedFolders = Array.isArray(data.access?.folders) ? data.access.folders : [];
 
           setServerUrl(nextUrl);
-          setEmail(nextEmail);
           setDomain(nextDomain);
           setUsername(nextUser);
           setPasswordSet(nextPassSet);
@@ -1760,7 +1754,6 @@ window.__ModuleLoader__.load({
           setSavedSnapshot(
             makeFormSnapshot({
               serverUrl: nextUrl,
-              email: nextEmail,
               domain: nextDomain,
               username: nextUser,
               mode: nextMode,
@@ -1834,7 +1827,7 @@ window.__ModuleLoader__.load({
           setCopiedGitSpec(false);
         }
         try {
-          const resp = await fetch('dsh-exchange/api/update/check', { method: 'GET' });
+          const resp = await fetch('dsh-exchange/api/update/check', { method: 'GET', cache: 'no-store' });
           const data = await readJsonSafely(resp);
           if (!mountedRef.current) return;
           if (resp.status === 404) return;
@@ -1904,7 +1897,7 @@ window.__ModuleLoader__.load({
             if (!mountedRef.current) return;
             attempts += 1;
             try {
-              const sResp = await fetch('dsh-exchange/api/status', { method: 'GET' });
+              const sResp = await fetch('dsh-exchange/api/status', { method: 'GET', cache: 'no-store' });
               const sData = await readJsonSafely(sResp);
               if (sResp.ok && sData.ok && typeof sData.pluginVersion === 'string' && sData.pluginVersion !== prevVer) {
                 if (!mountedRef.current) return;
@@ -2063,13 +2056,12 @@ window.__ModuleLoader__.load({
         () =>
           makeFormSnapshot({
             serverUrl,
-            email,
             domain,
             username,
             mode,
             folders: selectedFolders,
           }),
-        [serverUrl, email, domain, username, mode, selectedFolders],
+        [serverUrl, domain, username, mode, selectedFolders],
       );
 
       const isDirty = !loading && !loadFailed && (currentSnapshot !== savedSnapshot || passwordInput.length > 0);
@@ -2163,13 +2155,14 @@ window.__ModuleLoader__.load({
         if (urlErrorKey) return;
         setFeedback(null);
         setProbing(true);
+        const derivedEmail = String(username || '').trim().includes('@') ? String(username || '').trim() : '';
         try {
           const resp = await fetch('dsh-exchange/api/probe', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({
               serverUrl,
-              email,
+              email: derivedEmail,
               domain,
               username,
               ...(editingPassword && passwordInput ? { password: passwordInput } : {}),
@@ -2230,9 +2223,10 @@ window.__ModuleLoader__.load({
         setFeedback(null);
         setConfirmingReset(false);
         setSaving(true);
+        const derivedEmail = String(username || '').trim().includes('@') ? String(username || '').trim() : '';
         try {
           const payload = {
-            account: { serverUrl, email, domain, username },
+            account: { serverUrl, email: derivedEmail, domain, username },
             access: { mode, folders: selectedFolders, emergencyLock },
           };
           if (passwordSource !== 'env' && editingPassword && passwordInput) {
@@ -2258,7 +2252,6 @@ window.__ModuleLoader__.load({
           setSavedSnapshot(
             makeFormSnapshot({
               serverUrl,
-              email,
               domain,
               username,
               mode,
@@ -2295,7 +2288,6 @@ window.__ModuleLoader__.load({
           setSavedSnapshot(
             makeFormSnapshot({
               serverUrl,
-              email,
               domain,
               username,
               mode: 'blacklist',
@@ -2888,35 +2880,7 @@ window.__ModuleLoader__.load({
           ),
           h(
             'div',
-            { className: 'dsh-ex-field' },
-            h('label', { className: 'dsh-ex-label', htmlFor: 'dsh-ex-email' }, t('email')),
-            h('input', {
-              id: 'dsh-ex-email',
-              className: 'dsh-ex-input',
-              type: 'email',
-              value: email,
-              placeholder: t('emailPlaceholder'),
-              disabled: controlsDisabled,
-              onChange: (e) => setEmail(e.target.value),
-            }),
-          ),
-          h(
-            'div',
             { className: 'dsh-ex-row-2' },
-            h(
-              'div',
-              { className: 'dsh-ex-field' },
-              h('label', { className: 'dsh-ex-label', htmlFor: 'dsh-ex-domain' }, t('domain')),
-              h('input', {
-                id: 'dsh-ex-domain',
-                className: 'dsh-ex-input',
-                type: 'text',
-                value: domain,
-                placeholder: t('domainPlaceholder'),
-                disabled: controlsDisabled,
-                onChange: (e) => setDomain(e.target.value),
-              }),
-            ),
             h(
               'div',
               { className: 'dsh-ex-field' },
@@ -2929,6 +2893,21 @@ window.__ModuleLoader__.load({
                 placeholder: t('usernamePlaceholder'),
                 disabled: controlsDisabled,
                 onChange: (e) => setUsername(e.target.value),
+              }),
+              h('span', { className: 'dsh-ex-hint' }, t('usernameHint')),
+            ),
+            h(
+              'div',
+              { className: 'dsh-ex-field' },
+              h('label', { className: 'dsh-ex-label', htmlFor: 'dsh-ex-domain' }, t('domain')),
+              h('input', {
+                id: 'dsh-ex-domain',
+                className: 'dsh-ex-input',
+                type: 'text',
+                value: domain,
+                placeholder: t('domainPlaceholder'),
+                disabled: controlsDisabled,
+                onChange: (e) => setDomain(e.target.value),
               }),
             ),
           ),

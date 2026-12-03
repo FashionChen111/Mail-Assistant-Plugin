@@ -100,7 +100,7 @@ export function mapEwsError(err, context = {}) {
   ) {
     return new ExchangeError(
       ERROR_CODES.AUTH_001,
-      'Exchange 认证失败，请检查邮箱、域、用户名及密码配置',
+      'Exchange 认证失败，请检查登录账号（邮箱或 AD 账号，非显示姓名）、域及密码配置',
       { ...context, status: status || undefined },
       { cause: err },
     )

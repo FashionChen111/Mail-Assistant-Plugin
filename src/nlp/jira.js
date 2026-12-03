@@ -114,7 +114,13 @@ function isRelevantToUser(email, parsed, { userEmail = '', userName = '' }) {
   }
   if (cleanUser) {
     const shortUser = cleanUser.includes('\\') ? cleanUser.split('\\').pop() : cleanUser
-    if (shortUser && shortUser.length >= 2) tokens.push(shortUser)
+    if (shortUser && shortUser.length >= 2) {
+      tokens.push(shortUser)
+      if (shortUser.includes('@')) {
+        const local = shortUser.split('@')[0]
+        if (local && local.length >= 2) tokens.push(local)
+      }
+    }
   }
   if (tokens.length === 0) return true
 

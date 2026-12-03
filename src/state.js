@@ -25,6 +25,7 @@ export function defaultState() {
     },
     ui: {
       showSidebarEntry: true,
+      lastSeenVersion: '',
     },
   }
 }
@@ -101,6 +102,9 @@ export function normalizeState(raw = {}, { requireValidHttps = false } = {}) {
     },
     ui: {
       showSidebarEntry: raw?.ui?.showSidebarEntry !== false,
+      lastSeenVersion: typeof raw?.ui?.lastSeenVersion === 'string'
+        ? raw.ui.lastSeenVersion.trim().slice(0, 32)
+        : '',
     },
   }
 }

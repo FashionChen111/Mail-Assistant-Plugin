@@ -223,6 +223,14 @@ window.__ModuleLoader__.load({
         updateCheckFailed: 'Update check failed: {msg}',
         updateApplyFailed: 'Update failed: {msg}',
         updateTimeoutHint: 'Update was triggered in DSH. Refresh the page in a moment to verify the new version.',
+        whatsNewBtn: "What's New",
+        whatsNewUpgradedTitle: 'Updated to Mail Assistant v{version}',
+        whatsNewVersionTitle: 'Mail Assistant v{version} Release Notes',
+        whatsNewFromTo: 'Upgraded from v{from} → v{to}',
+        whatsNewHighlightsLabel: 'What changed in this version',
+        whatsNewOpenPanelBtn: 'Open Mail Assistant',
+        whatsNewGotItBtn: 'Got it',
+        whatsNewEmptyFallback: 'Includes stability improvements and bug fixes.',
       },
       zh: {
         nav: 'Mail Assistant',
@@ -437,6 +445,14 @@ window.__ModuleLoader__.load({
         updateCheckFailed: '检查更新失败：{msg}',
         updateApplyFailed: '更新失败：{msg}',
         updateTimeoutHint: '已向 DSH 发起更新，请稍后刷新页面确认新版本状态。',
+        whatsNewBtn: '更新内容',
+        whatsNewUpgradedTitle: 'Mail Assistant 已更新至 v{version}',
+        whatsNewVersionTitle: 'Mail Assistant v{version} 更新说明',
+        whatsNewFromTo: '已从 v{from} 升级至 v{to}',
+        whatsNewHighlightsLabel: '本次更新内容',
+        whatsNewOpenPanelBtn: '打开 Mail Assistant',
+        whatsNewGotItBtn: '我知道了',
+        whatsNewEmptyFallback: '包含稳定性优化与问题修复。',
       },
     };
 
@@ -1045,10 +1061,270 @@ window.__ModuleLoader__.load({
         color: var(--dsw-alias-label-secondary, #6b7280);
         font-size: 12px;
       }
+      .dsh-ex-modal-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        background: rgba(0, 0, 0, 0.48);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+      }
+      .dsh-ex-modal {
+        width: 100%;
+        max-width: 480px;
+        border-radius: 12px;
+        padding: 18px 20px;
+        border: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,0.28));
+        background: var(--dsw-alias-bg-layer-2, var(--dsw-alias-bg-base, #ffffff));
+        color: var(--dsw-alias-label-primary, #111827);
+        box-shadow: 0 20px 48px rgba(0, 0, 0, 0.28);
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        font-size: 13px;
+        line-height: 1.55;
+      }
+      .dsh-ex-modal-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .dsh-ex-modal-title {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 700;
+        color: var(--dsw-alias-label-primary, #111827);
+      }
+      .dsh-ex-modal-sub {
+        font-size: 12px;
+        color: var(--dsw-alias-label-secondary, #4b5563);
+      }
+      .dsh-ex-modal-section-label {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--dsw-alias-label-secondary, #4b5563);
+      }
+      .dsh-ex-modal-list {
+        margin: 0;
+        padding-left: 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        color: var(--dsw-alias-label-primary, #111827);
+      }
+      .dsh-ex-modal-footer {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 8px;
+        margin-top: 4px;
+      }
     `;
 
     const STORAGE_KEY_SIDEBAR = 'dsh-exchange:showSidebarEntry';
+    const STORAGE_KEY_LAST_SEEN_VERSION = 'dsh-exchange:lastSeenVersion';
+    const GLOBAL_STYLE_ID = 'dsh-ex-global-styles';
     const PANEL_ID = SECTION_ID;
+
+    function ensureGlobalStyles() {
+      if (typeof document === 'undefined' || !document.head) return;
+      if (document.getElementById(GLOBAL_STYLE_ID)) return;
+      const style = document.createElement('style');
+      style.id = GLOBAL_STYLE_ID;
+      style.textContent = STYLES;
+      document.head.appendChild(style);
+    }
+
+    function readStoredLastSeenVersion() {
+      try {
+        if (typeof localStorage !== 'undefined' && localStorage) {
+          return String(localStorage.getItem(STORAGE_KEY_LAST_SEEN_VERSION) || '').trim();
+        }
+      } catch {
+        // Ignore storage errors in restricted contexts.
+      }
+      return '';
+    }
+
+    function writeStoredLastSeenVersion(ver) {
+      const clean = String(ver || '').trim();
+      if (!clean) return;
+      try {
+        if (typeof localStorage !== 'undefined' && localStorage) {
+          localStorage.setItem(STORAGE_KEY_LAST_SEEN_VERSION, clean);
+        }
+      } catch {
+        // Ignore storage errors in restricted contexts.
+      }
+    }
+
+    let dismissedReleaseVersion = '';
+    let activeBootReleaseModalDispose = null;
+
+    function resolveReleaseModalState({
+      pluginVersion,
+      serverLastSeen = '',
+      storedLastSeen = '',
+      dismissedInMemory = dismissedReleaseVersion,
+    }) {
+      const cleanCurrent = String(pluginVersion || '').trim();
+      if (!cleanCurrent) {
+        return { shouldShow: false, previousVersion: '' };
+      }
+      const cleanDismissed = String(dismissedInMemory || '').trim();
+      const cleanServer = String(serverLastSeen || '').trim();
+      const cleanStored = String(storedLastSeen || '').trim();
+      if (cleanDismissed === cleanCurrent || cleanServer === cleanCurrent || cleanStored === cleanCurrent) {
+        return { shouldShow: false, previousVersion: cleanServer || cleanStored };
+      }
+      const previousVersion = cleanServer || cleanStored;
+      return { shouldShow: true, previousVersion };
+    }
+
+    function acknowledgeReleaseVersion(ver) {
+      const clean = String(ver || '').trim();
+      if (!clean) return;
+      dismissedReleaseVersion = clean;
+      writeStoredLastSeenVersion(clean);
+      if (typeof fetch === 'function') {
+        void fetch('dsh-exchange/api/save', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ ui: { lastSeenVersion: clean } }),
+        }).catch(() => {});
+      }
+    }
+
+    function pickReleaseNoteLocale(releaseNote, t, version) {
+      const isZh = t('whatsNewGotItBtn') === '我知道了';
+      const langKey = isZh ? 'zh' : 'en';
+      const altKey = isZh ? 'en' : 'zh';
+      const title =
+        (releaseNote && releaseNote.title && (releaseNote.title[langKey] || releaseNote.title[altKey])) ||
+        t('whatsNewVersionTitle', { version });
+      const rawItems =
+        (releaseNote && releaseNote.highlights && (releaseNote.highlights[langKey] || releaseNote.highlights[altKey])) ||
+        [];
+      const items = Array.isArray(rawItems) && rawItems.length > 0 ? rawItems : [t('whatsNewEmptyFallback')];
+      return { title, items };
+    }
+
+    function showBootReleaseNotesModal({ ctx, t, pluginVersion, previousVersion, hasAccount, releaseNote }) {
+      if (typeof document === 'undefined' || !document.body) return null;
+      if (activeBootReleaseModalDispose) {
+        try {
+          activeBootReleaseModalDispose();
+        } catch {
+          // Ignore prior modal teardown errors.
+        }
+      }
+      ensureGlobalStyles();
+
+      const backdrop = document.createElement('div');
+      backdrop.className = 'dsh-ex-modal-backdrop';
+      backdrop.setAttribute('data-testid', 'dsh-ex-boot-whats-new-modal');
+
+      const dialog = document.createElement('div');
+      dialog.className = 'dsh-ex-modal';
+      dialog.setAttribute('role', 'dialog');
+      dialog.setAttribute('aria-modal', 'true');
+
+      const header = document.createElement('div');
+      header.className = 'dsh-ex-modal-header';
+
+      const titleEl = document.createElement('h3');
+      titleEl.className = 'dsh-ex-modal-title';
+      titleEl.textContent = previousVersion || hasAccount
+        ? t('whatsNewUpgradedTitle', { version: pluginVersion })
+        : t('whatsNewVersionTitle', { version: pluginVersion });
+
+      const badge = document.createElement('span');
+      badge.className = 'dsh-ex-version-pill';
+      badge.textContent = `v${pluginVersion}`;
+      header.appendChild(titleEl);
+      header.appendChild(badge);
+      dialog.appendChild(header);
+
+      const { title: noteTitle, items } = pickReleaseNoteLocale(releaseNote, t, pluginVersion);
+      const subEl = document.createElement('div');
+      subEl.className = 'dsh-ex-modal-sub';
+      subEl.textContent = previousVersion && previousVersion !== pluginVersion
+        ? `${t('whatsNewFromTo', { from: previousVersion, to: pluginVersion })} · ${noteTitle}`
+        : noteTitle;
+      dialog.appendChild(subEl);
+
+      const secLabel = document.createElement('div');
+      secLabel.className = 'dsh-ex-modal-section-label';
+      secLabel.textContent = t('whatsNewHighlightsLabel');
+      dialog.appendChild(secLabel);
+
+      const listEl = document.createElement('ul');
+      listEl.className = 'dsh-ex-modal-list';
+      for (const line of items) {
+        const li = document.createElement('li');
+        li.textContent = String(line);
+        listEl.appendChild(li);
+      }
+      dialog.appendChild(listEl);
+
+      const footer = document.createElement('div');
+      footer.className = 'dsh-ex-modal-footer';
+
+      let cleaned = false;
+      const dispose = () => {
+        if (cleaned) return;
+        cleaned = true;
+        document.removeEventListener('keydown', onKeyDown);
+        if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+        if (activeBootReleaseModalDispose === dispose) activeBootReleaseModalDispose = null;
+      };
+      const confirmClose = () => {
+        acknowledgeReleaseVersion(pluginVersion);
+        dispose();
+      };
+      const onKeyDown = (e) => {
+        if (e && e.key === 'Escape') confirmClose();
+      };
+
+      const layout = getLayoutService(ctx);
+      if (layout && typeof layout.selectPanel === 'function') {
+        const openBtn = document.createElement('button');
+        openBtn.type = 'button';
+        openBtn.className = 'dsh-ex-btn';
+        openBtn.textContent = t('whatsNewOpenPanelBtn');
+        openBtn.addEventListener('click', () => {
+          confirmClose();
+          try {
+            layout.selectPanel(PANEL_ID);
+          } catch {
+            // Ignore panel navigation errors.
+          }
+        });
+        footer.appendChild(openBtn);
+      }
+
+      const okBtn = document.createElement('button');
+      okBtn.type = 'button';
+      okBtn.className = 'dsh-ex-btn dsh-ex-btn-primary';
+      okBtn.textContent = t('whatsNewGotItBtn');
+      okBtn.addEventListener('click', confirmClose);
+      footer.appendChild(okBtn);
+
+      dialog.appendChild(footer);
+      backdrop.appendChild(dialog);
+      backdrop.addEventListener('click', (e) => {
+        if (e && e.target === backdrop) confirmClose();
+      });
+      document.addEventListener('keydown', onKeyDown);
+      document.body.appendChild(backdrop);
+
+      activeBootReleaseModalDispose = dispose;
+      return dispose;
+    }
 
     function readStoredSidebarVisibility() {
       try {
@@ -1667,6 +1943,8 @@ window.__ModuleLoader__.load({
       const [confirmingClearHistory, setConfirmingClearHistory] = useState(false);
       const [clearingHistory, setClearingHistory] = useState(false);
       const [pluginVersion, setPluginVersion] = useState('');
+      const [releaseNote, setReleaseNote] = useState(null);
+      const [whatsNewModal, setWhatsNewModal] = useState(null);
       const [updateCheck, setUpdateCheck] = useState(null);
       const [checkingUpdate, setCheckingUpdate] = useState(false);
       const [updateError, setUpdateError] = useState('');
@@ -1749,7 +2027,22 @@ window.__ModuleLoader__.load({
           }
           setLimits(data.limits || null);
           if (typeof data.pluginVersion === 'string' && data.pluginVersion.trim()) {
-            setPluginVersion(data.pluginVersion.trim());
+            const ver = data.pluginVersion.trim();
+            setPluginVersion(ver);
+            setReleaseNote(data.releaseNote || null);
+            const modalState = resolveReleaseModalState({
+              pluginVersion: ver,
+              serverLastSeen: data.ui?.lastSeenVersion,
+              storedLastSeen: readStoredLastSeenVersion(),
+            });
+            if (modalState.shouldShow && !activeBootReleaseModalDispose) {
+              setWhatsNewModal({
+                version: ver,
+                previousVersion: modalState.previousVersion,
+                hasAccount: Boolean(nextUrl || nextUser),
+                releaseNote: data.releaseNote || null,
+              });
+            }
           }
           setSavedSnapshot(
             makeFormSnapshot({
@@ -1903,9 +2196,18 @@ window.__ModuleLoader__.load({
                 if (!mountedRef.current) return;
                 const liveVer = sData.pluginVersion.trim();
                 setPluginVersion(liveVer);
+                setReleaseNote(sData.releaseNote || null);
                 setUpdatedVersion(liveVer);
                 setUpdatingTo('');
                 setUpdateCheck((prev) => (prev ? { ...prev, currentVersion: liveVer, updateAvailable: false, canOneClickUpdate: false } : prev));
+                if (!activeBootReleaseModalDispose) {
+                  setWhatsNewModal({
+                    version: liveVer,
+                    previousVersion: prevVer,
+                    hasAccount: true,
+                    releaseNote: sData.releaseNote || null,
+                  });
+                }
                 return;
               }
             } catch {
@@ -2362,6 +2664,24 @@ window.__ModuleLoader__.load({
               pluginVersion
                 ? h('span', { className: 'dsh-ex-version-pill', 'data-testid': 'dsh-ex-current-version' }, `v${pluginVersion}`)
                 : null,
+              pluginVersion
+                ? h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'dsh-ex-btn',
+                      'data-testid': 'dsh-ex-whats-new-btn',
+                      onClick: () =>
+                        setWhatsNewModal({
+                          version: pluginVersion,
+                          previousVersion: '',
+                          hasAccount: Boolean(serverUrl || username),
+                          releaseNote,
+                        }),
+                    },
+                    t('whatsNewBtn'),
+                  )
+                : null,
               updatedVersion
                 ? h('span', { className: 'dsh-ex-pill dsh-ex-pill-allow' }, t('updateCompletedText', { version: updatedVersion }))
                 : updatingTo
@@ -2483,6 +2803,67 @@ window.__ModuleLoader__.load({
             ? h('div', { className: 'dsh-ex-banner dsh-ex-banner-err', role: 'alert' }, updateError)
             : null,
         ),
+        whatsNewModal
+          ? (() => {
+              const noteInfo = pickReleaseNoteLocale(whatsNewModal.releaseNote, t, whatsNewModal.version);
+              const subText = whatsNewModal.previousVersion && whatsNewModal.previousVersion !== whatsNewModal.version
+                ? `${t('whatsNewFromTo', { from: whatsNewModal.previousVersion, to: whatsNewModal.version })} · ${noteInfo.title}`
+                : noteInfo.title;
+              return h(
+                'div',
+                {
+                  className: 'dsh-ex-modal-backdrop',
+                  'data-testid': 'dsh-ex-whats-new-modal',
+                  onClick: (e) => {
+                    if (e && e.target === e.currentTarget) {
+                      acknowledgeReleaseVersion(whatsNewModal.version);
+                      setWhatsNewModal(null);
+                    }
+                  },
+                },
+                h(
+                  'div',
+                  { className: 'dsh-ex-modal', role: 'dialog', 'aria-modal': 'true' },
+                  h(
+                    'div',
+                    { className: 'dsh-ex-modal-header' },
+                    h(
+                      'h3',
+                      { className: 'dsh-ex-modal-title' },
+                      whatsNewModal.previousVersion || whatsNewModal.hasAccount
+                        ? t('whatsNewUpgradedTitle', { version: whatsNewModal.version })
+                        : t('whatsNewVersionTitle', { version: whatsNewModal.version }),
+                    ),
+                    h('span', { className: 'dsh-ex-version-pill' }, `v${whatsNewModal.version}`),
+                  ),
+                  h('div', { className: 'dsh-ex-modal-sub' }, subText),
+                  h('div', { className: 'dsh-ex-modal-section-label' }, t('whatsNewHighlightsLabel')),
+                  h(
+                    'ul',
+                    { className: 'dsh-ex-modal-list' },
+                    ...noteInfo.items.map((item, idx) => h('li', { key: `wn-${idx}` }, String(item))),
+                  ),
+                  h(
+                    'div',
+                    { className: 'dsh-ex-modal-footer' },
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'dsh-ex-btn dsh-ex-btn-primary',
+                        'data-testid': 'dsh-ex-whats-new-close-btn',
+                        onClick: () => {
+                          acknowledgeReleaseVersion(whatsNewModal.version);
+                          setWhatsNewModal(null);
+                        },
+                      },
+                      t('whatsNewGotItBtn'),
+                    ),
+                  ),
+                ),
+              );
+            })()
+          : null,
         // Prominent top Emergency Lock bar — persists immediately to disk (UX C2)
         h(
           'section',
@@ -3327,6 +3708,7 @@ window.__ModuleLoader__.load({
       __formatApiError: formatApiError,
       __formatActivityEntry: formatActivityEntry,
       __matchesMailTrigger: matchesMailTrigger,
+      __resolveReleaseModalState: resolveReleaseModalState,
       __getSidebarController() {
         return activeSidebarController;
       },
@@ -3377,16 +3759,41 @@ window.__ModuleLoader__.load({
         activeSidebarController = sidebarController;
         ctx.effect(() => {
           if (typeof fetch === 'function') {
-            void fetch('dsh-exchange/api/status', { method: 'GET' })
+            void fetch('dsh-exchange/api/status', { method: 'GET', cache: 'no-store' })
               .then((resp) => (resp && resp.ok ? readJsonSafely(resp) : null))
               .then((data) => {
                 if (data && data.ok) {
                   sidebarController.syncFromServer(data, { fromBoot: true });
+                  if (typeof data.pluginVersion === 'string' && data.pluginVersion.trim()) {
+                    const ver = data.pluginVersion.trim();
+                    const modalState = resolveReleaseModalState({
+                      pluginVersion: ver,
+                      serverLastSeen: data.ui?.lastSeenVersion,
+                      storedLastSeen: readStoredLastSeenVersion(),
+                    });
+                    if (modalState.shouldShow) {
+                      showBootReleaseNotesModal({
+                        ctx,
+                        t,
+                        pluginVersion: ver,
+                        previousVersion: modalState.previousVersion,
+                        hasAccount: Boolean(data.account?.serverUrl || data.account?.username || data.account?.email),
+                        releaseNote: data.releaseNote || null,
+                      });
+                    }
+                  }
                 }
               })
               .catch(() => {});
           }
           return () => {
+            if (activeBootReleaseModalDispose) {
+              try {
+                activeBootReleaseModalDispose();
+              } catch {
+                // Ignore modal cleanup errors.
+              }
+            }
             sidebarController.dispose();
             if (activeSidebarController === sidebarController) {
               activeSidebarController = null;

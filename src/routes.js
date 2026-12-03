@@ -14,6 +14,7 @@ import {
   writeState,
 } from './state.js'
 import { createUpdateController, readCurrentPluginVersion } from './updater.js'
+import { getReleaseNote } from './changelog.js'
 
 export const ROUTE_PATHS = Object.freeze({
   status: '/dsh-exchange/api/status',
@@ -180,6 +181,7 @@ export function registerExchangeRoutes(
           ok: true,
           version: state.version,
           pluginVersion,
+          releaseNote: getReleaseNote(pluginVersion),
           account: state.account,
           access: state.access,
           ui: state.ui,
@@ -322,6 +324,9 @@ export function registerExchangeRoutes(
             showSidebarEntry: typeof body.ui?.showSidebarEntry === 'boolean'
               ? body.ui.showSidebarEntry
               : current.ui.showSidebarEntry,
+            lastSeenVersion: typeof body.ui?.lastSeenVersion === 'string'
+              ? body.ui.lastSeenVersion.trim().slice(0, 32)
+              : current.ui.lastSeenVersion,
           }
 
           nextState = {

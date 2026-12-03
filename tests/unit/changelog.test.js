@@ -1,0 +1,35 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { RELEASE_NOTES, getReleaseNote } from '../../src/changelog.js'
+
+test('RELEASE_NOTES entries define valid bilingual titles and highlights newest-first', () => {
+  assert.ok(Array.isArray(RELEASE_NOTES) && RELEASE_NOTES.length >= 6)
+  assert.equal(RELEASE_NOTES[0].version, '2.0.0')
+
+  for (const entry of RELEASE_NOTES) {
+    assert.ok(entry.version && entry.date)
+    assert.ok(typeof entry.title?.zh === 'string' && entry.title.zh.length > 0)
+    assert.ok(typeof entry.title?.en === 'string' && entry.title.en.length > 0)
+    assert.ok(Array.isArray(entry.highlights?.zh) && entry.highlights.zh.length > 0)
+    assert.ok(Array.isArray(entry.highlights?.en) && entry.highlights.en.length > 0)
+  }
+})
+
+test('getReleaseNote returns cloned entries for known versions and falls back safely for unknown versions', () => {
+  const v200 = getReleaseNote('2.0.0')
+  assert.equal(v200.version, '2.0.0')
+  assert.match(v200.title.zh, /热更新|更新/)
+  assert.match(v200.highlights.zh.join('\n'), /更新说明弹窗/)
+
+  const v160 = getReleaseNote('1.6.0')
+  assert.equal(v160.version, '1.6.0')
+  assert.ok(v160.highlights.en.length > 0)
+
+  // Returned object must be detached from RELEASE_NOTES
+  v200.highlights.zh.push('mutated')
+  assert.equal(getReleaseNote('2.0.0').highlights.zh.includes('mutated'), false)
+
+  const unknown = getReleaseNote('9.9.9')
+  assert.equal(unknown.version, '9.9.9')
+  assert.deepEqual(unknown.highlights.zh, getReleaseNote('2.0.0').highlights.zh)
+})

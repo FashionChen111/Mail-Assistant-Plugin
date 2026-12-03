@@ -203,7 +203,8 @@ test('HTTP routes enforce trust fence, method/content-type/size guards, HTTPS, c
       assert.equal(out.json.passwordSet, true)
       assert.equal(out.json.passwordSource, 'credentials')
       assert.equal(out.json.access.mode, 'whitelist')
-      assert.deepEqual(out.json.ui, { showSidebarEntry: true })
+      assert.deepEqual(out.json.ui, { showSidebarEntry: true, lastSeenVersion: '' })
+      assert.ok(out.json.releaseNote && typeof out.json.releaseNote.title?.zh === 'string')
       assert.doesNotMatch(out.text, /super-secret-password/)
     }
 
@@ -217,10 +218,23 @@ test('HTTP routes enforce trust fence, method/content-type/size guards, HTTPS, c
       await routes.get(ROUTE_PATHS.save).handler(req, res)
       const out = res._read()
       assert.equal(out.statusCode, 200)
-      assert.deepEqual(out.json.state.ui, { showSidebarEntry: false })
+      assert.deepEqual(out.json.state.ui, { showSidebarEntry: false, lastSeenVersion: '' })
       assert.equal(out.json.state.account.email, 'alice@corp.com')
       assert.equal(out.json.state.access.mode, 'whitelist')
       assert.deepEqual(out.json.state.access.folders, ['收件箱', '认证项目', '认证项目/Widevine'])
+    }
+
+    // Partial POST /save with { ui: { lastSeenVersion: '2.0.0' } } persists lastSeenVersion without clobbering showSidebarEntry
+    {
+      const { req, res } = createMockReqRes({
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ui: { lastSeenVersion: '2.0.0' } }),
+      })
+      await routes.get(ROUTE_PATHS.save).handler(req, res)
+      const out = res._read()
+      assert.equal(out.statusCode, 200)
+      assert.deepEqual(out.json.state.ui, { showSidebarEntry: false, lastSeenVersion: '2.0.0' })
     }
 
     // POST /probe without re-sending password falls back to stored credential and returns folder list
@@ -273,7 +287,7 @@ test('HTTP routes enforce trust fence, method/content-type/size guards, HTTPS, c
       assert.equal(reread.access.mode, 'blacklist')
       assert.deepEqual(reread.access.folders, [])
       assert.equal(reread.access.emergencyLock, false)
-      assert.deepEqual(reread.ui, { showSidebarEntry: false })
+      assert.deepEqual(reread.ui, { showSidebarEntry: false, lastSeenVersion: '2.0.0' })
     }
   } finally {
     await rm(dir, { recursive: true, force: true })
@@ -1221,7 +1235,20 @@ test('client.js renders Configuration/Activity History tabs, formats all activit
         return {
           ok: true,
           status: 200,
-          async text() { return JSON.stringify({ ok: true, pluginVersion: '1.5.0', account: {}, access: { mode: 'blacklist', folders: [], emergencyLock: false }, ui: { showSidebarEntry: true } }) },
+          async text() {
+            return JSON.stringify({
+              ok: true,
+              pluginVersion: '1.5.0',
+              releaseNote: {
+                version: '1.5.0',
+                title: { zh: '测试更新', en: 'Test Release' },
+                highlights: { zh: ['支持更新说明弹窗'], en: ['Supports release notes modal'] },
+              },
+              account: {},
+              access: { mode: 'blacklist', folders: [], emergencyLock: false },
+              ui: { showSidebarEntry: true, lastSeenVersion: '1.5.0' },
+            })
+          },
         }
       }
       if (url === 'dsh-exchange/api/update/check') {
@@ -1602,4 +1629,32 @@ test('client.js renders Configuration/Activity History tabs, formats all activit
   const configTree = renderPanel()
   assert.equal(collectNodes(configTree, (n) => n.type === 'input' && n.props?.id === 'dsh-ex-email').length, 0)
   assert.equal(collectNodes(configTree, (n) => n.type === 'input' && n.props?.id === 'dsh-ex-username').length, 1)
+
+  // 7. What's New modal & release version tracking
+  assert.deepEqual(
+    { ...plugin.__resolveReleaseModalState({ pluginVersion: '2.0.0', serverLastSeen: '1.6.0', storedLastSeen: '', dismissedInMemory: '' }) },
+    { shouldShow: true, previousVersion: '1.6.0' },
+  )
+  assert.deepEqual(
+    { ...plugin.__resolveReleaseModalState({ pluginVersion: '2.0.0', serverLastSeen: '2.0.0', storedLastSeen: '', dismissedInMemory: '' }) },
+    { shouldShow: false, previousVersion: '2.0.0' },
+  )
+
+  const whatsNewBtn = collectNodes(configTree, (n) => n.type === 'button' && n.props?.['data-testid'] === 'dsh-ex-whats-new-btn')[0]
+  assert.ok(whatsNewBtn, 'Version bar must render What\'s New button')
+  whatsNewBtn.props.onClick()
+  const modalTree = renderPanel()
+  const modalNode = collectNodes(modalTree, (n) => n.props?.['data-testid'] === 'dsh-ex-whats-new-modal')[0]
+  assert.ok(modalNode, 'Clicking What\'s New button must open release notes modal')
+  assert.match(collectText(modalNode), /支持更新说明弹窗|包含稳定性优化与问题修复/)
+
+  const closeModalBtn = collectNodes(modalTree, (n) => n.type === 'button' && n.props?.['data-testid'] === 'dsh-ex-whats-new-close-btn')[0]
+  assert.ok(closeModalBtn)
+  closeModalBtn.props.onClick()
+  assert.ok(
+    fetchCalls.some((c) => c.url === 'dsh-exchange/api/save' && c.method === 'POST'),
+    'Dismissing What\'s New modal must persist lastSeenVersion via /api/save',
+  )
+  const closedModalTree = renderPanel()
+  assert.equal(collectNodes(closedModalTree, (n) => n.props?.['data-testid'] === 'dsh-ex-whats-new-modal').length, 0)
 })

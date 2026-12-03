@@ -106,9 +106,10 @@ test('readState returns default on ENOENT; writeState writes atomically with 060
     assert.equal(initial.access.mode, 'blacklist')
     assert.deepEqual(initial.access.folders, [])
     assert.equal(initial.access.emergencyLock, false)
-    assert.deepEqual(initial.ui, { showSidebarEntry: true })
-    assert.deepEqual(normalizeState({}).ui, { showSidebarEntry: true })
-    assert.deepEqual(normalizeState({ ui: { showSidebarEntry: false } }).ui, { showSidebarEntry: false })
+    assert.deepEqual(initial.ui, { showSidebarEntry: true, lastSeenVersion: '' })
+    assert.deepEqual(normalizeState({}).ui, { showSidebarEntry: true, lastSeenVersion: '' })
+    assert.deepEqual(normalizeState({ ui: { showSidebarEntry: false } }).ui, { showSidebarEntry: false, lastSeenVersion: '' })
+    assert.equal(normalizeState({ ui: { lastSeenVersion: ' 2.0.0 ' } }).ui.lastSeenVersion, '2.0.0')
 
     await writeState(statePath, {
       version: '1.1.0',
@@ -138,7 +139,7 @@ test('readState returns default on ENOENT; writeState writes atomically with 060
     assert.equal(reread.account.serverUrl, 'https://exchange.company.com/EWS/Exchange.asmx')
     assert.deepEqual(reread.access.folders, ['收件箱', '认证项目/Widevine'])
     assert.equal('password' in reread.account, false)
-    assert.deepEqual(reread.ui, { showSidebarEntry: false })
+    assert.deepEqual(reread.ui, { showSidebarEntry: false, lastSeenVersion: '' })
 
     await assert.rejects(
       () => writeState(statePath, {

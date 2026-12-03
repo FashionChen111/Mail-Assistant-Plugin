@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Mail Assistant 邮箱助理",
+    "description": "通过 @mail 按需启用自建 Exchange 邮箱助理，支持目录级权限控制、检索/线程追踪、Jira 与待办提取，以及仅保存草稿不直接发送。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

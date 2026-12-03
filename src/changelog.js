@@ -1,0 +1,128 @@
+export const RELEASE_NOTES = Object.freeze([
+  {
+    version: '2.0.0',
+    date: '2026-12-03',
+    title: {
+      zh: '一键热更新与全新登录体验',
+      en: 'One-Click Hot-Updates & Streamlined Setup',
+    },
+    highlights: {
+      zh: [
+        '新增升级后更新说明弹窗：完成版本热更新并重载后自动弹出展示更新内容，并可在顶部版本栏随时点击「更新内容」回看。',
+        '支持 GitHub 市场索引与面板内一键热更新：每次检查自动穿透 CDN 缓存获取最新版本，升级前明确提示短暂退出与图标重载，配置与凭据完整保留。',
+        '简化 Exchange 连接配置表单：合并为「登录账号（邮箱或域账号）」与「域（可选）」，避免误填显示姓名导致 AUTH_001 认证失败，并兼容旧配置与 Jira 本人筛选。',
+        '完善中英文交互细节与测试保障：修复更新确认栏「取消」按钮本地化文案，所有发信与永久删除路径继续保持架构级零能力限制。',
+      ],
+      en: [
+        "Post-upgrade What's New modal: automatically displays release highlights as soon as an upgraded version finishes reloading, and can be reopened anytime via the What's New button in the version bar.",
+        'Live GitHub market-index check & one-click hot-updates: bypasses CDN caching on every check and clearly warns about the brief ~10–30s reload while preserving all settings and credentials.',
+        'Streamlined Exchange connection form: unified into Login Account (email or AD username, not display name) plus optional Domain to prevent AUTH_001 mixups, with full backwards compatibility.',
+        'Polished bilingual UX and test coverage: localized update confirmation controls while preserving all draft-only and recoverable-delete safety invariants.',
+      ],
+    },
+  },
+  {
+    version: '1.6.3',
+    date: '2026-12-03',
+    title: {
+      zh: '更新确认栏按钮文案修复',
+      en: 'Update Confirmation Localization Fix',
+    },
+    highlights: {
+      zh: [
+        '修复更新确认横幅右侧按钮在中文模式下显示 cancelBtn 键名的问题，统一显示为「取消」。',
+      ],
+      en: [
+        'Fixed the localized Cancel button label inside the update confirmation banner.',
+      ],
+    },
+  },
+  {
+    version: '1.6.2',
+    date: '2026-12-03',
+    title: {
+      zh: '精简登录配置与实时版本检查',
+      en: 'Unified Login Field & Cache-Bypassing Checks',
+    },
+    highlights: {
+      zh: [
+        '移除易混淆的独立「邮箱地址」输入框，统一为「登录账号（邮箱或域账号）」与提示，防止误填显示姓名触发 AUTH_001。',
+        '检查更新请求自动附加时间戳防缓存参数，绕过 CDN 5 分钟缓存延迟。',
+        '升级确认与进行中状态补充提示：热更新期间页面会短暂退出且左侧入口图标短暂消失（约 10–30 秒）。',
+      ],
+      en: [
+        'Merged Email + Username into a single Login Account (email or AD username) field with clear guidance against typing display names.',
+        'Added cache-busting query parameters and no-store headers to update checks to bypass GitHub CDN caching.',
+        'Added clear notice that Mail Assistant temporarily exits and its sidebar icon disappears briefly (~10–30s) during hot-updates.',
+      ],
+    },
+  },
+  {
+    version: '1.6.1',
+    date: '2026-12-03',
+    title: {
+      zh: '在线升级验证版',
+      en: 'Live Upgrade Verification Release',
+    },
+    highlights: {
+      zh: [
+        '用于验证从 v1.6.0 通过 GitHub 市场索引原地热更新至新版本的发布基线。',
+      ],
+      en: [
+        'Verification release validating in-place GitHub market-index hot-updates from v1.6.0.',
+      ],
+    },
+  },
+  {
+    version: '1.6.0',
+    date: '2026-12-03',
+    title: {
+      zh: '支持面板内版本对比与一键更新',
+      en: 'In-Panel Version Check & One-Click Update',
+    },
+    highlights: {
+      zh: [
+        '面板顶部新增当前版本与最新版本检查栏，支持直接对照 GitHub 市场索引识别新版并一键更新（无需 npm）。',
+        '发布流程新增预打包 dist-0.2.2-rc3 分支与 DSH format: 1 市场索引，避免 pnpm 阻断 Git 依赖构建脚本。',
+      ],
+      en: [
+        'Added in-panel version badge, GitHub market-index update check, and inline-confirmed one-click updates without npm.',
+        'Automated publishing of the pre-bundled dist-0.2.2-rc3 branch and DSH format: 1 market index.',
+      ],
+    },
+  },
+  {
+    version: '1.5.0',
+    date: '2026-12-02',
+    title: {
+      zh: '新增原生线程回复草稿工具',
+      en: 'Native Threaded Reply Draft Tool',
+    },
+    highlights: {
+      zh: [
+        '新增 exchange_reply_draft（第 16 个工具），原生继承 Exchange 邮件线程关联与引用历史，严格仅存草稿箱。',
+      ],
+      en: [
+        'Added exchange_reply_draft (16th tool) preserving native Exchange reply threading and quoted history strictly as a draft.',
+      ],
+    },
+  },
+])
+
+/**
+ * Look up structured bilingual release notes for a plugin version.
+ */
+export function getReleaseNote(version) {
+  const cleanVersion = typeof version === 'string' ? version.trim() : ''
+  const matched = RELEASE_NOTES.find((entry) => entry.version === cleanVersion)
+  const source = matched || RELEASE_NOTES[0]
+  return {
+    version: matched ? source.version : (cleanVersion || source.version),
+    date: source.date,
+    title: { ...source.title },
+    highlights: {
+      zh: [...source.highlights.zh],
+      en: [...source.highlights.en],
+    },
+  }
+}

@@ -89,7 +89,7 @@ export function mapEwsError(err, context = {}) {
     return err
   }
 
-  const status = Number(err?.status ?? err?.statusCode ?? err?.response?.status ?? 0)
+  const status = Number(err?.status ?? err?.statusCode ?? err?.HttpStatusCode ?? err?.response?.status ?? 0)
   const code = String(err?.code ?? err?.cause?.code ?? '')
   const text = extractErrorText(err)
 
@@ -787,7 +787,7 @@ export function createEwsClient(options = {}) {
     },
 
     async createReplyDraft(payload, signal) {
-      return run(async () => {
+      const createdMeta = await run(async () => {
         const origPropSet = new ews.PropertySet(ews.BasePropertySet.IdOnly, [
           ews.ItemSchema.Body,
           ews.ItemSchema.Subject,
@@ -817,21 +817,26 @@ export function createEwsClient(options = {}) {
         const origFrom = String(safeProp(() => orig?.From?.Address, '') || '').trim()
         const fallbackTo = origFrom ? [origFrom] : []
 
-        const hasOverrides =
-          payload.to !== undefined ||
-          payload.cc !== undefined ||
-          payload.bcc !== undefined ||
-          payload.subject !== undefined
+        return { draftId, savedTime, fallbackSubject, fallbackTo }
+      }, signal)
 
-        const draftPropSet = new ews.PropertySet(ews.BasePropertySet.IdOnly, [
-          ews.ItemSchema.Subject,
-          ews.ItemSchema.IsDraft,
-          ews.EmailMessageSchema.ToRecipients,
-          ews.EmailMessageSchema.CcRecipients,
-          ews.EmailMessageSchema.BccRecipients,
-        ])
+      const { draftId, savedTime, fallbackSubject, fallbackTo } = createdMeta
+      const hasOverrides =
+        payload.to !== undefined ||
+        payload.cc !== undefined ||
+        payload.bcc !== undefined ||
+        payload.subject !== undefined
 
-        try {
+      const draftPropSet = new ews.PropertySet(ews.BasePropertySet.IdOnly, [
+        ews.ItemSchema.Subject,
+        ews.ItemSchema.IsDraft,
+        ews.EmailMessageSchema.ToRecipients,
+        ews.EmailMessageSchema.CcRecipients,
+        ews.EmailMessageSchema.BccRecipients,
+      ])
+
+      try {
+        return await run(async () => {
           throwIfAborted(signal)
           const draft = await ews.EmailMessage.Bind(service, new ews.ItemId(draftId), draftPropSet)
           const currentSubject = String(safeProp(() => draft?.Subject, '') || '')
@@ -883,19 +888,30 @@ export function createEwsClient(options = {}) {
             to: payload.to !== undefined ? [...payload.to] : currentTo,
             cc: payload.cc !== undefined ? [...payload.cc] : currentCc,
           }
-        } catch (err) {
-          if (isAbortError(err) || signal?.aborted || hasOverrides) {
-            throw err
-          }
-          return {
-            draftId,
-            savedTime,
-            subject: fallbackSubject,
-            to: fallbackTo,
-            cc: [],
-          }
+        }, signal)
+      } catch (err) {
+        if (isAbortError(err) || signal?.aborted) {
+          throw err
         }
-      }, signal)
+        if (hasOverrides) {
+          if (err instanceof ExchangeError) {
+            throw new ExchangeError(
+              err.code,
+              err.message,
+              { ...(err.details ?? {}), draft_id: draftId },
+              { cause: err.cause ?? err },
+            )
+          }
+          throw err
+        }
+        return {
+          draftId,
+          savedTime,
+          subject: fallbackSubject,
+          to: fallbackTo,
+          cc: [],
+        }
+      }
     },
 
     async updateDraft(draftId, patch, signal) {

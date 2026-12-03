@@ -1,6 +1,6 @@
 # Mail Assistant · Exchange for Codex
 
-Codex Desktop 本地插件通过 Skill 调用自带的 Node.js 命令，复用 DSH Mail Assistant 的 Exchange EWS + NTLM、15 项邮箱操作及管理面板。支持目录和邮件检索、线程重建、Jira 和待办提取、项目汇总、草稿管理、附件下载、移动、标记和可恢复删除。草稿由用户在 Outlook 或 OWA 审阅和发送。
+Codex Desktop 本地插件通过 Skill 调用自带的 Node.js 命令，复用 DSH Mail Assistant 的 Exchange EWS + NTLM、16 项邮箱操作及管理面板。支持目录和邮件检索、线程重建、Jira 和待办提取、项目汇总、草稿与原邮件线程回复草稿管理、附件下载、移动、标记和可恢复删除。草稿由用户在 Outlook 或 OWA 审阅和发送。
 
 ## 构建与安装
 

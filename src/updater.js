@@ -6,6 +6,24 @@ export const PLUGIN_PACKAGE_NAME = '@local/dsh-exchange'
 export const TRUSTED_REPO_URL = 'https://github.com/FashionChen111/Mail-Assistant-Plugin'
 export const DEFAULT_MARKET_INDEX_URL = 'https://raw.githubusercontent.com/FashionChen111/Mail-Assistant-Plugin/market/market-index.json'
 export const RELEASES_PAGE_URL = 'https://github.com/FashionChen111/Mail-Assistant-Plugin/releases'
+export const GITEE_REPO_URL = 'https://gitee.com/chongfengshi/Mail-Assistant-Plugin'
+export const GITEE_MARKET_INDEX_URL = 'https://gitee.com/chongfengshi/Mail-Assistant-Plugin/raw/market/market-index.json'
+export const GITEE_API_MARKET_INDEX_URL = 'https://gitee.com/api/v5/repos/chongfengshi/Mail-Assistant-Plugin/contents/market-index.json?ref=market'
+export const GITEE_RELEASES_PAGE_URL = 'https://gitee.com/chongfengshi/Mail-Assistant-Plugin/releases'
+export const TRUSTED_MIRRORS = Object.freeze([
+  Object.freeze({
+    id: 'github',
+    repoUrl: TRUSTED_REPO_URL,
+    indexUrls: Object.freeze([DEFAULT_MARKET_INDEX_URL]),
+    releaseUrl: RELEASES_PAGE_URL,
+  }),
+  Object.freeze({
+    id: 'gitee',
+    repoUrl: GITEE_REPO_URL,
+    indexUrls: Object.freeze([GITEE_API_MARKET_INDEX_URL, GITEE_MARKET_INDEX_URL]),
+    releaseUrl: GITEE_RELEASES_PAGE_URL,
+  }),
+])
 export const MAX_INDEX_BYTES = 256 * 1024
 
 const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/
@@ -97,13 +115,39 @@ export function normalizeRepoUrl(url) {
 }
 
 /**
+ * Detect which trusted mirror (GitHub or Gitee) an installed Git spec points to.
+ */
+export function detectMirrorFromSource(installedSource) {
+  if (typeof installedSource !== 'string' || !installedSource.trim()) return null
+  const raw = installedSource.trim().split('#', 1)[0]
+  let normalized = ''
+  if (/^github:/i.test(raw)) {
+    const rest = raw.slice('github:'.length).replace(/^\/+|\/+$/g, '').replace(/\.git$/i, '').toLowerCase()
+    normalized = `https://github.com/${rest}`
+  } else if (/^git@([^:]+):/i.test(raw)) {
+    const match = raw.match(/^git@([^:]+):(.+)$/i)
+    if (match) {
+      const host = match[1].toLowerCase()
+      const path = match[2].replace(/^\/+|\/+$/g, '').replace(/\.git$/i, '').toLowerCase()
+      normalized = `https://${host}/${path}`
+    }
+  } else {
+    normalized = normalizeRepoUrl(raw.replace(/^git\+/i, ''))
+  }
+  if (!normalized) return null
+  return TRUSTED_MIRRORS.find((mirror) => normalizeRepoUrl(mirror.repoUrl) === normalized) || null
+}
+
+/**
  * Validate a DSH format-1 market index and extract the highest trusted version entry.
  */
 export function parseTrustedMarketIndex(
   index,
   {
     packageName = PLUGIN_PACKAGE_NAME,
-    trustedRepoUrl = TRUSTED_REPO_URL,
+    trustedRepoUrl,
+    trustedRepoUrls,
+    targetRepoUrl,
     includePrerelease = false,
   } = {},
 ) {
@@ -114,7 +158,15 @@ export function parseTrustedMarketIndex(
   if (!plugin || !Array.isArray(plugin.versions)) {
     return null
   }
-  const expectedRepo = normalizeRepoUrl(trustedRepoUrl)
+  const allowedList = Array.isArray(trustedRepoUrls) && trustedRepoUrls.length > 0
+    ? trustedRepoUrls
+    : trustedRepoUrl
+      ? [trustedRepoUrl]
+      : TRUSTED_MIRRORS.map((m) => m.repoUrl)
+  const allowedNormalized = new Set(allowedList.map((u) => normalizeRepoUrl(u)).filter(Boolean))
+  const effectiveTarget = targetRepoUrl || trustedRepoUrl || TRUSTED_REPO_URL
+  const cleanTarget = effectiveTarget.replace(/\/+$/, '').replace(/\.git$/i, '')
+
   const valid = []
   for (const v of plugin.versions) {
     if (!v || typeof v !== 'object') continue
@@ -122,7 +174,7 @@ export function parseTrustedMarketIndex(
     if (!parsedVer) continue
     if (!includePrerelease && parsedVer.prerelease.length > 0) continue
     if (v.source?.type !== 'git') continue
-    if (normalizeRepoUrl(v.source?.url) !== expectedRepo) continue
+    if (!allowedNormalized.has(normalizeRepoUrl(v.source?.url))) continue
     if (v.source?.path !== undefined) continue
     const commit = typeof v.source?.commit === 'string' ? v.source.commit.trim() : ''
     if (!COMMIT_RE.test(commit)) continue
@@ -130,7 +182,7 @@ export function parseTrustedMarketIndex(
     valid.push({
       version: v.version.trim(),
       commit,
-      targetSpec: `git+${trustedRepoUrl.replace(/\/+$/, '').replace(/\.git$/i, '')}.git#${commit}`,
+      targetSpec: `git+${cleanTarget}.git#${commit}`,
       publishTimestamp: ts,
       publishedAt: ts ? new Date(ts * 1000).toISOString() : null,
       dshRange: typeof v.engines?.dsh === 'string' ? v.engines.dsh : null,
@@ -193,7 +245,10 @@ async function fetchBoundedJson(url, { fetchFn, timeoutMs }) {
   const timer = setTimeout(() => ac.abort(new Error(`Update index fetch timed out after ${timeoutMs}ms`)), timeoutMs)
   try {
     const reqUrl = new URL(url)
-    reqUrl.searchParams.set('_ts', String(Date.now()))
+    const isGiteeRaw = reqUrl.hostname.toLowerCase() === 'gitee.com' && reqUrl.pathname.includes('/raw/')
+    if (!isGiteeRaw) {
+      reqUrl.searchParams.set('_ts', String(Date.now()))
+    }
     const resp = await fetchFn(reqUrl.href, {
       method: 'GET',
       cache: 'no-store',
@@ -236,7 +291,16 @@ async function fetchBoundedJson(url, { fetchFn, timeoutMs }) {
       }
       bytes = Buffer.from(arr)
     }
-    return JSON.parse(bytes.toString('utf8'))
+    let parsed = JSON.parse(bytes.toString('utf8'))
+    // Decode Gitee Contents API base64 envelope into the underlying market-index.json object.
+    if (parsed && typeof parsed === 'object' && typeof parsed.content === 'string' && parsed.encoding === 'base64') {
+      const decodedBuf = Buffer.from(parsed.content.replace(/\s+/g, ''), 'base64')
+      if (decodedBuf.byteLength > MAX_INDEX_BYTES) {
+        throw new ExchangeError(ERROR_CODES.NET_001, `更新索引体积超过 ${MAX_INDEX_BYTES} 字节（256 KiB）限制`)
+      }
+      parsed = JSON.parse(decodedBuf.toString('utf8'))
+    }
+    return parsed
   } catch (err) {
     if (err instanceof ExchangeError) throw err
     throw new ExchangeError(ERROR_CODES.NET_001, `检查更新失败: ${err?.message || String(err)}`, {}, { cause: err })
@@ -251,8 +315,27 @@ function getPluginManager(ctx) {
   return ctx.pluginManager
 }
 
+async function fetchFromMirrorCandidates(candidates, { fetchFn, timeoutMs, includePrerelease }) {
+  let lastErr = null
+  for (const mirror of candidates) {
+    for (const url of mirror.indexUrls) {
+      try {
+        const rawIndex = await fetchBoundedJson(url, { fetchFn, timeoutMs })
+        const latest = parseTrustedMarketIndex(rawIndex, {
+          targetRepoUrl: mirror.repoUrl,
+          includePrerelease,
+        })
+        return { mirror, latest }
+      } catch (err) {
+        lastErr = err
+      }
+    }
+  }
+  throw lastErr || new ExchangeError(ERROR_CODES.NET_001, '无法连接到任何插件更新源')
+}
+
 /**
- * Fetch latest version info from the trusted GitHub market index and compare with installed state.
+ * Fetch latest version info from the matching trusted market index (GitHub or Gitee) and compare with installed state.
  */
 export async function checkForUpdates({
   ctx,
@@ -262,11 +345,35 @@ export async function checkForUpdates({
   timeoutMs = 10000,
   includePrerelease = false,
 } = {}) {
-  const indexUrl = resolveUpdateIndexUrl(env)
-  const rawIndex = await fetchBoundedJson(indexUrl, { fetchFn, timeoutMs })
-  const latest = parseTrustedMarketIndex(rawIndex, { includePrerelease })
   const pluginManager = getPluginManager(ctx)
   const { installMode, canOneClickUpdate, installedSource } = await detectInstallMode(pluginManager)
+  const sourceMirror = detectMirrorFromSource(installedSource)
+  const override = typeof env?.DSH_EXCHANGE_UPDATE_INDEX_URL === 'string'
+    ? env.DSH_EXCHANGE_UPDATE_INDEX_URL.trim()
+    : ''
+
+  let activeMirror = sourceMirror || TRUSTED_MIRRORS[0]
+  let latest
+  if (override) {
+    const indexUrl = resolveUpdateIndexUrl(env)
+    const rawIndex = await fetchBoundedJson(indexUrl, { fetchFn, timeoutMs })
+    latest = parseTrustedMarketIndex(rawIndex, {
+      targetRepoUrl: activeMirror.repoUrl,
+      includePrerelease,
+    })
+  } else {
+    const candidates = installMode === 'git' && sourceMirror
+      ? [sourceMirror]
+      : TRUSTED_MIRRORS
+    const fetched = await fetchFromMirrorCandidates(candidates, {
+      fetchFn,
+      timeoutMs,
+      includePrerelease,
+    })
+    activeMirror = fetched.mirror
+    latest = fetched.latest
+  }
+
   const updateAvailable = Boolean(latest && compareSemver(latest.version, currentVersion) > 0)
   return {
     currentVersion,
@@ -274,11 +381,12 @@ export async function checkForUpdates({
     updateAvailable,
     installMode,
     installedSource,
+    mirror: activeMirror.id,
     canOneClickUpdate: Boolean(canOneClickUpdate && updateAvailable),
     targetSpec: latest?.targetSpec ?? null,
     publishedAt: latest?.publishedAt ?? null,
     dshRange: latest?.dshRange ?? null,
-    releaseUrl: RELEASES_PAGE_URL,
+    releaseUrl: activeMirror.releaseUrl,
     checkedAt: new Date().toISOString(),
   }
 }

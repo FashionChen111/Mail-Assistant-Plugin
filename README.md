@@ -33,7 +33,7 @@ Select the branch that matches your DeepSeek Harness (DSH) host version:
 
 | Target DSH Version | Branch | Node.js | Tag & Notes |
 | :--- | :--- | :--- | :--- |
-| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) / [`0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.2-rc3) | `^22.19.0 \|\| >=24` | `v2.1.0` — `main` is the active development trunk; `0.2.2-rc3` pins the `0.2.2-rc.3` compatibility line (pre-bundled EWS, zero runtime npm dependencies) |
+| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) / [`0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.2-rc3) | `^22.19.0 \|\| >=24` | `v2.2.0` — `main` is the active development trunk; `0.2.2-rc3` pins the `0.2.2-rc.3` compatibility line (pre-bundled EWS, zero runtime npm dependencies) |
 | **`0.2.3-alpha.2`** | [`0.2.3-alpha.2`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.3-alpha.2) | `^24.22.3 \|\| >=26.13.1` | `v1.4.1-dsh-0.2.3-alpha.2` — adaptation for DSH `0.2.3-alpha.2` (Cordis 4.2 alpha, host route auth, pre-bundled EWS) |
 
 > **Switching branches after cloning:**
@@ -83,14 +83,14 @@ Select the branch that matches your DeepSeek Harness (DSH) host version:
 
 ### Option 1: From GitHub Release Tarball (Recommended)
 
-Download `Mail-Assistant-DSH-0.2.2-rc.3-v2.1.0.tgz` from the [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) page (or build it locally via `npm run pack:release`), then install using either method below:
+Download `Mail-Assistant-DSH-0.2.2-rc.3-v2.2.0.tgz` from the [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) page (or build it locally via `npm run pack:release`), then install using either method below:
 
 #### 1. Via DSH Web UI (Recommended)
 
 1. Open **Plugins → Add plugin** in the DSH Web UI.
 2. Enter the **full absolute path** to the downloaded `.tgz` file, for example:
    ```text
-   /Users/<your-username>/Downloads/Mail-Assistant-DSH-0.2.2-rc.3-v2.1.0.tgz
+   /Users/<your-username>/Downloads/Mail-Assistant-DSH-0.2.2-rc.3-v2.2.0.tgz
    ```
    > **Note:** Do **not** use a tilde prefix (`~/Downloads/...`). The Web UI input does not expand `~` like a shell and will treat it as an npm package name (`not a package name the registry accepts`).
 3. Leave the **Registry / Install source** on its default option (**npm official registry** or **China mirror**) — do **not** switch to **Custom URL**. Because EWS is pre-bundled with zero runtime npm dependencies, installation does not fetch external packages from any registry.
@@ -99,7 +99,7 @@ Download `Mail-Assistant-DSH-0.2.2-rc.3-v2.1.0.tgz` from the [GitHub Releases](h
 #### 2. Via CLI
 
 ```bash
-dsh plugin --profile <your-profile> add /path/to/Mail-Assistant-DSH-0.2.2-rc.3-v2.1.0.tgz
+dsh plugin --profile <your-profile> add /path/to/Mail-Assistant-DSH-0.2.2-rc.3-v2.2.0.tgz
 ```
 
 > Note: `.tgz` installs display current/latest versions and update status in the panel, and provide a one-click copy of the pinned Git spec plus a direct link to GitHub Releases. To enable **in-panel one-click hot-updates** natively, use Option 2 below.
@@ -118,6 +118,8 @@ Each tag release also publishes a pre-bundled runtime tree (no `prepare` build s
   ```
 
 You can paste the pinned Git spec into **Plugins → Add plugin** (or pass it to `dsh plugin --profile <your-profile> add ...`). Once installed from Git, clicking **Check for Updates → Update** in the plugin header upgrades `@local/dsh-exchange` in place.
+
+> **China / Gitee Mirror Option (No GitHub Access Required):** A synchronized public mirror is hosted on Gitee (`https://gitee.com/chongfengshi/Mail-Assistant-Plugin`). Install via `git+https://gitee.com/chongfengshi/Mail-Assistant-Plugin.git#<40-char-dist-commit-sha>`, and Mail Assistant will automatically check updates and hot-update directly from Gitee without connecting to GitHub.
 
 > **Note during upgrade:** While DSH swaps and reloads the plugin bundle (~10–30 seconds), Mail Assistant will temporarily exit and its sidebar icon will briefly disappear before returning automatically. Your configuration, folder ACLs, credentials, and activity history remain intact.
 

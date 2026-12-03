@@ -144,6 +144,36 @@ dsh --profile <your-profile> --dump-config
 
 You should see the `# == @local/dsh-exchange` layer with default limits and trigger configuration.
 
+### Troubleshooting & Cleaning Stale Files
+
+If you hit `failed to import: Error: ENOENT: ...\.dsh\plugins\dsh-exchange\index.js` or a broken prior install, clean stale plugin files first before reinstalling (**your personal config stays safe**—do **not** delete `.dsh/dsh-exchange/` or `.dsh/.credentials.yaml`):
+
+1. Uninstall `@local/dsh-exchange` in DSH (**Plugins → Installed**) and **fully quit DeepSeek Harness** (exit from the Windows system tray icon / press `Cmd + Q` on macOS).
+2. Remove stale bundle links/entries (adjust `twen-dsh` if using another profile):
+   - **Windows PowerShell:**
+     ```powershell
+     $ProfileDir = "$env:USERPROFILE\.dsh\profiles\twen-dsh"
+     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue `
+       "$env:USERPROFILE\.dsh\plugins\dsh-exchange", `
+       "$ProfileDir\node_modules\@local\dsh-exchange", `
+       "$ProfileDir\node_modules\.pnpm\*dsh-exchange*", `
+       "$ProfileDir\pnpm-lock.yaml"
+     $Pkg = "$ProfileDir\package.json"
+     if (Test-Path $Pkg) {
+       $j = Get-Content $Pkg -Raw -Encoding UTF8 | ConvertFrom-Json
+       if ($j.dependencies) { $j.dependencies.PSObject.Properties.Remove("@local/dsh-exchange") }
+       if ($j.dsh.profile.bundles) { $j.dsh.profile.bundles = @($j.dsh.profile.bundles | Where-Object { $_ -ne "@local/dsh-exchange" }) }
+       [IO.File]::WriteAllText($Pkg, ($j | ConvertTo-Json -Depth 10), (New-Object Text.UTF8Encoding($false)))
+     }
+     ```
+   - **macOS Terminal:**
+     ```bash
+     PROFILE="twen-dsh"
+     rm -rf "$HOME/.dsh/plugins/dsh-exchange" "$HOME/.dsh/profiles/$PROFILE/node_modules/@local/dsh-exchange" "$HOME/.dsh/profiles/$PROFILE/node_modules/.pnpm/"*dsh-exchange* "$HOME/.dsh/profiles/$PROFILE/pnpm-lock.yaml"
+     node -e 'const fs=require("fs"),p=process.env.HOME+"/.dsh/profiles/twen-dsh/package.json";if(fs.existsSync(p)){const j=JSON.parse(fs.readFileSync(p,"utf8"));if(j.dependencies)delete j.dependencies["@local/dsh-exchange"];if(j.dsh?.profile?.bundles)j.dsh.profile.bundles=j.dsh.profile.bundles.filter(b=>b!=="@local/dsh-exchange");fs.writeFileSync(p,JSON.stringify(j,null,2)+"\n")}'
+     ```
+3. Reopen DeepSeek Harness and reinstall. On Windows, if `'git' is not recognized` appears when using a Git URL, install Git for Windows (adding `git` to `PATH`) and restart Harness completely, or install from a `.tgz` file path directly (do not extract it). See [TROUBLESHOOTING.zh-CN.md](./docs/TROUBLESHOOTING.zh-CN.md) for full details.
+
 ---
 
 ## Configuration & Activity History UI

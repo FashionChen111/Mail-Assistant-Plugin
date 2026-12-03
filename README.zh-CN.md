@@ -144,6 +144,36 @@ dsh --profile <你的profile名称> --dump-config
 
 在输出中应能看到 `# == @local/dsh-exchange` 配置层及其默认的限流与触发词参数。
 
+### 安装报错与旧版残留清理（先清再重装）
+
+如果遇到 `failed to import: Error: ENOENT: ...\.dsh\plugins\dsh-exchange\index.js`、`unable to read tree` 或激活失败，请先清理旧版残留再重装（**不会丢失个人配置**：切勿删除 `.dsh\dsh-exchange\` 与 `.dsh\.credentials.yaml`）：
+
+1. 在 DSH **插件 → 已安装插件** 卸载 `@local/dsh-exchange`，然后**彻底退出天问 Harness**（Windows 请右键屏幕右下角系统托盘图标退出；macOS 按 `Cmd + Q`）。
+2. 按对应系统执行安全清理脚本（默认 profile 为 `twen-dsh`）：
+   - **Windows PowerShell：**
+     ```powershell
+     $ProfileDir = "$env:USERPROFILE\.dsh\profiles\twen-dsh"
+     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue `
+       "$env:USERPROFILE\.dsh\plugins\dsh-exchange", `
+       "$ProfileDir\node_modules\@local\dsh-exchange", `
+       "$ProfileDir\node_modules\.pnpm\*dsh-exchange*", `
+       "$ProfileDir\pnpm-lock.yaml"
+     $Pkg = "$ProfileDir\package.json"
+     if (Test-Path $Pkg) {
+       $j = Get-Content $Pkg -Raw -Encoding UTF8 | ConvertFrom-Json
+       if ($j.dependencies) { $j.dependencies.PSObject.Properties.Remove("@local/dsh-exchange") }
+       if ($j.dsh.profile.bundles) { $j.dsh.profile.bundles = @($j.dsh.profile.bundles | Where-Object { $_ -ne "@local/dsh-exchange" }) }
+       [IO.File]::WriteAllText($Pkg, ($j | ConvertTo-Json -Depth 10), (New-Object Text.UTF8Encoding($false)))
+     }
+     ```
+   - **macOS 终端：**
+     ```bash
+     PROFILE="twen-dsh"
+     rm -rf "$HOME/.dsh/plugins/dsh-exchange" "$HOME/.dsh/profiles/$PROFILE/node_modules/@local/dsh-exchange" "$HOME/.dsh/profiles/$PROFILE/node_modules/.pnpm/"*dsh-exchange* "$HOME/.dsh/profiles/$PROFILE/pnpm-lock.yaml"
+     node -e 'const fs=require("fs"),p=process.env.HOME+"/.dsh/profiles/twen-dsh/package.json";if(fs.existsSync(p)){const j=JSON.parse(fs.readFileSync(p,"utf8"));if(j.dependencies)delete j.dependencies["@local/dsh-exchange"];if(j.dsh?.profile?.bundles)j.dsh.profile.bundles=j.dsh.profile.bundles.filter(b=>b!=="@local/dsh-exchange");fs.writeFileSync(p,JSON.stringify(j,null,2)+"\n")}'
+     ```
+3. 重新打开天问 Harness 安装最新版；若 Windows 报错 `'git' 不是内部或外部命令`，请先安装 Git for Windows（加入系统 `PATH`）并**彻底重启天问 Harness**，或直接填写离线 `.tgz` 包完整绝对路径（切勿解压）。详见 [完整安装排障与残留清理指南](./docs/TROUBLESHOOTING.zh-CN.md)。
+
 ---
 
 ## 配置指南与操作历史页面

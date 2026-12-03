@@ -1,0 +1,58 @@
+{
+  "format": 1,
+  "title": {
+    "en": "Mail Assistant Plugin Market",
+    "zh": "Mail Assistant 插件市场"
+  },
+  "description": {
+    "en": "Official GitHub release index for Mail Assistant (@local/dsh-exchange).",
+    "zh": "Mail Assistant（@local/dsh-exchange）官方 GitHub 发布索引。"
+  },
+  "metadata": {
+    "categories": {},
+    "labels": {},
+    "sortKeys": {}
+  },
+  "plugins": [
+    {
+      "name": "@local/dsh-exchange",
+      "title": {
+        "en": "Mail Assistant",
+        "zh": "Mail Assistant 邮箱助理"
+      },
+      "description": {
+        "en": "On-premises Exchange (EWS + NTLM) mail assistant with folder privacy controls, thread & Jira/todo insights, native threaded reply drafts, and draft-only composition via @mail.",
+        "zh": "通过 @mail 按需启用自建 Exchange 邮箱助理，支持目录级权限控制、检索/线程追踪、Jira 与待办提取、原生线程回复草稿，以及仅保存草稿不直接发送。"
+      },
+      "homepage": "https://github.com/FashionChen111/Mail-Assistant-Plugin",
+      "repository": {
+        "url": "https://github.com/FashionChen111/Mail-Assistant-Plugin"
+      },
+      "metadata": {
+        "keywords": [
+          "exchange",
+          "ews",
+          "mail",
+          "email",
+          "outlook"
+        ],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "1.6.0",
+          "publishTimestamp": 1796262018,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/FashionChen111/Mail-Assistant-Plugin",
+            "commit": "391f294c2e6e5cbe2cec6e989b3ef8365540c3b1"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.3 <0.3.0"
+          }
+        }
+      ]
+    }
+  ]
+}

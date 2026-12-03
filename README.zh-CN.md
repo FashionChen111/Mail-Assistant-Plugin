@@ -33,7 +33,7 @@
 
 | 目标 DSH 版本 | 对应分支 | Node.js 要求 | Tag 与说明 |
 | :--- | :--- | :--- | :--- |
-| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) / [`0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.2-rc3) | `^22.19.0 \|\| >=24` | `v1.6.1` — `main` 为主力开发主干；`0.2.2-rc3` 锁定 `0.2.2-rc.3` 兼容版本（预打包 EWS，零运行时外部依赖） |
+| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) / [`0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.2-rc3) | `^22.19.0 \|\| >=24` | `v1.6.2` — `main` 为主力开发主干；`0.2.2-rc3` 锁定 `0.2.2-rc.3` 兼容版本（预打包 EWS，零运行时外部依赖） |
 | **`0.2.3-alpha.2`** | [`0.2.3-alpha.2`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.3-alpha.2) | `^24.22.3 \|\| >=26.13.1` | `v1.4.1-dsh-0.2.3-alpha.2` — 面向 DSH `0.2.3-alpha.2` 的适配分支（Cordis 4.2 alpha、宿主路由认证、预打包 EWS） |
 
 > **克隆后切换对应分支：**
@@ -83,14 +83,14 @@
 
 ### 方式一：通过 GitHub Release 插件包安装（推荐）
 
-前往 [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) 下载 `Mail-Assistant-DSH-0.2.2-rc.3-v1.6.1.tgz`（或在本地执行 `npm run pack:release` 生成），然后按以下任一方式安装：
+前往 [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) 下载 `Mail-Assistant-DSH-0.2.2-rc.3-v1.6.2.tgz`（或在本地执行 `npm run pack:release` 生成），然后按以下任一方式安装：
 
 #### 1. 通过 DSH Web 端图形界面安装（推荐）
 
 1. 打开 DSH 左上角 **插件 → 添加插件**。
 2. 在插件包名/路径输入框中填入该 `.tgz` 文件的**完整绝对路径**，例如：
    ```text
-   /Users/<你的用户名>/Downloads/Mail-Assistant-DSH-0.2.2-rc.3-v1.6.1.tgz
+   /Users/<你的用户名>/Downloads/Mail-Assistant-DSH-0.2.2-rc.3-v1.6.2.tgz
    ```
    > **注意**：请勿使用 `~/` 简写（如 `~/Downloads/...`）。Web 端输入框不会自动展开 `~`，以 `~/` 开头会被当成 npm 包名校验并提示 `not a package name the registry accepts`。
 3. 下方的 **安装源** 保持默认（**npm 官方源** 或 **中国大陆镜像源**）即可，**不要切换到「自定义地址」**——本插件已预打包 EWS，运行时外部 npm 依赖为 0，安装时无需从远程源拉取依赖。
@@ -99,7 +99,7 @@
 #### 2. 通过命令行安装
 
 ```bash
-dsh plugin --profile <你的profile名称> add /path/to/Mail-Assistant-DSH-0.2.2-rc.3-v1.6.1.tgz
+dsh plugin --profile <你的profile名称> add /path/to/Mail-Assistant-DSH-0.2.2-rc.3-v1.6.2.tgz
 ```
 
 > 说明：使用 `.tgz` 安装同样会在面板内显示当前版本、检查最新版本并提供可一键复制的锁定 Commit Git 地址及 GitHub Releases 跳转链接；如需开启**面板内原生一键热更新**，请使用下方「方式二」。
@@ -153,7 +153,7 @@ dsh --profile <你的profile名称> --dump-config
 
 1. **顶部版本与检查更新栏**：显示当前运行版本（`v1.x.y`），自动从 GitHub 市场索引（`market-index.json`）检查最新可用版本并支持手动点击 **检查更新**；通过 Git/源安装时支持二次确认后 **一键更新**，`.tgz` 本地包安装时提供可复制的锁定 Git 安装地址与 GitHub Releases 下载入口。
 2. **顶部紧急访问锁定栏（跨标签页常驻）**：点击 **立即紧急锁定** 后立即阻断 Agent 所有邮箱工具调用（返回 `PERM_001`），随时可解除。
-2. **Exchange 连接配置**：填写 HTTPS **EWS 地址**（如 `https://exchange.company.com/EWS/Exchange.asmx`）、**邮箱地址**、**域**（使用邮箱登录时可留空）、**用户名** 与 **密码**（也可通过环境变量 `DSH_EXCHANGE_PASSWORD` 提供）。
+2. **Exchange 连接配置**：填写 HTTPS **EWS 地址**（如 `https://exchange.company.com/EWS/Exchange.asmx`）、**登录账号（邮箱或 AD 域账号，非显示姓名）**、**域（可选，使用邮箱登录时可留空）** 与 **密码**（也可通过环境变量 `DSH_EXCHANGE_PASSWORD` 提供）。
 3. **连接并加载文件夹**：验证连通性并拉取完整的 Exchange 邮件文件夹目录树。
 4. **文件夹权限控制**：切换 **白名单** 或 **黑名单** 模式并勾选目标文件夹（勾选父目录时界面会自动级联勾选子目录，保证保存的目录路径明确透明）。
 5. **快捷入口开关**：随时开启或隐藏左上角全局面板中的 **Mail Assistant** 快捷入口，跨设置/插件/主页面实时同步。

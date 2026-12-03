@@ -80,6 +80,8 @@
 ## 安装方式
 
 > 以下安装步骤适用于 `main` / `0.2.2-rc3` 分支（DSH `>=0.2.2-rc.3 <0.3.0`）。若你使用 DSH `0.2.3-alpha.2`，请先切换到 [`0.2.3-alpha.2`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.3-alpha.2) 分支，并按该分支下的 README 执行安装（需先运行 `npm ci` 构建 EWS 运行包）。
+>
+> 💡 **遇到安装/启用报错（如 `ENOENT`、`unable to read tree`、Windows 提示找不到 `git` 等）？** 请先按 [**安装排障与旧版残留清理指南**](./docs/TROUBLESHOOTING.zh-CN.md) 清理旧版垃圾文件并重新安装（不会丢失个人配置与密码）。
 
 ### 方式一：通过 GitHub Release 插件包安装（推荐）
 

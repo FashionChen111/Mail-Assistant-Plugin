@@ -80,6 +80,8 @@ Select the branch that matches your DeepSeek Harness (DSH) host version:
 ## Installation
 
 > The instructions below apply to `main` / `0.2.2-rc3` (DSH `>=0.2.2-rc.3 <0.3.0`). If you use DSH `0.2.3-alpha.2`, switch to [`0.2.3-alpha.2`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.3-alpha.2) first and follow that branch's README (`npm ci` + `npm run pack:release` or local directory install).
+>
+> 💡 **Hit an install or activation error (`ENOENT`, stale directory links, or missing `git` on Windows)?** Follow the [Installation Troubleshooting & Residual Cleanup Guide (中文)](./docs/TROUBLESHOOTING.zh-CN.md) first—your Exchange settings and credentials remain safe.
 
 ### Option 1: From GitHub Release Tarball (Recommended)
 

@@ -25,7 +25,7 @@
 
 ## 快速上手
 
-1. 在本页下方配置区，或通过左侧栏 **Mail Assistant** / **设置 → Mail Assistant** 填写 HTTPS **EWS 地址**（如 `https://exchange.company.com/EWS/Exchange.asmx`）、**邮箱地址**、**域**（使用邮箱登录时可留空）、**用户名**与**密码**（也可通过环境变量 `DSH_EXCHANGE_PASSWORD` 提供）。
+1. 在本页下方配置区，或通过左侧栏 **Mail Assistant** / **设置 → Mail Assistant** 填写 HTTPS **EWS 地址**（如 `https://exchange.company.com/EWS/Exchange.asmx`）、**登录账号（邮箱地址或 AD 登录账号，非显示姓名）**、**域（可选，使用邮箱登录时可留空）** 与 **密码**（也可通过环境变量 `DSH_EXCHANGE_PASSWORD` 提供）。
 2. 点击 **连接并加载文件夹** 验证连通性并拉取邮箱目录树。
 3. 选择 **白名单** 或 **黑名单** 访问模式并勾选目录，点击 **保存** 即刻生效。
 4. 在任意对话中输入 `@mail`（或从 `@` 触发菜单选择 `mail`）开始使用：

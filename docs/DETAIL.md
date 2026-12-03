@@ -25,7 +25,7 @@ Draft-only, privacy-first Microsoft Exchange (HTTPS EWS + NTLM) mail assistant f
 
 ## Quick Start
 
-1. Configure your connection in the panel below, or via **Mail Assistant** in the left rail / **Settings → Mail Assistant**: enter your HTTPS **EWS URL** (e.g. `https://exchange.company.com/EWS/Exchange.asmx`), **Email**, **Domain** (optional if logging in with email), **Username**, and **Password** (or set `DSH_EXCHANGE_PASSWORD`).
+1. Configure your connection in the panel below, or via **Mail Assistant** in the left rail / **Settings → Mail Assistant**: enter your HTTPS **EWS URL** (e.g. `https://exchange.company.com/EWS/Exchange.asmx`), **Login Account (Email or AD Username, not your display name)**, **Domain (optional)**, and **Password** (or set `DSH_EXCHANGE_PASSWORD`).
 2. Click **Connect & Load Folders** to verify connectivity and fetch your Exchange folder tree.
 3. Choose **Whitelist** or **Blacklist**, select folders, and click **Save**—changes take effect on the very next tool call.
 4. Type `@mail` (or pick `mail` from the `@` trigger menu) in any conversation:

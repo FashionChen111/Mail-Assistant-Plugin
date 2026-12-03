@@ -63,6 +63,16 @@ test('Jira parser extracts issue key, status transition, assignee, priority, com
   assert.equal(mine.notifications[0].issue_key, 'CERT-5678')
   assert.equal(mine.notifications[0].status_from, 'In Progress')
   assert.equal(mine.notifications[0].status_to, 'Blocked')
+
+  // Matches using email inside userName alone (when email field is omitted)
+  const mineFromUsername = parseJiraNotifications({
+    emails,
+    userEmail: '',
+    userName: 'alice@company.com',
+    filterByUser: true,
+  })
+  assert.equal(mineFromUsername.notifications.length, 1)
+  assert.equal(mineFromUsername.notifications[0].issue_key, 'CERT-5678')
 })
 
 test('Todo extractor extracts bilingual deadlines, action types, unanswered questions, and verbatim context sorted by priority', () => {

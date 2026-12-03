@@ -1581,4 +1581,14 @@ test('client.js renders Configuration/Activity History tabs, formats all activit
   const treeTarballUpdate = renderPanel()
   assert.ok(collectNodes(treeTarballUpdate, (n) => n.type === 'button' && n.props?.['data-testid'] === 'dsh-ex-copy-git-spec-btn').length === 1)
   assert.ok(collectNodes(treeTarballUpdate, (n) => n.type === 'a' && n.props?.['data-testid'] === 'dsh-ex-download-release-link').length === 1)
+  assert.match(enT('updateConfirmText', { from: '1.6.1', to: '1.6.2' }), /temporarily exit.*sidebar icon/i)
+  assert.match(zhT('updateConfirmText', { from: '1.6.1', to: '1.6.2' }), /暂时退出 Mail Assistant.*图标会短暂消失/)
+
+  // 6. Connection form unifies into Login Account (#dsh-ex-username) without duplicate #dsh-ex-email
+  const configTabBtn = collectNodes(treeTarballUpdate, (n) => n.type === 'button' && n.props?.role === 'tab' && collectText(n).includes('配置与权限'))[0]
+  assert.ok(configTabBtn)
+  configTabBtn.props.onClick()
+  const configTree = renderPanel()
+  assert.equal(collectNodes(configTree, (n) => n.type === 'input' && n.props?.id === 'dsh-ex-email').length, 0)
+  assert.equal(collectNodes(configTree, (n) => n.type === 'input' && n.props?.id === 'dsh-ex-username').length, 1)
 })

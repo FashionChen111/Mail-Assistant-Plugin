@@ -17,13 +17,13 @@
 [![Delete Guard](https://img.shields.io/badge/Delete-Recoverable_Only-d97706?style=flat-square)](#safety--privacy-guarantees)
 [![Privacy](https://img.shields.io/badge/Privacy-Folder_ACL_%C2%B7_Local_0600-4f46e5?style=flat-square)](#safety--privacy-guarantees)
 [![Trigger](https://img.shields.io/badge/Trigger-%40mail_On--Demand-7c3aed?style=flat-square)](#usage)
-[![Tools](https://img.shields.io/badge/Tools-16_EWS_Actions-0ea5e9?style=flat-square)](#tool-reference-16-tools)
+[![Tools](https://img.shields.io/badge/Tools-17_EWS_Actions-0ea5e9?style=flat-square)](#tool-reference-17-tools)
 
 </div>
 
 ---
 
-Designed for enterprise and certification project management workflows (Widevine, AirPlay2, DTS, Dolby, etc.): folder-scoped email search and reading, conversation thread reconstruction, heuristic Jira notification & todo extraction, certification project summarization, transparent **Agent Activity History**, and **draft-only** email composition triggered on demand via `@mail`.
+Designed for enterprise and certification project management workflows (Widevine, AirPlay2, DTS, Dolby, etc.): folder-scoped email search and reading, conversation thread reconstruction, heuristic Jira notification & todo extraction, certification project summarization, lossless `.eml` export & retention-only local backup, transparent **Agent Activity History**, and **draft-only** email composition triggered on demand via `@mail`.
 
 ---
 
@@ -50,6 +50,7 @@ Select the branch that matches your DeepSeek Harness (DSH) host version:
 - **One-Click Global Sidebar Access:** Dedicated **Mail Assistant** entry in DSH's top-left global navigation rail (alongside **Plugins** and **Automation tasks**), toggleable anytime from Settings, Plugins, or the Mail Assistant page itself.
 - **Agent Activity History Tab:** Review every email the Agent read (subject, sender, folder), every draft it created or updated (subject, recipients, char count), searches, analyses, and blocked (`PERM_001`) attempts—with KPI counters, category filter chips, keyword search, and 2-step Clear History.
 - **Zero-Send & Zero-Permanent-Delete Safety:** Structurally impossible for the Agent to send emails or permanently delete messages.
+- **Original `.eml` Export & Retention-Only Local Backup:** Save individual emails in original RFC 822 `.eml` format via `exchange_save_email` (with optional non-inline attachments), or archive permitted folders locally in `.eml` format (manual or scheduled with startup catch-up, drag-and-drop importable into Outlook, never deleted when server emails are removed).
 - **Live Folder ACL & Emergency Lock:** Fine-grained whitelist/blacklist folder permissions and a top-pinned one-click **Emergency Access Lock** that takes effect immediately without restarting DSH.
 
 ---
@@ -58,14 +59,15 @@ Select the branch that matches your DeepSeek Harness (DSH) host version:
 
 - **Draft-only (structural):** No `exchange_send_email` tool exists, and the codebase contains zero EWS `Send` / `SendAndSaveCopy` execution paths. All drafted emails are saved to Exchange Drafts for manual review and sending in Outlook/OWA.
 - **No permanent deletion:** `exchange_delete_email` with `permanent: true` is unconditionally rejected with `PERM_001` before any EWS request. Supported deletion only moves messages to **Deleted Items**.
-- **On-demand `@mail` activation:** All 16 `exchange_*` tools and Exchange prompt instructions remain hidden from the model until the user explicitly sends a standalone `@mail` token (word-bounded; ignores `@mail2`, `user@mail.company.com`, and assistant/tool messages).
+- **On-demand `@mail` activation:** All 17 `exchange_*` tools and Exchange prompt instructions remain hidden from the model until the user explicitly sends a standalone `@mail` token (word-bounded; ignores `@mail2`, `user@mail.company.com`, and assistant/tool messages).
 - **Folder-level access control:** Supports `whitelist` (exact path match, no implicit inheritance) and `blacklist` (path + all subfolders denied), plus an instant **Emergency Lock** switch. `state.json` (`0600`, atomic writes) is read fresh on every tool call so policy updates take effect immediately without restarting DSH.
 - **Credential isolation:** Passwords are stored exclusively in DSH's host credential service (`ctx.credentials` → `$DSH_HOME/.credentials.yaml`, mode `0600`) or supplied via the `DSH_EXCHANGE_PASSWORD` environment variable. Passwords are never written to `state.json`, config files, logs, or API responses.
 - **Strict HTTPS:** Plain `http://` EWS endpoints are rejected at both save time and connect time (`NET_001`).
 - **Dual-layer local logging (`0600`):**
   - **Security Audit Log (`$DSH_HOME/dsh-exchange/audit.jsonl`, append-only, `0600`):** Strictly metadata-only (`ts`, `action`, `folder`, `emailId`, `outcome`, `code`, `count`, `elapsedMs`)—never subjects, bodies, or credentials, and never modified when clearing UI history.
   - **Agent Activity History (`$DSH_HOME/dsh-exchange/activity.jsonl`, rolling cap 500, `0600`):** Stores human-readable safe summaries (email/draft subjects, senders/recipients, search queries, Jira keys, attachment filenames) for the in-app **Activity History** tab, while strictly stripping passwords, email bodies (`body_text`/`body_html`), and raw attachment payloads (`content_base64`). Denied `read_email` calls never record forbidden email subjects or senders.
-- **Attachment cap & path safety:** Attachments strictly capped at **25 MiB** (`26,214,400` bytes) checked before download and before disk write (`ATT_001`). Filenames are sanitized to safe basenames.
+- **Attachment/export cap & path safety (`0600`):** Individual attachments are strictly capped at **25 MiB** (`max_attachment_mb`, range `1–25`) and `.eml` email exports at **50 MiB** by default (`max_email_export_mb`, range `1–100`), checked before download/export and before disk write (`ATT_001`). Filenames and folder segments are sanitized and written atomically with mode `0600`.
+- **Retention-only local backup isolation:** Local `.eml` backup reuses live folder ACLs and Emergency Lock (stopping immediately with `PERM_001` if locked or revoked mid-run), never deletes local `.eml` files when server emails are deleted or moved, and writes status/audit (`local_backup`) to `backup-status.json` (`0600`) and `audit.jsonl` without polluting **Agent Activity History**.
 
 ---
 
@@ -187,8 +189,12 @@ Open **Mail Assistant** directly from the top-left global sidebar (alongside **P
 2. **Exchange Connection:** Enter your HTTPS **EWS URL** (e.g. `https://exchange.company.com/EWS/Exchange.asmx`), **Login Account (Email or AD Username, not display name)**, **Domain (optional)**, and **Password** (or set `DSH_EXCHANGE_PASSWORD` in your environment).
 3. **Connect & Load Folders:** Tests connectivity and loads your full Exchange mail folder hierarchy.
 4. **Folder Access Policy:** Choose **Whitelist** or **Blacklist** mode and select folders. Checking a parent folder cascades to all subfolders in the UI so saved paths remain explicit.
-5. **Navigation Shortcut:** Toggle **Show shortcut in top-left global sidebar** to hide or restore the top-left global entry at any time.
-6. **Save:** Persists atomically (`0600`) and takes effect on the very next tool call.
+5. **Local Backup (compact card in Configuration tab):** Archive emails from permitted folders locally in lossless RFC 822 `.eml` format (`0600` atomic writes under `<Backup Directory>/<folder>/<YYYY-MM>/<YYYY-MM-DD>_<subject>_<hash>.eml`), directly drag-and-drop importable back into Microsoft Outlook:
+   - **Privacy & Retention:** Reuses the **Folder Access Policy** and **Emergency Lock** above (live-checked across folders, pages, and downloads) and is strictly **retention-only**—removing or moving messages on Exchange never deletes local `.eml` backups.
+   - **Deduplication:** Maintains a local `.mail-assistant-backup-index.jsonl` (`0600`) keyed by both `emailId` and `internetMessageId` to skip moved/existing emails on subsequent runs and self-heal if a local `.eml` file is removed from disk.
+   - **Manual & Scheduled Execution:** Configure **Backup Directory** (default `~/Mail-Assistant-Backup`; supports `~/`, rejects filesystem roots), **Backup Range** (`All emails`, `Last 90 days`, `Last 365 days`), and **Auto Backup Schedule** (`Off (manual only)`, `Every 6 hours`, `Daily`, `Weekly` with local run time / weekday). Click **Back Up Now** / **Stop** for manual runs with live progress, or let the scheduler run automatically while DSH is open—missed windows automatically catch up once on next launch (transient `NET_001` failures retry up to 2 times at 15-minute intervals).
+6. **Navigation Shortcut:** Toggle **Show shortcut in top-left global sidebar** to hide or restore the top-left global entry at any time.
+7. **Save:** Persists atomically (`0600`) and takes effect on the very next tool call (and updates backup schedule state).
 
 ### 2. Agent Activity History Tab (`Activity History`)
 
@@ -209,6 +215,7 @@ Switch to the **Activity History** tab on any Mail Assistant entry point to insp
         limits:
           max_search_results: 100
           max_attachment_mb: 25
+          max_email_export_mb: 50
           max_body_chars: 20000
           request_timeout_seconds: 30
         trigger:
@@ -230,7 +237,7 @@ Subsequent turns in the same session keep `exchange_*` tools enabled; unrelated 
 
 ---
 
-## Tool Reference (16 Tools)
+## Tool Reference (17 Tools)
 
 | Tool | Priority | Description |
 | --- | --- | --- |
@@ -247,6 +254,7 @@ Subsequent turns in the same session keep `exchange_*` tools enabled; unrelated 
 | `exchange_extract_todos` | P1 | Heuristically extract candidate deadlines, reply requests, and action items with verbatim `context` |
 | `exchange_summarize_project` | P1 | Summarize certification project timeline, blocking issues, and next actions with traceable `source_email_id` |
 | `exchange_download_attachment` | P1 | Download attachment ≤ 25 MiB with sanitized filename (`content_base64` returned if ≤ 1 MiB) |
+| `exchange_save_email` | P1 | Save an email in its original RFC 822 (`.eml`) format to disk (≤ `max_email_export_mb`, default 50 MiB, `0600`), optionally saving non-inline attachments alongside (`include_attachments: true`) |
 | `exchange_move_email` | P1 | Move email between two permitted folders |
 | `exchange_mark_email` | P1 | Mark email read/unread and/or flagged/unflagged |
 | `exchange_delete_email` | P1 | Move email to Deleted Items (`permanent: true` always returns `PERM_001`) |
@@ -262,7 +270,7 @@ Subsequent turns in the same session keep `exchange_*` tools enabled; unrelated 
 | `PERM_001` | Forbidden folder, emergency lock, ambiguous path, or permanent delete attempt | No retry |
 | `NET_001` | Non-HTTPS endpoint, DNS, TLS certificate, connection, or timeout failure | No retry |
 | `RATE_001` | Server busy / throttled (`429` / `503` / `ErrorServerBusy`) | 3 retries (`1s` / `2s` / `4s`) |
-| `ATT_001` | Attachment exceeds 25 MiB limit | No retry |
+| `ATT_001` | Attachment exceeds 25 MiB limit, `.eml` export exceeds `max_email_export_mb` (default 50 MiB), or item attachment lacks MIME content | No retry |
 
 ---
 

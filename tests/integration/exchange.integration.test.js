@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
 import https from 'node:https'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,6 +15,8 @@ import { saveDraft } from '../../src/ews/draft.js'
 import { getThread } from '../../src/ews/thread.js'
 import { markEmail } from '../../src/ews/mutate.js'
 import { downloadAttachment } from '../../src/ews/attachment.js'
+import { exportEmailMime } from '../../src/ews/export.js'
+import { runLocalBackup } from '../../src/backup/engine.js'
 
 function buildNtlmType2Header() {
   // Real Exchange NTLMv2 Type 2 Challenge message (Unicode + NTLM2 + TargetInfo AV_PAIRs).
@@ -77,7 +79,135 @@ test('real ews-javascript-api + @ewsjs/xhr + NTLM + gzip SOAP wire flow works en
     const { keyPath, certPath } = makeSelfSignedCert(certDir)
     const [key, cert] = await Promise.all([readFile(keyPath), readFile(certPath)])
     const type2Header = buildNtlmType2Header()
-    const observed = { ntlmHandshakes: 0, soapActions: [], sawSend: false, soapBodies: [], retryUpdateAttempts: 0, retryCreateCalls: 0 }
+    const rawEml1 = [
+      'From: support@widevine.example',
+      'To: pm@company.com',
+      'Subject: Widevine Certification Follow-up',
+      'Message-ID: <wire-1@widevine.example>',
+      'Date: Tue, 24 Nov 2026 10:29:00 +0000',
+      'MIME-Version: 1.0',
+      'Content-Type: text/plain; charset="utf-8"',
+      '',
+      'Hello from Widevine support!',
+      'Line 2 of RFC 822 body.',
+    ].join('\r\n')
+    const rawEml2 = [
+      'From: pm@company.com',
+      'To: support@widevine.example',
+      'Subject: Re: Widevine Certification Follow-up',
+      'Message-ID: <wire-2@widevine.example>',
+      'Date: Tue, 24 Nov 2026 11:29:00 +0000',
+      'MIME-Version: 1.0',
+      'Content-Type: text/plain; charset="utf-8"',
+      '',
+      'Reply in Widevine certification thread.',
+    ].join('\r\n')
+    const rawEml3 = [
+      'From: alerts@company.com',
+      'To: pm@company.com',
+      'Subject: Quarterly Archive Note',
+      'Message-ID: <wire-3@widevine.example>',
+      'Date: Wed, 25 Nov 2026 09:15:00 +0000',
+      'MIME-Version: 1.0',
+      'Content-Type: text/plain; charset="utf-8"',
+      '',
+      'Second page inbox item for backup pagination test.',
+    ].join('\r\n')
+    const rawEmlHr = [
+      'From: hr@company.com',
+      'To: pm@company.com',
+      'Subject: Restricted HR Notice',
+      'Message-ID: <wire-hr@company.com>',
+      'Date: Thu, 26 Nov 2026 08:00:00 +0000',
+      'MIME-Version: 1.0',
+      'Content-Type: text/plain; charset="utf-8"',
+      '',
+      'Confidential HR content.',
+    ].join('\r\n')
+    const xmlEscape = (v) => String(v)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+    const wireItems = {
+      'wire-email-1': {
+        id: 'wire-email-1',
+        parentFolderId: 'f-inbox',
+        parentChangeKey: 'ck1',
+        subject: 'Widevine Certification Follow-up',
+        receivedTime: '2026-11-24T10:30:00Z',
+        sentTime: '2026-11-24T10:29:00Z',
+        hasAttachments: true,
+        importance: 'High',
+        isRead: false,
+        conversationId: 'conv-wire-1',
+        internetMessageId: '<wire-1@widevine.example>',
+        from: 'support@widevine.example',
+        to: 'pm@company.com',
+        rawEml: rawEml1,
+        size: Buffer.byteLength(rawEml1, 'utf8'),
+      },
+      'wire-email-2': {
+        id: 'wire-email-2',
+        parentFolderId: 'f-wv',
+        parentChangeKey: 'ck3',
+        subject: 'Re: Widevine Certification Follow-up',
+        receivedTime: '2026-11-24T11:30:00Z',
+        sentTime: '2026-11-24T11:29:00Z',
+        hasAttachments: false,
+        importance: 'Normal',
+        isRead: true,
+        conversationId: 'conv-wire-1',
+        internetMessageId: '<wire-2@widevine.example>',
+        from: 'pm@company.com',
+        to: 'support@widevine.example',
+        rawEml: rawEml2,
+        size: Buffer.byteLength(rawEml2, 'utf8'),
+      },
+      'wire-email-3': {
+        id: 'wire-email-3',
+        parentFolderId: 'f-inbox',
+        parentChangeKey: 'ck1',
+        subject: 'Quarterly Archive Note',
+        receivedTime: '2026-11-25T09:15:00Z',
+        sentTime: '2026-11-25T09:14:00Z',
+        hasAttachments: false,
+        importance: 'Normal',
+        isRead: true,
+        conversationId: 'conv-wire-3',
+        internetMessageId: '<wire-3@widevine.example>',
+        from: 'alerts@company.com',
+        to: 'pm@company.com',
+        rawEml: rawEml3,
+        size: Buffer.byteLength(rawEml3, 'utf8'),
+      },
+      'wire-email-hr': {
+        id: 'wire-email-hr',
+        parentFolderId: 'f-hr',
+        parentChangeKey: 'ck4',
+        subject: 'Restricted HR Notice',
+        receivedTime: '2026-11-26T08:00:00Z',
+        sentTime: '2026-11-26T07:59:00Z',
+        hasAttachments: false,
+        importance: 'Normal',
+        isRead: false,
+        conversationId: 'conv-wire-hr',
+        internetMessageId: '<wire-hr@company.com>',
+        from: 'hr@company.com',
+        to: 'pm@company.com',
+        rawEml: rawEmlHr,
+        size: Buffer.byteLength(rawEmlHr, 'utf8'),
+      },
+    }
+    const observed = {
+      ntlmHandshakes: 0,
+      soapActions: [],
+      sawSend: false,
+      soapBodies: [],
+      retryUpdateAttempts: 0,
+      retryCreateCalls: 0,
+      findItemPages: [],
+      mimeRequests: [],
+    }
 
     server = https.createServer({ key, cert }, async (req, res) => {
       const auth = String(req.headers.authorization || '')
@@ -239,27 +369,66 @@ test('real ews-javascript-api + @ewsjs/xhr + NTLM + gzip SOAP wire flow works en
         `)
       } else if (body.includes('FindItem')) {
         observed.soapActions.push('FindItem')
+        const folderIdMatch = body.match(/<(?:[a-z]+:)?ParentFolderIds>[\s\S]*?<(?:[a-z]+:)?FolderId[^>]*\bId="([^"]+)"/)
+        const folderId = folderIdMatch?.[1] || 'f-inbox'
+        const viewMatch = body.match(/<(?:[a-z]+:)?IndexedPageItemView\b([^>]*)/)
+        const maxEntriesMatch = viewMatch?.[1]?.match(/MaxEntriesReturned="(\d+)"/)
+        const offsetMatch = viewMatch?.[1]?.match(/Offset="(\d+)"/)
+        const offset = offsetMatch ? Number(offsetMatch[1]) : 0
+        const maxEntries = maxEntriesMatch ? Number(maxEntriesMatch[1]) : 100
+        const hasSearchCriteria = body.includes('QueryString')
+          || Boolean(restrictionMatch && /FieldURI="item:Subject"|FieldURI="item:Importance"/.test(restrictionMatch[0]))
+
+        let folderPool
+        if (folderId === 'f-wv') {
+          folderPool = [wireItems['wire-email-2']]
+        } else if (folderId === 'f-hr') {
+          folderPool = [wireItems['wire-email-hr']]
+        } else {
+          folderPool = hasSearchCriteria
+            ? [wireItems['wire-email-1']]
+            : [wireItems['wire-email-1'], wireItems['wire-email-3']]
+        }
+
+        const pageItems = folderPool.slice(offset, offset + maxEntries)
+        const nextOffset = offset + pageItems.length
+        const totalItemsInView = folderPool.length
+        const includesLast = nextOffset >= totalItemsInView ? 'true' : 'false'
+
+        observed.findItemPages.push({
+          folderId,
+          offset,
+          maxEntries,
+          returned: pageItems.length,
+          total: totalItemsInView,
+          includesLast,
+        })
+
+        const itemsXml = pageItems.map((item) => `
+          <t:Message>
+            <t:ItemId Id="${item.id}" ChangeKey="ck-m1"/>
+            <t:ParentFolderId Id="${item.parentFolderId}" ChangeKey="${item.parentChangeKey}"/>
+            <t:Subject>${xmlEscape(item.subject)}</t:Subject>
+            <t:DateTimeReceived>${item.receivedTime}</t:DateTimeReceived>
+            <t:DateTimeSent>${item.sentTime}</t:DateTimeSent>
+            <t:HasAttachments>${item.hasAttachments ? 'true' : 'false'}</t:HasAttachments>
+            <t:Size>${item.size}</t:Size>
+            <t:Importance>${item.importance}</t:Importance>
+            <t:IsDraft>false</t:IsDraft>
+            <t:ConversationId Id="${item.conversationId}"/>
+            <t:InternetMessageId>${xmlEscape(item.internetMessageId)}</t:InternetMessageId>
+            <t:From><t:Mailbox><t:EmailAddress>${xmlEscape(item.from)}</t:EmailAddress></t:Mailbox></t:From>
+            <t:IsRead>${item.isRead ? 'true' : 'false'}</t:IsRead>
+          </t:Message>
+        `).join('')
+
         responseXml = soapEnvelope(`
           <m:FindItemResponse xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages" xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">
             <m:ResponseMessages>
               <m:FindItemResponseMessage ResponseClass="Success">
                 <m:ResponseCode>NoError</m:ResponseCode>
-                <m:RootFolder IndexedPagingOffset="1" TotalItemsInView="1" IncludesLastItemInRange="true">
-                  <t:Items>
-                    <t:Message>
-                      <t:ItemId Id="wire-email-1" ChangeKey="ck-m1"/>
-                      <t:ParentFolderId Id="f-inbox" ChangeKey="ck1"/>
-                      <t:Subject>Widevine Certification Follow-up</t:Subject>
-                      <t:DateTimeReceived>2026-11-24T10:30:00Z</t:DateTimeReceived>
-                      <t:DateTimeSent>2026-11-24T10:29:00Z</t:DateTimeSent>
-                      <t:HasAttachments>true</t:HasAttachments>
-                      <t:Importance>High</t:Importance>
-                      <t:IsDraft>false</t:IsDraft>
-                      <t:ConversationId Id="conv-wire-1"/>
-                      <t:From><t:Mailbox><t:EmailAddress>support@widevine.example</t:EmailAddress></t:Mailbox></t:From>
-                      <t:IsRead>false</t:IsRead>
-                    </t:Message>
-                  </t:Items>
+                <m:RootFolder IndexedPagingOffset="${nextOffset}" TotalItemsInView="${totalItemsInView}" IncludesLastItemInRange="${includesLast}">
+                  <t:Items>${itemsXml}</t:Items>
                 </m:RootFolder>
               </m:FindItemResponseMessage>
             </m:ResponseMessages>
@@ -305,30 +474,35 @@ test('real ews-javascript-api + @ewsjs/xhr + NTLM + gzip SOAP wire flow works en
             </m:GetItemResponse>
           `)
         } else {
+          const wantsMime = body.includes('item:MimeContent')
           const isMixedAnchor = body.includes('Id="wire-email-mixed"')
           const isReadbackFailAnchor = body.includes('Id="wire-email-readback-fail"')
           const isRetryOverrideAnchor = body.includes('Id="wire-email-retry-override"')
+          const isItem2 = body.includes('Id="wire-email-2"')
+          const isItem3 = body.includes('Id="wire-email-3"')
+          const isItemHr = body.includes('Id="wire-email-hr"')
           const itemId = isMixedAnchor
             ? 'wire-email-mixed'
             : (isReadbackFailAnchor
               ? 'wire-email-readback-fail'
-              : (isRetryOverrideAnchor ? 'wire-email-retry-override' : 'wire-email-1'))
-          const convId = isMixedAnchor ? 'conv-mixed' : 'conv-wire-1'
-          // Deliberately omit <t:Flag> to mirror real Exchange unflagged messages!
-          responseXml = soapEnvelope(`
-            <m:GetItemResponse xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages" xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">
-              <m:ResponseMessages>
-                <m:GetItemResponseMessage ResponseClass="Success">
-                  <m:ResponseCode>NoError</m:ResponseCode>
-                  <m:Items>
-                    <t:Message>
-                      <t:ItemId Id="${itemId}" ChangeKey="ck-m1"/>
-                      <t:ParentFolderId Id="f-inbox" ChangeKey="ck1"/>
-                      <t:Subject>Widevine Certification Follow-up</t:Subject>
-                      <t:Body BodyType="HTML">&lt;p&gt;Hello from &lt;b&gt;Widevine&lt;/b&gt; support!&lt;/p&gt;</t:Body>
-                      <t:DateTimeReceived>2026-11-24T10:30:00Z</t:DateTimeReceived>
-                      <t:DateTimeSent>2026-11-24T10:29:00Z</t:DateTimeSent>
-                      <t:HasAttachments>true</t:HasAttachments>
+              : (isRetryOverrideAnchor
+                ? 'wire-email-retry-override'
+                : (isItemHr
+                  ? 'wire-email-hr'
+                  : (isItem3
+                    ? 'wire-email-3'
+                    : (isItem2 ? 'wire-email-2' : 'wire-email-1')))))
+          const wireItem = wireItems[itemId] || wireItems['wire-email-1']
+          const convId = isMixedAnchor ? 'conv-mixed' : wireItem.conversationId
+          if (wantsMime) {
+            observed.mimeRequests.push(itemId)
+          }
+          const mimeXml = wantsMime
+            ? `<t:MimeContent CharacterSet="UTF-8">${Buffer.from(wireItem.rawEml, 'utf8').toString('base64')}</t:MimeContent>`
+            : ''
+          const attachmentsXml = itemId === 'wire-email-2' || itemId === 'wire-email-3' || itemId === 'wire-email-hr'
+            ? ''
+            : `
                       <t:Attachments>
                         <t:FileAttachment>
                           <t:AttachmentId Id="att-file-1"/>
@@ -344,14 +518,32 @@ test('real ews-javascript-api + @ewsjs/xhr + NTLM + gzip SOAP wire flow works en
                           <t:Size>128</t:Size>
                           <t:IsInline>false</t:IsInline>
                         </t:ItemAttachment>
-                      </t:Attachments>
-                      <t:Importance>High</t:Importance>
+                      </t:Attachments>`
+          // Deliberately omit <t:Flag> to mirror real Exchange unflagged messages!
+          responseXml = soapEnvelope(`
+            <m:GetItemResponse xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages" xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">
+              <m:ResponseMessages>
+                <m:GetItemResponseMessage ResponseClass="Success">
+                  <m:ResponseCode>NoError</m:ResponseCode>
+                  <m:Items>
+                    <t:Message>
+                      <t:ItemId Id="${itemId}" ChangeKey="ck-m1"/>
+                      <t:ParentFolderId Id="${wireItem.parentFolderId}" ChangeKey="${wireItem.parentChangeKey}"/>
+                      ${mimeXml}
+                      <t:Subject>${xmlEscape(wireItem.subject)}</t:Subject>
+                      <t:Body BodyType="HTML">&lt;p&gt;Hello from &lt;b&gt;Widevine&lt;/b&gt; support!&lt;/p&gt;</t:Body>
+                      <t:DateTimeReceived>${wireItem.receivedTime}</t:DateTimeReceived>
+                      <t:DateTimeSent>${wireItem.sentTime}</t:DateTimeSent>
+                      <t:Size>${wireItem.size}</t:Size>
+                      <t:HasAttachments>${wireItem.hasAttachments ? 'true' : 'false'}</t:HasAttachments>
+                      ${attachmentsXml}
+                      <t:Importance>${wireItem.importance}</t:Importance>
                       <t:IsDraft>false</t:IsDraft>
                       <t:ConversationId Id="${convId}"/>
-                      <t:InternetMessageId>&lt;wire-1@widevine.example&gt;</t:InternetMessageId>
-                      <t:From><t:Mailbox><t:EmailAddress>support@widevine.example</t:EmailAddress></t:Mailbox></t:From>
-                      <t:ToRecipients><t:Mailbox><t:EmailAddress>pm@company.com</t:EmailAddress></t:Mailbox></t:ToRecipients>
-                      <t:IsRead>false</t:IsRead>
+                      <t:InternetMessageId>${xmlEscape(wireItem.internetMessageId)}</t:InternetMessageId>
+                      <t:From><t:Mailbox><t:EmailAddress>${xmlEscape(wireItem.from)}</t:EmailAddress></t:Mailbox></t:From>
+                      <t:ToRecipients><t:Mailbox><t:EmailAddress>${xmlEscape(wireItem.to)}</t:EmailAddress></t:Mailbox></t:ToRecipients>
+                      <t:IsRead>${wireItem.isRead ? 'true' : 'false'}</t:IsRead>
                     </t:Message>
                   </m:Items>
                 </m:GetItemResponseMessage>
@@ -682,6 +874,106 @@ test('real ews-javascript-api + @ewsjs/xhr + NTLM + gzip SOAP wire flow works en
     assert.equal(retryOverrideRes.subject, 'RE: Retried Override')
     assert.equal(observed.retryCreateCalls, 1, 'reply.Save(Drafts) must execute only once when UpdateItem hits RATE_001')
     assert.equal(observed.retryUpdateAttempts, 2, 'UpdateItem must retry against the already-saved draftId')
+
+    // 11. exportEmailMime over real GetItem(item:MimeContent): 0600 RFC 822 .eml + attachment + PERM_001 on 人事资料
+    const emlOutDir = await mkdtemp(join(tmpdir(), 'dsh-ex-wire-eml-'))
+    try {
+      const exported = await exportEmailMime({
+        ewsClient,
+        state,
+        limits: { maxEmailExportBytes: 50 * 1024 * 1024, maxAttachmentBytes: 25 * 1024 * 1024 },
+        args: { email_id: 'wire-email-1', save_path: emlOutDir, include_attachments: true },
+      })
+      assert.equal(exported.content_type, 'message/rfc822')
+      assert.equal(exported.folder, '收件箱')
+      assert.equal(exported.size, Buffer.byteLength(rawEml1, 'utf8'))
+      assert.equal((await stat(exported.file_path)).mode & 0o777, 0o600)
+      assert.equal(await readFile(exported.file_path, 'utf8'), rawEml1)
+      assert.equal(exported.attachments.length, 1)
+      assert.equal(exported.attachments[0].file_name, 'report.txt')
+      assert.equal((await stat(exported.attachments[0].file_path)).mode & 0o777, 0o600)
+      assert.equal(await readFile(exported.attachments[0].file_path, 'utf8'), 'hello world')
+      assert.equal(exported.skipped_attachments.length, 1)
+      assert.equal(exported.skipped_attachments[0].code, ERROR_CODES.ATT_001)
+
+      await assert.rejects(
+        () => exportEmailMime({
+          ewsClient,
+          state,
+          limits: { maxEmailExportBytes: 50 * 1024 * 1024, maxAttachmentBytes: 25 * 1024 * 1024 },
+          args: { email_id: 'wire-email-hr', save_path: emlOutDir },
+        }),
+        (err) => err instanceof ExchangeError && err.code === ERROR_CODES.PERM_001,
+      )
+      assert.equal(observed.mimeRequests.includes('wire-email-hr'), false)
+    } finally {
+      await rm(emlOutDir, { recursive: true, force: true })
+    }
+
+    // 12. runLocalBackup over real paginated FindItem (IndexedPagingOffset) + GetItem(item:MimeContent) + second-run deduplication
+    const backupDir = await mkdtemp(join(tmpdir(), 'dsh-ex-wire-backup-'))
+    try {
+      observed.findItemPages.length = 0
+      const firstBackup = await runLocalBackup({
+        ewsClient,
+        readLiveState: async () => state,
+        limits: { maxEmailExportBytes: 50 * 1024 * 1024 },
+        backupDir,
+        range: 'all',
+        pageSize: 1,
+      })
+      assert.equal(firstBackup.outcome, 'ok')
+      assert.equal(firstBackup.foldersScanned, 2)
+      assert.equal(firstBackup.savedCount, 3)
+      assert.equal(firstBackup.skippedCount, 0)
+      assert.equal(firstBackup.failedCount, 0)
+
+      const inboxPages = observed.findItemPages.filter((p) => p.folderId === 'f-inbox')
+      assert.equal(inboxPages.length, 2)
+      assert.equal(inboxPages[0].offset, 0)
+      assert.equal(inboxPages[0].includesLast, 'false')
+      assert.equal(inboxPages[1].offset, 1)
+      assert.equal(inboxPages[1].includesLast, 'true')
+
+      const inboxMonthDir = join(backupDir, '收件箱', '2026-11')
+      const inboxFiles = (await readdir(inboxMonthDir)).filter((name) => name.endsWith('.eml'))
+      assert.equal(inboxFiles.length, 2)
+      const inboxContents = await Promise.all(
+        inboxFiles.map(async (name) => {
+          const full = join(inboxMonthDir, name)
+          assert.equal((await stat(full)).mode & 0o777, 0o600)
+          return readFile(full, 'utf8')
+        }),
+      )
+      assert.ok(inboxContents.includes(rawEml1))
+      assert.ok(inboxContents.includes(rawEml3))
+
+      const wvMonthDir = join(backupDir, '认证项目', 'Widevine', '2026-11')
+      const wvFiles = (await readdir(wvMonthDir)).filter((name) => name.endsWith('.eml'))
+      assert.equal(wvFiles.length, 1)
+      assert.equal((await stat(join(wvMonthDir, wvFiles[0]))).mode & 0o777, 0o600)
+      assert.equal(await readFile(join(wvMonthDir, wvFiles[0]), 'utf8'), rawEml2)
+
+      await assert.rejects(() => stat(join(backupDir, '人事资料')), (err) => err?.code === 'ENOENT')
+
+      const mimeCountBeforeSecond = observed.mimeRequests.length
+      const secondBackup = await runLocalBackup({
+        ewsClient,
+        readLiveState: async () => state,
+        limits: { maxEmailExportBytes: 50 * 1024 * 1024 },
+        backupDir,
+        range: 'all',
+        pageSize: 1,
+      })
+      assert.equal(secondBackup.outcome, 'ok')
+      assert.equal(secondBackup.savedCount, 0)
+      assert.ok(secondBackup.skippedCount >= 1)
+      assert.equal(secondBackup.skippedCount, 3)
+      assert.equal(secondBackup.failedCount, 0)
+      assert.equal(observed.mimeRequests.length, mimeCountBeforeSecond)
+    } finally {
+      await rm(backupDir, { recursive: true, force: true })
+    }
 
     assert.equal(observed.sawSend, false)
     assert.ok(observed.soapActions.includes('GetConversationItems'))

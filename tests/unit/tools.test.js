@@ -8,7 +8,7 @@ import { ExchangeError, ERROR_CODES } from '../../src/errors.js'
 import { writeState } from '../../src/state.js'
 import { TOOL_NAMES, EXCHANGE_SYSTEM_PROMPT, createExchangeTools, registerExchangeTools } from '../../src/tools/index.js'
 
-const EXPECTED_16_TOOLS = [
+const EXPECTED_17_TOOLS = [
   'exchange_list_folders',
   'exchange_search_emails',
   'exchange_read_email',
@@ -22,6 +22,7 @@ const EXPECTED_16_TOOLS = [
   'exchange_extract_todos',
   'exchange_summarize_project',
   'exchange_download_attachment',
+  'exchange_save_email',
   'exchange_move_email',
   'exchange_mark_email',
   'exchange_delete_email',
@@ -65,6 +66,34 @@ function makeFakeEwsClient() {
       throw new ExchangeError(ERROR_CODES.EMAIL_001, 'not found')
     },
     async findConversationItems() { return [email1] },
+    async getItemExportMeta(id) {
+      if (id === 'email-1') {
+        return {
+          id: email1.id,
+          parentFolderId: email1.parentFolderId,
+          subject: email1.subject,
+          receivedTime: email1.receivedTime,
+          internetMessageId: email1.messageId,
+          size: 160,
+          attachments: email1.attachments,
+        }
+      }
+      throw new ExchangeError(ERROR_CODES.EMAIL_001, 'not found')
+    },
+    async getItemMime(id) {
+      if (id === 'email-1') {
+        return {
+          id: email1.id,
+          parentFolderId: email1.parentFolderId,
+          subject: email1.subject,
+          receivedTime: email1.receivedTime,
+          internetMessageId: email1.messageId,
+          size: 160,
+          mimeBuffer: Buffer.from(`Subject: ${email1.subject}\r\n\r\nMIME_RAW_BODY_SECRET ${email1.bodyText}`),
+        }
+      }
+      throw new ExchangeError(ERROR_CODES.EMAIL_001, 'not found')
+    },
     async downloadAttachment() {
       return { id: 'att-1', name: 'report.txt', size: 11, contentType: 'text/plain', buffer: Buffer.from('hello world') }
     },
@@ -86,7 +115,7 @@ function makeFakeEwsClient() {
   }
 }
 
-test('createExchangeTools defines all 16 tools with valid DSH defineTool schemas and zero send tool', async () => {
+test('createExchangeTools defines all 17 tools with valid DSH defineTool schemas and zero send tool', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-ex-tools-'))
   try {
     const statePath = join(dir, 'state.json')
@@ -121,16 +150,23 @@ test('createExchangeTools defines all 16 tools with valid DSH defineTool schemas
       getPasswordFn: async () => 'secret-pass',
     })
 
-    assert.deepEqual(TOOL_NAMES, EXPECTED_16_TOOLS)
-    assert.deepEqual(tools.map((t) => t.name), EXPECTED_16_TOOLS)
+    assert.deepEqual(TOOL_NAMES, EXPECTED_17_TOOLS)
+    assert.deepEqual(tools.map((t) => t.name), EXPECTED_17_TOOLS)
     assert.equal(tools.some((t) => /send/i.test(t.name)), false)
     assert.match(EXCHANGE_SYSTEM_PROMPT, /exchange_reply_draft/)
     assert.match(EXCHANGE_SYSTEM_PROMPT, /exchange_save_draft/)
+    const saveEmailPromptLine = EXCHANGE_SYSTEM_PROMPT.split('\n').find((line) => line.includes('exchange_save_email'))
+    assert.ok(saveEmailPromptLine, 'EXCHANGE_SYSTEM_PROMPT must document exchange_save_email')
+    assert.doesNotMatch(saveEmailPromptLine, /jira|atlassian|third-party/i)
 
     const byName = new Map(tools.map((t) => [t.name, t]))
+    const saveEmailDef = byName.get('exchange_save_email')
+    assert.ok(saveEmailDef)
+    assert.doesNotMatch(saveEmailDef.description, /jira|atlassian|third-party/i)
     const exec = { signal: new AbortController().signal }
 
-    // Execute every single one of the 16 tools and confirm output.render succeeds
+    // Execute every single one of the 17 tools and confirm output.render succeeds
+    const saveNoAttDir = `${join(dir, 'saved-no-att')}/`
     const calls = [
       ['exchange_list_folders', { readable_only: false }],
       ['exchange_search_emails', { folder: '收件箱', query: 'AirPlay2' }],
@@ -145,6 +181,7 @@ test('createExchangeTools defines all 16 tools with valid DSH defineTool schemas
       ['exchange_extract_todos', { days: 7 }],
       ['exchange_summarize_project', { project: 'AirPlay2', days: 30 }],
       ['exchange_download_attachment', { email_id: 'email-1', attachment_id: 'att-1', save_path: dir }],
+      ['exchange_save_email', { email_id: 'email-1', save_path: saveNoAttDir }],
       ['exchange_move_email', { email_id: 'email-1', target_folder: '已发送' }],
       ['exchange_mark_email', { email_id: 'email-1', is_read: true }],
       ['exchange_delete_email', { email_id: 'email-1', permanent: false }],
@@ -157,7 +194,38 @@ test('createExchangeTools defines all 16 tools with valid DSH defineTool schemas
       assert.ok(value && typeof value === 'object', `${name} returned non-object`)
       const blocks = def.output.render(args, value)
       assert.ok(Array.isArray(blocks) && blocks.length >= 1 && blocks[0].type === 'text')
+      if (name === 'exchange_save_email') {
+        assert.equal(value.content_type, 'message/rfc822')
+        assert.equal(value.folder, '收件箱')
+        assert.equal(value.subject, '[JIRA] (CERT-101) AirPlay2 delay issue')
+        assert.ok(value.file_name.endsWith('.eml'))
+        assert.equal(value.attachments, undefined)
+        assert.equal(value.skipped_attachments, undefined)
+        const emlBytes = await readFile(value.file_path, 'utf8')
+        assert.match(emlBytes, /MIME_RAW_BODY_SECRET/)
+      }
     }
+
+    // Execute exchange_save_email with include_attachments: true and assert attachment files + schema
+    const saveWithAttDir = `${join(dir, 'saved-with-att')}/`
+    const savedWithAtt = await saveEmailDef.execute(
+      { email_id: 'email-1', save_path: saveWithAttDir, include_attachments: true },
+      exec,
+    )
+    assert.equal(savedWithAtt.content_type, 'message/rfc822')
+    assert.equal(savedWithAtt.folder, '收件箱')
+    assert.ok(savedWithAtt.file_name.endsWith('.eml'))
+    assert.equal(savedWithAtt.attachments.length, 1)
+    assert.equal(savedWithAtt.attachments[0].attachment_id, 'att-1')
+    assert.equal(savedWithAtt.attachments[0].file_name, 'report.txt')
+    assert.equal(savedWithAtt.attachments[0].size, 11)
+    assert.deepEqual(savedWithAtt.skipped_attachments, [])
+    assert.equal(await readFile(savedWithAtt.attachments[0].file_path, 'utf8'), 'hello world')
+    const withAttBlocks = saveEmailDef.output.render(
+      { email_id: 'email-1', save_path: saveWithAttDir, include_attachments: true },
+      savedWithAtt,
+    )
+    assert.ok(Array.isArray(withAttBlocks) && withAttBlocks.length >= 1 && withAttBlocks[0].type === 'text')
 
     // Verify permanent delete rejected with ExchangeError(PERM_001)
     await assert.rejects(
@@ -177,15 +245,15 @@ test('createExchangeTools defines all 16 tools with valid DSH defineTool schemas
     // Verify audit log recorded calls and contains zero secret or email body text
     const auditRaw = await readFile(auditPath, 'utf8')
     const lines = auditRaw.trim().split('\n').map((l) => JSON.parse(l))
-    assert.ok(lines.length >= 17)
-    assert.doesNotMatch(auditRaw, /secret-pass|Gentle reminder|Audio sync blocked|Reply text here/)
+    assert.ok(lines.length >= 19)
+    assert.doesNotMatch(auditRaw, /secret-pass|Gentle reminder|Audio sync blocked|Reply text here|MIME_RAW_BODY_SECRET/)
 
     // Verify activity.jsonl recorded rich safe summaries for UI history while NEVER leaking passwords, bodies, or base64
     const activityPath = join(dir, 'activity.jsonl')
     const activityRaw = await readFile(activityPath, 'utf8')
-    assert.doesNotMatch(activityRaw, /secret-pass|Audio sync blocked|Hi there|Reply text here|aGVsbG8gd29ybGQ=/)
+    assert.doesNotMatch(activityRaw, /secret-pass|Audio sync blocked|Hi there|Reply text here|MIME_RAW_BODY_SECRET|aGVsbG8gd29ybGQ=/)
     const actLines = activityRaw.trim().split('\n').map((l) => JSON.parse(l))
-    assert.ok(actLines.length >= 17)
+    assert.ok(actLines.length >= 19)
 
     const replyDraftDef = byName.get('exchange_reply_draft')
     const replyBlocks = replyDraftDef.output.render(
@@ -247,6 +315,19 @@ test('createExchangeTools defines all 16 tools with valid DSH defineTool schemas
     assert.equal(attRec.summary.fileName, 'report.txt')
     assert.equal(attRec.summary.size, 11)
 
+    const saveEmailAudit = lines.find((r) => r.action === 'save_email' && r.outcome === 'ok')
+    assert.ok(saveEmailAudit)
+    assert.equal(saveEmailAudit.folder, '收件箱')
+    const saveEmailRecs = actLines.filter((r) => r.action === 'save_email' && r.outcome === 'ok')
+    assert.equal(saveEmailRecs.length, 2)
+    assert.equal(saveEmailRecs[0].category, 'read')
+    assert.equal(saveEmailRecs[0].summary.fileName, savedWithAtt.file_name)
+    assert.equal(saveEmailRecs[0].summary.subject, '[JIRA] (CERT-101) AirPlay2 delay issue')
+    assert.equal(saveEmailRecs[0].summary.attachmentCount, 0)
+    assert.equal(saveEmailRecs[0].summary.skippedAttachmentCount, 0)
+    assert.equal(saveEmailRecs[1].summary.attachmentCount, 1)
+    assert.equal(saveEmailRecs[1].summary.skippedAttachmentCount, 0)
+
     const deniedDelRec = actLines.find((r) => r.action === 'delete_email' && r.outcome === 'denied')
     assert.ok(deniedDelRec)
     assert.equal(deniedDelRec.code, 'PERM_001')
@@ -254,11 +335,30 @@ test('createExchangeTools defines all 16 tools with valid DSH defineTool schemas
 
     // Verify denied read_email (PERM_001) NEVER records forbidden email subject or sender in activity.jsonl
     let hrReplyCalls = 0
+    let hrMimeCalls = 0
     const hrClient = {
       ...fakeClient,
       async createReplyDraft(...args) {
         hrReplyCalls += 1
         return fakeClient.createReplyDraft(...args)
+      },
+      async getItemExportMeta(id) {
+        if (id === 'email-hr') {
+          return {
+            id: 'email-hr',
+            parentFolderId: 'f-hr',
+            subject: 'CONFIDENTIAL SALARY LETTER',
+            receivedTime: '2026-11-24T10:00:00.000Z',
+            internetMessageId: '<hr@corp>',
+            size: 128,
+            attachments: [],
+          }
+        }
+        return fakeClient.getItemExportMeta(id)
+      },
+      async getItemMime(id) {
+        hrMimeCalls += 1
+        return fakeClient.getItemMime(id)
       },
       async getItem(id) {
         if (id === 'email-hr') {
@@ -338,6 +438,69 @@ test('createExchangeTools defines all 16 tools with valid DSH defineTool schemas
     assert.equal(deniedReplyRec.code, 'PERM_001')
     assert.equal(deniedReplyRec.summary.subject, undefined)
 
+    // Denied exchange_save_email on restricted folder -> PERM_001, 0 getItemMime calls, zero subject leak
+    const hrSaveEmail = hrTools.find((t) => t.name === 'exchange_save_email')
+    await assert.rejects(
+      () => hrSaveEmail.execute({ email_id: 'email-hr', save_path: dir }, exec),
+      (err) => err instanceof ExchangeError && err.code === ERROR_CODES.PERM_001,
+    )
+    assert.equal(hrMimeCalls, 0)
+    const [auditAfterHrSave, activityAfterHrSave] = await Promise.all([
+      readFile(auditPath, 'utf8'),
+      readFile(activityPath, 'utf8'),
+    ])
+    assert.doesNotMatch(auditAfterHrSave, /CONFIDENTIAL SALARY LETTER/)
+    assert.doesNotMatch(activityAfterHrSave, /CONFIDENTIAL SALARY LETTER/)
+    const hrSaveLines = activityAfterHrSave.trim().split('\n').map((l) => JSON.parse(l))
+    const deniedSaveRec = hrSaveLines[hrSaveLines.length - 1]
+    assert.equal(deniedSaveRec.action, 'save_email')
+    assert.equal(deniedSaveRec.outcome, 'denied')
+    assert.equal(deniedSaveRec.code, 'PERM_001')
+    assert.equal(deniedSaveRec.summary.subject, undefined)
+
+    // emergencyLock -> exchange_save_email rejects with PERM_001 before any EWS calls
+    const lockedStatePath = join(dir, 'locked-state.json')
+    await writeState(lockedStatePath, {
+      version: '1.1.0',
+      account: {
+        serverUrl: 'https://exchange.company.com/EWS/Exchange.asmx',
+        email: 'me@company.com',
+        domain: 'CORP',
+        username: 'me',
+      },
+      access: { mode: 'whitelist', folders: ['收件箱'], emergencyLock: true },
+    })
+    let lockedMetaCalls = 0
+    const lockedTools = createExchangeTools({
+      ctx: {},
+      config: {
+        maxSearchResults: 100,
+        maxAttachmentMb: 25,
+        maxAttachmentBytes: 25 * 1024 * 1024,
+        maxBodyChars: 20000,
+        requestTimeoutSeconds: 30,
+        requestTimeoutMs: 30000,
+        explicitPrefix: '@mail',
+        dataDir: dir,
+      },
+      statePath: lockedStatePath,
+      auditPath,
+      activityPath,
+      clientFactory: () => ({
+        ...fakeClient,
+        async getItemExportMeta(...a) {
+          lockedMetaCalls += 1
+          return fakeClient.getItemExportMeta(...a)
+        },
+      }),
+      getPasswordFn: async () => 'secret-pass',
+    })
+    await assert.rejects(
+      () => lockedTools.find((t) => t.name === 'exchange_save_email').execute({ email_id: 'email-1' }, exec),
+      (err) => err instanceof ExchangeError && err.code === ERROR_CODES.PERM_001,
+    )
+    assert.equal(lockedMetaCalls, 0)
+
     // C1 regression: exchange_extract_todos on an email with EMPTY subject must NEVER leak body_text into activity.jsonl
     const blankSubjEmail = {
       id: 'email-blank-subj',
@@ -395,7 +558,7 @@ test('createExchangeTools defines all 16 tools with valid DSH defineTool schemas
   }
 })
 
-test('registerExchangeTools gates all 16 tools and systemPrompt section behind @mail session scope', async () => {
+test('registerExchangeTools gates all 17 tools and systemPrompt section behind @mail session scope', async () => {
   const registeredTools = []
   let registeredPrompt = null
   const mockCtx = {
@@ -435,7 +598,7 @@ test('registerExchangeTools gates all 16 tools and systemPrompt section behind @
     scope,
   })
 
-  assert.equal(registeredTools.length, 16)
+  assert.equal(registeredTools.length, 17)
   for (const { opts } of registeredTools) {
     assert.equal(opts.when({ agent: { session: inactiveSession } }), false)
     assert.equal(opts.when({ agent: { session: activeSession } }), true)
@@ -445,6 +608,7 @@ test('registerExchangeTools gates all 16 tools and systemPrompt section behind @
   assert.equal(registeredPrompt.text({ agent: { session: inactiveSession } }), '')
   assert.match(registeredPrompt.text({ agent: { session: activeSession } }), /exchange_reply_draft/)
   assert.match(registeredPrompt.text({ agent: { session: activeSession } }), /exchange_save_draft/)
+  assert.match(registeredPrompt.text({ agent: { session: activeSession } }), /exchange_save_email/)
 })
 
 test('exchange_extract_todos honors include_unread/include_important combinations and exchange_summarize_project handles float days & PERM_001 fallback', async () => {
@@ -655,5 +819,5 @@ test('index.js does not require credentials at top-level so dsh-headless can act
     inject() {}, // webServer/connection/credentials never become ready in headless
   }
   await entry.apply(headlessCtx, {})
-  assert.equal(registered.length, 16)
+  assert.equal(registered.length, 17)
 })

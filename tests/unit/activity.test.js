@@ -13,7 +13,7 @@ import {
 } from '../../src/activity.js'
 import { createAuditLogger } from '../../src/security/audit.js'
 
-test('ACTION_CATEGORIES maps all 16 Exchange actions and formatActivityRecord strips secrets, bodies, and raw attachments', () => {
+test('ACTION_CATEGORIES maps all 17 Exchange actions and formatActivityRecord strips secrets, bodies, and raw attachments', () => {
   const expectedActions = [
     'list_folders',
     'search_emails',
@@ -28,6 +28,7 @@ test('ACTION_CATEGORIES maps all 16 Exchange actions and formatActivityRecord st
     'extract_todos',
     'summarize_project',
     'download_attachment',
+    'save_email',
     'move_email',
     'mark_email',
     'delete_email',
@@ -39,6 +40,7 @@ test('ACTION_CATEGORIES maps all 16 Exchange actions and formatActivityRecord st
     )
   }
   assert.equal(ACTION_CATEGORIES.reply_draft, 'draft')
+  assert.equal(ACTION_CATEGORIES.save_email, 'read')
   assert.equal(MAX_ACTIVITY_ENTRIES, 500)
 
   const longSubject = 'S'.repeat(300)
@@ -114,6 +116,38 @@ test('ACTION_CATEGORIES maps all 16 Exchange actions and formatActivityRecord st
   assert.equal(replyRec.summary.ccCount, 2)
   assert.equal(replyRec.summary.bodyChars, 120)
   assert.doesNotMatch(JSON.stringify(replyRec), /REPLY_SECRET_BODY|REPLY_SECRET_HTML|REPLY_SECRET_PASSWORD/)
+
+  const saveEmailRec = formatActivityRecord({
+    ts: '2026-12-10T01:00:00.000Z',
+    action: 'save_email',
+    folder: '收件箱',
+    emailId: 'email-save-1',
+    outcome: 'ok',
+    elapsedMs: 64,
+    mimeBuffer: 'RAW_MIME_TOP_LEVEL_SECRET',
+    body_text: 'SAVE_EMAIL_SECRET_BODY',
+    content_base64: 'U0FWRV9FTUFJTF9CQVNFNjQ=',
+    summary: {
+      fileName: '2026-12-10_Project Update.eml',
+      size: 2048,
+      subject: 'Project Update',
+      attachmentCount: 2,
+      skippedAttachmentCount: 1,
+      mimeBuffer: 'NESTED_MIME_SECRET',
+      body_text: 'NESTED_SAVE_BODY',
+      content_base64: 'TkVTVEVEX0JBU0U2NA==',
+    },
+  })
+  assert.equal(saveEmailRec.category, 'read')
+  assert.equal(saveEmailRec.summary.fileName, '2026-12-10_Project Update.eml')
+  assert.equal(saveEmailRec.summary.size, 2048)
+  assert.equal(saveEmailRec.summary.subject, 'Project Update')
+  assert.equal(saveEmailRec.summary.attachmentCount, 2)
+  assert.equal(saveEmailRec.summary.skippedAttachmentCount, 1)
+  assert.doesNotMatch(
+    JSON.stringify(saveEmailRec),
+    /RAW_MIME_TOP_LEVEL_SECRET|SAVE_EMAIL_SECRET_BODY|U0FWRV9FTUFJTF9CQVNFNjQ=|NESTED_MIME_SECRET|NESTED_SAVE_BODY|TkVTVEVEX0JBU0U2NA==/,
+  )
 })
 
 test('createActivityLogger writes 0600 JSONL, handles concurrent logs, and compacts at rolling maxEntries cap', async () => {

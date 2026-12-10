@@ -340,6 +340,7 @@ export async function runLocalBackup({
     }
   }
 
+  throwIfAborted(signal)
   emitProgress('done', '')
   return {
     outcome: failedCount > 0 ? 'partial' : 'ok',

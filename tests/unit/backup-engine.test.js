@@ -818,3 +818,82 @@ test('live ACL revocation mid-run, empty internetMessageId isolation, symlink co
     await rm(backupDir, { recursive: true, force: true })
   }
 })
+
+test('runLocalBackup throws AbortError before emitting done when aborted on final item or empty scan', async () => {
+  const backupDir = await mkdtemp(join(tmpdir(), 'dsh-backup-final-abort-'))
+  try {
+    // 1. Abort triggered inside onProgress on the last (and only) item
+    const acFinal = new AbortController()
+    const buf = Buffer.from('Message-ID: <final@corp>\r\n\r\nFinal item\r\n')
+    const phases = []
+    const ewsFinal = makeFakeBackupEws({
+      pagesByFolder: {
+        'f-inbox': [
+          {
+            offset: 0,
+            moreAvailable: false,
+            items: [
+              { id: 'final-1', parentFolderId: 'f-inbox', subject: 'Final', receivedTime: '2026-12-10T00:00:00.000Z', internetMessageId: '<final@corp>', size: buf.byteLength },
+            ],
+          },
+        ],
+      },
+      mimesById: {
+        'final-1': { id: 'final-1', subject: 'Final', receivedTime: '2026-12-10T00:00:00.000Z', internetMessageId: '<final@corp>', mimeBuffer: buf },
+      },
+    })
+
+    await assert.rejects(
+      () => runLocalBackup({
+        ewsClient: ewsFinal,
+        readLiveState: async () => ({
+          access: { mode: 'whitelist', folders: ['收件箱'], emergencyLock: false },
+        }),
+        backupDir,
+        signal: acFinal.signal,
+        onProgress(evt) {
+          phases.push(evt.phase)
+          if (evt.savedCount === 1) {
+            acFinal.abort()
+          }
+        },
+      }),
+      (err) => isAbortError(err),
+    )
+    assert.ok(!phases.includes('done'))
+
+    // 2. Abort triggered during fetchMailFolders when mock returns empty folders without throwing
+    const acEmpty = new AbortController()
+    const emptyPhases = []
+    const ewsEmptyAfterAbort = {
+      async findFolders() {
+        acEmpty.abort()
+        return { rootId: 'root-1', folders: [] }
+      },
+      async listFolderItemsPage() {
+        throw new Error('should not be called')
+      },
+      async getItemMime() {
+        throw new Error('should not be called')
+      },
+    }
+
+    await assert.rejects(
+      () => runLocalBackup({
+        ewsClient: ewsEmptyAfterAbort,
+        readLiveState: async () => ({
+          access: { mode: 'blacklist', folders: [], emergencyLock: false },
+        }),
+        backupDir,
+        signal: acEmpty.signal,
+        onProgress(evt) {
+          emptyPhases.push(evt.phase)
+        },
+      }),
+      (err) => isAbortError(err),
+    )
+    assert.ok(!emptyPhases.includes('done'))
+  } finally {
+    await rm(backupDir, { recursive: true, force: true })
+  }
+})

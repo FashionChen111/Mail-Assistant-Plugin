@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { chmod, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { homedir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import { ERROR_CODES, ExchangeError } from './errors.js'
 
@@ -8,6 +9,82 @@ export const STATE_VERSION = '1.1.0'
 export const CREDENTIAL_SCOPE = 'dsh-exchange'
 export const CREDENTIAL_ID = 'account'
 export const CREDENTIAL_KEY = credentialKey(CREDENTIAL_SCOPE, CREDENTIAL_ID)
+
+const VALID_BACKUP_RANGES = new Set(['all', '90d', '365d'])
+const VALID_BACKUP_SCHEDULES = new Set(['off', 'every_6h', 'daily', 'weekly'])
+const BACKUP_TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/
+const WINDOWS_DRIVE_ROOT_RE = /^[A-Za-z]:[\\/]*$/
+
+export function defaultBackupDir(homeDir = homedir()) {
+  return join(homeDir, 'Mail-Assistant-Backup')
+}
+
+function isFilesystemRoot(pathStr) {
+  return pathStr === '/' || /^\/+$/.test(pathStr) || WINDOWS_DRIVE_ROOT_RE.test(pathStr)
+}
+
+export function validateBackupDir(rawDir, { homeDir = homedir() } = {}) {
+  if (typeof rawDir !== 'string' || !rawDir.trim()) {
+    throw new ExchangeError(ERROR_CODES.NET_001, '本地备份目录不能为空', {
+      backupDir: rawDir ?? '',
+    })
+  }
+  if (rawDir.includes('\0')) {
+    throw new ExchangeError(ERROR_CODES.NET_001, '本地备份目录不能包含 NUL 空字节', {
+      backupDir: rawDir,
+    })
+  }
+  const trimmed = rawDir.trim()
+  let expanded = trimmed
+  if (trimmed === '~') {
+    expanded = homeDir
+  } else if (trimmed.startsWith('~/') || trimmed.startsWith('~\\')) {
+    expanded = join(homeDir, trimmed.slice(2))
+  }
+
+  const resolved = isFilesystemRoot(expanded) ? expanded : resolve(expanded)
+  if (isFilesystemRoot(resolved)) {
+    throw new ExchangeError(ERROR_CODES.NET_001, '不允许将文件系统根目录作为本地备份目录', {
+      backupDir: trimmed,
+    })
+  }
+
+  return resolved
+}
+
+export function normalizeBackupState(rawBackup, { requireValidDir = false } = {}) {
+  const backupRaw = rawBackup && typeof rawBackup === 'object' ? rawBackup : {}
+  const dirRaw = typeof backupRaw.dir === 'string' ? backupRaw.dir.trim() : ''
+  const dir = dirRaw
+    ? validateBackupDir(backupRaw.dir)
+    : (requireValidDir ? validateBackupDir(backupRaw.dir ?? '') : defaultBackupDir())
+
+  const range = VALID_BACKUP_RANGES.has(backupRaw.range) ? backupRaw.range : 'all'
+  const schedule = VALID_BACKUP_SCHEDULES.has(backupRaw.schedule) ? backupRaw.schedule : 'off'
+  const timeRaw = typeof backupRaw.time === 'string' ? backupRaw.time.trim() : ''
+  const time = BACKUP_TIME_RE.test(timeRaw) ? timeRaw : '02:00'
+
+  const dayCandidate = (typeof backupRaw.dayOfWeek === 'number'
+    || (typeof backupRaw.dayOfWeek === 'string' && backupRaw.dayOfWeek.trim() !== ''))
+    ? Number(backupRaw.dayOfWeek)
+    : NaN
+  const dayOfWeek = Number.isInteger(dayCandidate) && dayCandidate >= 0 && dayCandidate <= 6
+    ? dayCandidate
+    : 0
+
+  const scheduleUpdatedAt = typeof backupRaw.scheduleUpdatedAt === 'string'
+    ? backupRaw.scheduleUpdatedAt.trim().slice(0, 64)
+    : ''
+
+  return {
+    dir,
+    range,
+    schedule,
+    time,
+    dayOfWeek,
+    scheduleUpdatedAt,
+  }
+}
 
 export function defaultState() {
   return {
@@ -27,6 +104,7 @@ export function defaultState() {
       showSidebarEntry: true,
       lastSeenVersion: '',
     },
+    backup: normalizeBackupState(),
   }
 }
 
@@ -76,7 +154,7 @@ function normalizeFolderList(rawFolders) {
   return out
 }
 
-export function normalizeState(raw = {}, { requireValidHttps = false } = {}) {
+export function normalizeState(raw = {}, { requireValidHttps = false, requireValidBackupDir = false } = {}) {
   const accountRaw = raw?.account && typeof raw.account === 'object' ? raw.account : {}
   const accessRaw = raw?.access && typeof raw.access === 'object' ? raw.access : {}
 
@@ -106,6 +184,7 @@ export function normalizeState(raw = {}, { requireValidHttps = false } = {}) {
         ? raw.ui.lastSeenVersion.trim().slice(0, 32)
         : '',
     },
+    backup: normalizeBackupState(raw?.backup, { requireValidDir: requireValidBackupDir }),
   }
 }
 

@@ -11,6 +11,9 @@ import { Config, resolveConfig } from '../../src/config.js'
 import {
   STATE_VERSION,
   defaultState,
+  defaultBackupDir,
+  validateBackupDir,
+  normalizeBackupState,
   normalizeState,
   validateServerUrl,
   readState,
@@ -189,4 +192,117 @@ test('password helpers use ctx.credentials and prioritize DSH_EXCHANGE_PASSWORD 
   await clearPassword(ctx)
   assert.equal(await getPassword(ctx, {}), undefined)
   assert.deepEqual(await describePassword(ctx, {}), { configured: false, source: 'none' })
+})
+
+test('resolveConfig applies max_email_export_mb default (50) and clamps 1..100', () => {
+  const parsed = Config({})
+  assert.equal(parsed.limits.max_email_export_mb, 50)
+
+  const def = resolveConfig({})
+  assert.equal(def.maxEmailExportMb, 50)
+  assert.equal(def.maxEmailExportBytes, 50 * 1024 * 1024)
+  assert.equal(resolveConfig({ limits: { max_email_export_mb: 0 } }).maxEmailExportMb, 1)
+  assert.equal(resolveConfig({ limits: { max_email_export_mb: 500 } }).maxEmailExportMb, 100)
+  assert.equal(resolveConfig({ limits: { max_email_export_mb: 75 } }).maxEmailExportBytes, 75 * 1024 * 1024)
+})
+
+test('validateBackupDir expands ~/ and rejects NUL bytes and filesystem roots', () => {
+  assert.equal(defaultBackupDir('/Users/alice'), '/Users/alice/Mail-Assistant-Backup')
+  assert.equal(validateBackupDir('~/Mail-Backup', { homeDir: '/Users/alice' }), '/Users/alice/Mail-Backup')
+  assert.equal(validateBackupDir('~', { homeDir: '/Users/alice' }), '/Users/alice')
+  assert.equal(validateBackupDir('  /tmp/my-backup  '), '/tmp/my-backup')
+
+  assert.throws(
+    () => validateBackupDir('/'),
+    (e) => e instanceof ExchangeError && e.code === ERROR_CODES.NET_001 && e.details.backupDir === '/',
+  )
+  assert.throws(
+    () => validateBackupDir('C:\\'),
+    (e) => e instanceof ExchangeError && e.code === ERROR_CODES.NET_001 && e.details.backupDir === 'C:\\',
+  )
+  assert.throws(
+    () => validateBackupDir('C:/'),
+    (e) => e instanceof ExchangeError && e.code === ERROR_CODES.NET_001 && e.details.backupDir === 'C:/',
+  )
+  assert.throws(
+    () => validateBackupDir('bad\0path'),
+    (e) => e instanceof ExchangeError && e.code === ERROR_CODES.NET_001 && e.details.backupDir === 'bad\0path',
+  )
+  assert.throws(
+    () => validateBackupDir('   '),
+    (e) => e instanceof ExchangeError && e.code === ERROR_CODES.NET_001,
+  )
+})
+
+test('state backup config normalizes defaults, validates ranges/schedules/time, and round-trips through writeState', async () => {
+  const def = defaultState()
+  assert.deepEqual(def.backup, {
+    dir: defaultBackupDir(),
+    range: 'all',
+    schedule: 'off',
+    time: '02:00',
+    dayOfWeek: 0,
+    scheduleUpdatedAt: '',
+  })
+
+  const coerced = normalizeState({
+    backup: {
+      dir: '',
+      range: '30d',
+      schedule: 'hourly',
+      time: '25:99',
+      dayOfWeek: 9,
+      scheduleUpdatedAt: '  2026-12-10T01:00:00.000Z  ',
+    },
+  })
+  assert.deepEqual(coerced.backup, {
+    dir: defaultBackupDir(),
+    range: 'all',
+    schedule: 'off',
+    time: '02:00',
+    dayOfWeek: 0,
+    scheduleUpdatedAt: '2026-12-10T01:00:00.000Z',
+  })
+
+  assert.equal(normalizeBackupState({ dayOfWeek: -1 }).dayOfWeek, 0)
+  assert.equal(normalizeBackupState({ dayOfWeek: 1.5 }).dayOfWeek, 0)
+  assert.equal(normalizeBackupState({ dayOfWeek: 6 }).dayOfWeek, 6)
+  assert.equal(normalizeBackupState({ time: '00:00' }).time, '00:00')
+  assert.equal(normalizeBackupState({ time: '23:59' }).time, '23:59')
+  assert.equal(normalizeBackupState({ time: '2:00' }).time, '02:00')
+  assert.throws(
+    () => normalizeBackupState({}, { requireValidDir: true }),
+    (e) => e instanceof ExchangeError && e.code === ERROR_CODES.NET_001,
+  )
+
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-ex-backup-state-'))
+  try {
+    const statePath = join(dir, 'state.json')
+    const customBackupDir = join(dir, 'MailBackup')
+    await writeState(statePath, {
+      backup: {
+        dir: customBackupDir,
+        range: '90d',
+        schedule: 'weekly',
+        time: '03:30',
+        dayOfWeek: 5,
+        scheduleUpdatedAt: '2026-12-10T02:00:00.000Z',
+      },
+    })
+
+    const fileStat = await stat(statePath)
+    assert.equal(fileStat.mode & 0o777, 0o600)
+
+    const reread = await readState(statePath)
+    assert.deepEqual(reread.backup, {
+      dir: customBackupDir,
+      range: '90d',
+      schedule: 'weekly',
+      time: '03:30',
+      dayOfWeek: 5,
+      scheduleUpdatedAt: '2026-12-10T02:00:00.000Z',
+    })
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })

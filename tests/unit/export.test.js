@@ -526,6 +526,28 @@ test('exportEmailMime with include_attachments: true saves eligible non-inline a
       }),
       (err) => err === abortErr,
     )
+
+    // 3b. AUTH_001 and PERM_001 during attachment download are rethrown immediately (not swallowed)
+    for (const fatalCode of [ERROR_CODES.AUTH_001, ERROR_CODES.PERM_001]) {
+      const fatalDownloadCalls = []
+      const fatalClient = {
+        ...ewsClient,
+        async downloadAttachment(_emailId, attId) {
+          fatalDownloadCalls.push(attId)
+          throw new ExchangeError(fatalCode, `Fatal ${fatalCode}`)
+        },
+      }
+      await assert.rejects(
+        () => exportEmailMime({
+          ewsClient: fatalClient,
+          state: DEFAULT_STATE,
+          limits: { maxEmailExportBytes: 1024, maxAttachmentBytes },
+          args: { email_id: 'with-att', save_path: join(dir, `fatal-${fatalCode}.eml`), include_attachments: true },
+        }),
+        (err) => err instanceof ExchangeError && err.code === fatalCode,
+      )
+      assert.deepEqual(fatalDownloadCalls, ['att-ok-1'])
+    }
     // 4. Attachment sharing the exact exported .eml filename does not overwrite the .eml file
     const sameNameRes = await exportEmailMime({
       ewsClient: {

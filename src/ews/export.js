@@ -409,6 +409,9 @@ export async function exportEmailMime({ ewsClient, state, limits, args = {}, sig
         throw err
       }
       if (err instanceof ExchangeError) {
+        if (err.code === ERROR_CODES.AUTH_001 || err.code === ERROR_CODES.PERM_001) {
+          throw err
+        }
         skippedAttachments.push({
           attachment_id: attId,
           name: attRawName,

@@ -86,6 +86,8 @@ export async function loadBackupIndex(backupDir) {
     }
   }
 
+  let needsLeadingNewline = Boolean(raw && !raw.endsWith('\n'))
+
   if (raw) {
     for (const line of raw.split('\n')) {
       const trimmed = line.trim()
@@ -175,8 +177,9 @@ export async function loadBackupIndex(backupDir) {
 
       const op = writeChain.then(async () => {
         await mkdir(rootDir, { recursive: true, mode: 0o700 })
-        await chmod(rootDir, 0o700).catch(() => {})
-        await appendFile(indexPath, `${JSON.stringify(record)}\n`, { encoding: 'utf8', mode: 0o600 })
+        const prefix = needsLeadingNewline ? '\n' : ''
+        await appendFile(indexPath, `${prefix}${JSON.stringify(record)}\n`, { encoding: 'utf8', mode: 0o600 })
+        needsLeadingNewline = false
         await chmod(indexPath, 0o600).catch(() => {})
         if (record.emailId) byEmailId.set(record.emailId, record)
         if (record.internetMessageId) byMessageId.set(record.internetMessageId, record)

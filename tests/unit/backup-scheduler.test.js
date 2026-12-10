@@ -7,7 +7,7 @@ import { Context } from '@deepseek-ai/cordis'
 
 import { ERROR_CODES, ExchangeError } from '../../src/errors.js'
 import { ROUTE_PATHS } from '../../src/routes.js'
-import { writeState } from '../../src/state.js'
+import { readState, writeState } from '../../src/state.js'
 import {
   computeNextScheduledAt,
   computeScheduledSlot,
@@ -95,7 +95,7 @@ test('computeScheduledSlot and computeNextScheduledAt handle off, every_6h, dail
 
   // daily at HH:MM
   const dailyBefore = computeScheduledSlot({ schedule: 'daily', time: '10:15' }, nowMorning)
-  assert.equal(dailyBefore.slotKey, '2026-12-09')
+  assert.equal(dailyBefore.slotKey, '2026-12-09@10:15')
   assert.equal(dailyBefore.slotTime.getTime(), localDate(2026, 12, 9, 10, 15).getTime())
   assert.equal(
     computeNextScheduledAt({ schedule: 'daily', time: '10:15' }, nowMorning),
@@ -103,7 +103,7 @@ test('computeScheduledSlot and computeNextScheduledAt handle off, every_6h, dail
   )
 
   const dailyAfter = computeScheduledSlot({ schedule: 'daily', time: '02:00' }, nowMorning)
-  assert.equal(dailyAfter.slotKey, '2026-12-10')
+  assert.equal(dailyAfter.slotKey, '2026-12-10@02:00')
   assert.equal(dailyAfter.slotTime.getTime(), localDate(2026, 12, 10, 2, 0).getTime())
   assert.equal(
     computeNextScheduledAt({ schedule: 'daily', time: '02:00' }, nowMorning),
@@ -113,7 +113,7 @@ test('computeScheduledSlot and computeNextScheduledAt handle off, every_6h, dail
   // weekly at dayOfWeek + HH:MM (Dec 10 2026 is Thursday = dayOfWeek 4)
   const weeklySameDayAfter = computeScheduledSlot({ schedule: 'weekly', dayOfWeek: 4, time: '08:00' }, nowMorning)
   assert.equal(weeklySameDayAfter.slotTime.getTime(), localDate(2026, 12, 10, 8, 0).getTime())
-  assert.match(weeklySameDayAfter.slotKey, /^2026-W\d{2}-4$/)
+  assert.match(weeklySameDayAfter.slotKey, /^2026-W\d{2}-4@08:00$/)
   assert.equal(
     computeNextScheduledAt({ schedule: 'weekly', dayOfWeek: 4, time: '08:00' }, nowMorning),
     localDate(2026, 12, 17, 8, 0).toISOString(),
@@ -199,7 +199,7 @@ test('scheduleUpdatedAt guard, startup missed-window catch-up, and NET_001 vs AU
     const rNextDay = await controller.tickScheduled()
     assert.equal(rNextDay.triggered, true)
     let st = await readBackupStatus(statusPath)
-    assert.equal(st.lastScheduledSlot, '2026-12-11')
+    assert.equal(st.lastScheduledSlot, '2026-12-11@02:00')
     assert.equal(st.lastOutcome, 'ok')
     assert.equal(st.savedCount, 1)
 
@@ -208,7 +208,7 @@ test('scheduleUpdatedAt guard, startup missed-window catch-up, and NET_001 vs AU
     const rCatchUp = await controller.tickScheduled()
     assert.equal(rCatchUp.triggered, true)
     st = await readBackupStatus(statusPath)
-    assert.equal(st.lastScheduledSlot, '2026-12-12')
+    assert.equal(st.lastScheduledSlot, '2026-12-12@02:00')
 
     // Second tick in same slot does NOT re-run
     const rRepeat = await controller.tickScheduled()
@@ -226,10 +226,10 @@ test('scheduleUpdatedAt guard, startup missed-window catch-up, and NET_001 vs AU
     st = await readBackupStatus(statusPath)
     assert.equal(st.lastOutcome, 'error')
     assert.equal(st.lastErrorCode, ERROR_CODES.NET_001)
-    assert.equal(st.retrySlot, '2026-12-13')
+    assert.equal(st.retrySlot, '2026-12-13@02:00')
     assert.equal(st.retryCount, 1)
     assert.equal(st.nextRetryAt, localDate(2026, 12, 13, 2, 15).toISOString())
-    assert.equal(st.lastScheduledSlot, '2026-12-12') // not consumed yet!
+    assert.equal(st.lastScheduledSlot, '2026-12-12@02:00') // not consumed yet!
 
     // Tick at +5m must wait
     now = localDate(2026, 12, 13, 2, 5)
@@ -241,13 +241,13 @@ test('scheduleUpdatedAt guard, startup missed-window catch-up, and NET_001 vs AU
     st = await readBackupStatus(statusPath)
     assert.equal(st.retryCount, 2)
     assert.equal(st.nextRetryAt, localDate(2026, 12, 13, 2, 30).toISOString())
-    assert.equal(st.lastScheduledSlot, '2026-12-12')
+    assert.equal(st.lastScheduledSlot, '2026-12-12@02:00')
 
     // Tick at +30m runs Retry #2 -> fails NET_001 -> retries exhausted -> consumes slot
     now = localDate(2026, 12, 13, 2, 30)
     assert.equal((await controller.tickScheduled()).triggered, true)
     st = await readBackupStatus(statusPath)
-    assert.equal(st.lastScheduledSlot, '2026-12-13')
+    assert.equal(st.lastScheduledSlot, '2026-12-13@02:00')
     assert.equal(st.nextRetryAt, '')
     assert.equal((await controller.tickScheduled()).triggered, false)
 
@@ -262,7 +262,7 @@ test('scheduleUpdatedAt guard, startup missed-window catch-up, and NET_001 vs AU
     st = await readBackupStatus(statusPath)
     assert.equal(st.lastOutcome, 'error')
     assert.equal(st.lastErrorCode, ERROR_CODES.AUTH_001)
-    assert.equal(st.lastScheduledSlot, '2026-12-14')
+    assert.equal(st.lastScheduledSlot, '2026-12-14@02:00')
     assert.equal(st.retryCount, 0)
     assert.equal(st.nextRetryAt, '')
     now = localDate(2026, 12, 14, 2, 20)
@@ -279,7 +279,7 @@ test('scheduleUpdatedAt guard, startup missed-window catch-up, and NET_001 vs AU
     st = await readBackupStatus(statusPath)
     assert.equal(st.lastOutcome, 'error')
     assert.equal(st.lastErrorCode, ERROR_CODES.PERM_001)
-    assert.equal(st.lastScheduledSlot, '2026-12-15')
+    assert.equal(st.lastScheduledSlot, '2026-12-15@02:00')
     assert.equal(st.retryCount, 0)
 
     // Unlock and verify 2026-12-15 stays consumed; also pre-flight emergencyLock skips tick cleanly
@@ -306,7 +306,7 @@ test('scheduleUpdatedAt guard, startup missed-window catch-up, and NET_001 vs AU
     assert.equal(stopTickRes.triggered, true)
     st = await readBackupStatus(statusPath)
     assert.equal(st.lastOutcome, 'stopped')
-    assert.equal(st.lastScheduledSlot, '2026-12-16')
+    assert.equal(st.lastScheduledSlot, '2026-12-16@02:00')
     assert.equal(st.retryCount, 0)
     now = localDate(2026, 12, 16, 2, 20)
     assert.equal((await controller.tickScheduled()).triggered, false)
@@ -863,6 +863,275 @@ test('Cordis Context activates plugin cleanly and disposes scheduler timers and 
     globalThis.setInterval = origSetInterval
     globalThis.clearTimeout = origClearTimeout
     globalThis.clearInterval = origClearInterval
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('getSnapshot re-reads backup-status.json when active run finishes during snapshot await (stale lastRun race)', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-sched-race-'))
+  try {
+    const statePath = join(dir, 'state.json')
+    const statusPath = join(dir, 'backup-status.json')
+    const auditPath = join(dir, 'audit.jsonl')
+    const backupDir = join(dir, 'MailBackup')
+
+    await writeState(statePath, {
+      account: {
+        serverUrl: 'https://exchange.company.com/EWS/Exchange.asmx',
+        email: 'me@company.com',
+      },
+      access: { mode: 'whitelist', folders: ['收件箱'], emergencyLock: false },
+      backup: { dir: backupDir, schedule: 'off' },
+    })
+
+    // Seed pre-run backup-status.json
+    await writeBackupStatus(statusPath, {
+      lastRunAt: '2026-12-09T02:00:00.000Z',
+      lastTrigger: 'manual',
+      lastOutcome: 'error',
+      lastErrorCode: ERROR_CODES.NET_001,
+      lastErrorMessage: 'Old error',
+      savedCount: 0,
+    })
+
+    let mimeStartedResolve
+    let mimeBarrierResolve
+    const mimeStarted = new Promise((r) => { mimeStartedResolve = r })
+    const mimeBarrier = new Promise((r) => { mimeBarrierResolve = r })
+
+    let holdSnapshotStateRead = false
+    let snapshotStateEnteredResolve
+    let snapshotStateReleaseResolve
+    const snapshotStateEntered = new Promise((r) => { snapshotStateEnteredResolve = r })
+    const snapshotStateRelease = new Promise((r) => { snapshotStateReleaseResolve = r })
+
+    const controller = createBackupController({
+      ctx: {},
+      config: { maxEmailExportBytes: 50 * 1024 * 1024, requestTimeoutMs: 5000 },
+      statePath,
+      statusPath,
+      auditPath,
+      readStateFn: async (p) => {
+        if (holdSnapshotStateRead) {
+          holdSnapshotStateRead = false
+          snapshotStateEnteredResolve()
+          await snapshotStateRelease
+        }
+        return readState(p)
+      },
+      getPasswordFn: async () => 'secret-pass',
+      nowFn: () => localDate(2026, 12, 10, 11, 0),
+      clientFactory: () => makeFakeBackupEws({
+        pagesByFolder: {
+          'f-inbox': [{
+            offset: 0,
+            items: [{ id: 'r1', parentFolderId: 'f-inbox', subject: 'Race', receivedTime: '2026-12-10T01:00:00.000Z', internetMessageId: '<r1@corp>', size: 12 }],
+          }],
+        },
+        onGetItemMime: async (id) => {
+          mimeStartedResolve()
+          await mimeBarrier
+          return { id, subject: 'Race', receivedTime: '2026-12-10T01:00:00.000Z', internetMessageId: '<r1@corp>', mimeBuffer: Buffer.from('race-eml') }
+        },
+      }),
+    })
+
+    const withTimeout = (promise, label, ms = 2000) => Promise.race([
+      promise,
+      new Promise((_, reject) => setTimeout(() => reject(new Error(`Timed out waiting for ${label}`)), ms)),
+    ])
+
+    try {
+      assert.equal((await controller.startManual()).accepted, true)
+      await withTimeout(mimeStarted, 'mimeStarted')
+
+      // Start getSnapshot() while activeRun is running, pausing its state read inside Promise.all
+      holdSnapshotStateRead = true
+      const snapPromise = controller.getSnapshot()
+      await withTimeout(snapshotStateEntered, 'snapshotStateEntered')
+
+      // Let activeRun finish writing new backup-status.json and clear activeRun = null before releasing snapshot
+      mimeBarrierResolve()
+      await waitUntil(async () => (await controller.tickScheduled()).reason === 'schedule_off')
+
+      snapshotStateReleaseResolve()
+      const snap = await withTimeout(snapPromise, 'snapPromise')
+      assert.equal(snap.running, false)
+      assert.ok(snap.lastRun)
+      assert.equal(snap.lastRun.lastOutcome, 'ok')
+      assert.equal(snap.lastRun.savedCount, 1)
+      assert.equal(snap.lastRun.lastRunAt, localDate(2026, 12, 10, 11, 0).toISOString())
+    } finally {
+      mimeBarrierResolve?.()
+      snapshotStateReleaseResolve?.()
+      controller.dispose()
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('same-day schedule edit after earlier slot ran or exhausted retries triggers new slot cleanly and preserves legacy status compat', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-sched-sameday-'))
+  try {
+    const statePath = join(dir, 'state.json')
+    const statusPath = join(dir, 'backup-status.json')
+    const auditPath = join(dir, 'audit.jsonl')
+    const backupDir = join(dir, 'MailBackup')
+
+    const makeEmail = (id) => ({
+      id,
+      parentFolderId: 'f-inbox',
+      subject: `Msg ${id}`,
+      receivedTime: '2026-12-10T01:00:00.000Z',
+      internetMessageId: `<${id}@corp>`,
+      size: 16,
+    })
+
+    let now = localDate(2026, 12, 10, 2, 0)
+    let ewsImpl = makeFakeBackupEws({
+      pagesByFolder: { 'f-inbox': [{ offset: 0, items: [makeEmail('d1')] }] },
+      mimesById: { d1: { id: 'd1', subject: 'Msg d1', receivedTime: '2026-12-10T01:00:00.000Z', internetMessageId: '<d1@corp>', mimeBuffer: Buffer.from('eml-d1') } },
+    })
+
+    const writeSched = (backupOverrides) => writeState(statePath, {
+      account: {
+        serverUrl: 'https://exchange.company.com/EWS/Exchange.asmx',
+        email: 'me@company.com',
+      },
+      access: { mode: 'whitelist', folders: ['收件箱'], emergencyLock: false },
+      backup: {
+        dir: backupDir,
+        range: 'all',
+        schedule: 'daily',
+        time: '02:00',
+        dayOfWeek: 4,
+        scheduleUpdatedAt: localDate(2026, 12, 9, 10, 0).toISOString(),
+        ...backupOverrides,
+      },
+    })
+
+    const controller = createBackupController({
+      ctx: {},
+      config: { maxEmailExportBytes: 50 * 1024 * 1024, requestTimeoutMs: 5000 },
+      statePath,
+      statusPath,
+      auditPath,
+      clientFactory: () => ewsImpl,
+      getPasswordFn: async () => 'secret-pass',
+      nowFn: () => now,
+    })
+
+    // 1. Daily 02:00 runs at 02:00
+    await writeSched()
+    assert.equal((await controller.tickScheduled()).triggered, true)
+    let st = await readBackupStatus(statusPath)
+    assert.equal(st.lastScheduledSlot, '2026-12-10@02:00')
+    assert.equal(st.savedCount, 1)
+
+    // User edits schedule at 14:00 from 02:00 -> 15:00
+    now = localDate(2026, 12, 10, 14, 0)
+    await writeSched({
+      time: '15:00',
+      scheduleUpdatedAt: localDate(2026, 12, 10, 14, 0).toISOString(),
+    })
+
+    // At 14:05 -> must NOT run yesterday's 15:00
+    now = localDate(2026, 12, 10, 14, 5)
+    assert.deepEqual(await controller.tickScheduled(), { triggered: false, reason: 'before_schedule_update' })
+
+    // At 15:00 -> MUST run 2026-12-10@15:00 even though 2026-12-10@02:00 already ran!
+    now = localDate(2026, 12, 10, 15, 0)
+    ewsImpl = makeFakeBackupEws({
+      pagesByFolder: { 'f-inbox': [{ offset: 0, items: [makeEmail('d2')] }] },
+      mimesById: { d2: { id: 'd2', subject: 'Msg d2', receivedTime: '2026-12-10T01:00:00.000Z', internetMessageId: '<d2@corp>', mimeBuffer: Buffer.from('eml-d2') } },
+    })
+    assert.equal((await controller.tickScheduled()).triggered, true)
+    st = await readBackupStatus(statusPath)
+    assert.equal(st.lastScheduledSlot, '2026-12-10@15:00')
+    assert.equal(st.lastScheduledUpdatedAt, localDate(2026, 12, 10, 14, 0).toISOString())
+    assert.equal((await controller.tickScheduled()).reason, 'already_ran_slot')
+
+    // 2. Same-day edit after 02:00 exhausted NET_001 retries resets retryCount cleanly for 15:00
+    now = localDate(2026, 12, 11, 2, 0)
+    await writeSched({
+      time: '02:00',
+      scheduleUpdatedAt: localDate(2026, 12, 10, 20, 0).toISOString(),
+    })
+    ewsImpl = makeFakeBackupEws({
+      onFindFolders: async () => {
+        throw new ExchangeError(ERROR_CODES.NET_001, 'VPN down')
+      },
+    })
+    assert.equal((await controller.tickScheduled()).triggered, true)
+    now = localDate(2026, 12, 11, 2, 15)
+    assert.equal((await controller.tickScheduled()).triggered, true)
+    now = localDate(2026, 12, 11, 2, 30)
+    assert.equal((await controller.tickScheduled()).triggered, true)
+    st = await readBackupStatus(statusPath)
+    assert.equal(st.lastScheduledSlot, '2026-12-11@02:00')
+    assert.equal(st.retryCount, 2)
+
+    // Edit at 14:00 to 15:00; at 15:00 NET_001 happens -> must run AND start retryCount at 1 (not blocked by 2)
+    await writeSched({
+      time: '15:00',
+      scheduleUpdatedAt: localDate(2026, 12, 11, 14, 0).toISOString(),
+    })
+    now = localDate(2026, 12, 11, 15, 0)
+    assert.equal((await controller.tickScheduled()).triggered, true)
+    st = await readBackupStatus(statusPath)
+    assert.equal(st.retrySlot, '2026-12-11@15:00')
+    assert.equal(st.retryCount, 1)
+    assert.equal(st.nextRetryAt, localDate(2026, 12, 11, 15, 15).toISOString())
+
+    // 3. Weekly same-day edit (Thu Dec 17 2026: 02:00 -> 15:00)
+    now = localDate(2026, 12, 17, 2, 0)
+    await writeSched({
+      schedule: 'weekly',
+      dayOfWeek: 4,
+      time: '02:00',
+      scheduleUpdatedAt: localDate(2026, 12, 16, 10, 0).toISOString(),
+    })
+    ewsImpl = makeFakeBackupEws()
+    assert.equal((await controller.tickScheduled()).triggered, true)
+    st = await readBackupStatus(statusPath)
+    assert.match(st.lastScheduledSlot, /^2026-W\d{2}-4@02:00$/)
+
+    await writeSched({
+      schedule: 'weekly',
+      dayOfWeek: 4,
+      time: '15:00',
+      scheduleUpdatedAt: localDate(2026, 12, 17, 14, 0).toISOString(),
+    })
+    now = localDate(2026, 12, 17, 15, 0)
+    assert.equal((await controller.tickScheduled()).triggered, true)
+    st = await readBackupStatus(statusPath)
+    assert.match(st.lastScheduledSlot, /^2026-W\d{2}-4@15:00$/)
+
+    // 4. Backward compatibility with legacy backup-status.json lacking @HH:MM and lastScheduledUpdatedAt
+    await writeSched({
+      schedule: 'daily',
+      time: '02:00',
+      scheduleUpdatedAt: localDate(2026, 12, 18, 0, 0).toISOString(),
+    })
+    await writeFile(statusPath, JSON.stringify({
+      lastRunAt: localDate(2026, 12, 19, 2, 0, 5).toISOString(),
+      lastTrigger: 'scheduled',
+      lastOutcome: 'ok',
+      lastScheduledSlot: '2026-12-19',
+    }), { mode: 0o600 })
+    now = localDate(2026, 12, 19, 10, 0)
+    assert.deepEqual(await controller.tickScheduled(), { triggered: false, reason: 'already_ran_slot' })
+
+    // If user subsequently edits schedule after legacy run (14:00 -> 15:00), it supersedes legacy slot
+    await writeSched({
+      schedule: 'daily',
+      time: '15:00',
+      scheduleUpdatedAt: localDate(2026, 12, 19, 14, 0).toISOString(),
+    })
+    now = localDate(2026, 12, 19, 15, 0)
+    assert.equal((await controller.tickScheduled()).triggered, true)
+  } finally {
     await rm(dir, { recursive: true, force: true })
   }
 })

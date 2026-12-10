@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { access, mkdtemp, readFile, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises'
+import { access, chmod, mkdtemp, readFile, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -893,6 +893,61 @@ test('runLocalBackup throws AbortError before emitting done when aborted on fina
       (err) => isAbortError(err),
     )
     assert.ok(!emptyPhases.includes('done'))
+  } finally {
+    await rm(backupDir, { recursive: true, force: true })
+  }
+})
+
+test('loadBackupIndex repairs missing trailing newline before first append and preserves pre-existing backupDir permissions', async () => {
+  const backupDir = await mkdtemp(join(tmpdir(), 'dsh-backup-index-eof-'))
+  try {
+    await chmod(backupDir, 0o755)
+    const indexPath = join(backupDir, BACKUP_INDEX_FILENAME)
+    await writeFile(
+      indexPath,
+      `${JSON.stringify({
+        emailId: 'prior-1',
+        internetMessageId: '<prior1@corp>',
+        relativePath: '收件箱/2026-12/prior.eml',
+        size: 12,
+      })}\n{"emailId":"truncated-crash"`,
+      { mode: 0o600 },
+    )
+
+    const idx = await loadBackupIndex(backupDir)
+    assert.equal(idx.byEmailId.has('prior-1'), true)
+
+    // Appending concurrently after truncated EOF line must separate cleanly with a single leading newline
+    await Promise.all([
+      idx.append({
+        emailId: 'post-1',
+        internetMessageId: '<post1@corp>',
+        relativePath: '收件箱/2026-12/post1.eml',
+        size: 20,
+      }),
+      idx.append({
+        emailId: 'post-2',
+        internetMessageId: '<post2@corp>',
+        relativePath: '收件箱/2026-12/post2.eml',
+        size: 30,
+      }),
+    ])
+
+    const rawAfter = await readFile(indexPath, 'utf8')
+    assert.ok(rawAfter.endsWith('\n'))
+    const lines = rawAfter.split('\n').filter(Boolean)
+    assert.equal(lines.length, 4)
+
+    const reloaded = await loadBackupIndex(backupDir)
+    assert.equal(reloaded.byEmailId.has('prior-1'), true)
+    assert.equal(reloaded.byEmailId.has('post-1'), true)
+    assert.equal(reloaded.byEmailId.has('post-2'), true)
+    assert.equal(reloaded.byMessageId.has('<post1@corp>'), true)
+    assert.equal(reloaded.byMessageId.has('<post2@corp>'), true)
+
+    // Pre-existing directory permissions must NOT be forcefully chmodded to 0700, while index stays 0600
+    assert.equal((await stat(backupDir)).mode & 0o777, 0o755)
+    assert.equal((await stat(indexPath)).mode & 0o777, 0o600)
   } finally {
     await rm(backupDir, { recursive: true, force: true })
   }

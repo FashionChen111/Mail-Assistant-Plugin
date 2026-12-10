@@ -2209,16 +2209,23 @@ test('client.js keeps 2 tabs, renders compact Local Backup card with save/start/
         return { ok: true, status: 200, async text() { return JSON.stringify(statusPayload) } }
       }
       if (url === 'dsh-exchange/api/save' && method === 'POST') {
-        if (parsedBody?.backup) {
+        if (parsedBody?.reset === true) {
           statusPayload = {
             ...statusPayload,
-            backup: { ...statusPayload.backup, ...parsedBody.backup },
+            access: { mode: 'blacklist', folders: [], emergencyLock: false },
           }
-        }
-        if (parsedBody?.access) {
-          statusPayload = {
-            ...statusPayload,
-            access: { ...statusPayload.access, ...parsedBody.access },
+        } else {
+          if (parsedBody?.backup) {
+            statusPayload = {
+              ...statusPayload,
+              backup: { ...statusPayload.backup, ...parsedBody.backup },
+            }
+          }
+          if (parsedBody?.access) {
+            statusPayload = {
+              ...statusPayload,
+              access: { ...statusPayload.access, ...parsedBody.access },
+            }
           }
         }
         return {
@@ -2584,8 +2591,48 @@ test('client.js keeps 2 tabs, renders compact Local Backup card with save/start/
   assert.ok(clearedIntervals.includes(intervals[0].id))
   assert.ok(collectNodes(finishedTree, (n) => n.props?.['data-testid'] === 'dsh-ex-backup-start-btn').length === 1)
 
+  // Unsaved backupRange edit disables Back Up Now until saved
+  collectNodes(finishedTree, (n) => n.props?.id === 'dsh-ex-backup-range')[0].props.onChange({ target: { value: '90d' } })
+  const dirtyRangeTree = renderPanel()
+  assert.equal(collectNodes(dirtyRangeTree, (n) => n.props?.['data-testid'] === 'dsh-ex-backup-start-btn')[0].props.disabled, true)
+  assert.match(collectText(collectNodes(dirtyRangeTree, (n) => n.props?.['data-testid'] === 'dsh-ex-backup-card')[0]), /Save pending/i)
+  await collectNodes(dirtyRangeTree, (n) => n.type === 'button' && collectText(n) === 'Save')[0].props.onClick()
+  const cleanAfterRangeSaveTree = renderPanel()
+  assert.equal(collectNodes(cleanAfterRangeSaveTree, (n) => n.props?.['data-testid'] === 'dsh-ex-backup-start-btn')[0].props.disabled, false)
+
+  // Unsaved folders edit disables Back Up Now until saved
+  const inboxCheckbox = collectNodes(
+    cleanAfterRangeSaveTree,
+    (n) => n.type === 'input' && n.props?.type === 'checkbox',
+  )[0]
+  assert.ok(inboxCheckbox, 'saved Inbox folder checkbox must be rendered')
+  inboxCheckbox.props.onChange({ target: { checked: false } })
+  const dirtyFoldersTree = renderPanel()
+  assert.equal(collectNodes(dirtyFoldersTree, (n) => n.props?.['data-testid'] === 'dsh-ex-backup-start-btn')[0].props.disabled, true)
+  assert.match(collectText(collectNodes(dirtyFoldersTree, (n) => n.props?.['data-testid'] === 'dsh-ex-backup-card')[0]), /Save pending/i)
+  await collectNodes(dirtyFoldersTree, (n) => n.type === 'button' && collectText(n) === 'Save')[0].props.onClick()
+  const cleanAfterFoldersSaveTree = renderPanel()
+  assert.equal(collectNodes(cleanAfterFoldersSaveTree, (n) => n.props?.['data-testid'] === 'dsh-ex-backup-start-btn')[0].props.disabled, false)
+
+  // Unsaved folder access mode switch disables Back Up Now until saved or reset
+  const blacklistRadio = collectNodes(
+    cleanAfterFoldersSaveTree,
+    (n) => n.type === 'input' && n.props?.type === 'radio' && n.props?.value === 'blacklist',
+  )[0]
+  assert.ok(blacklistRadio)
+  blacklistRadio.props.onChange()
+  const dirtyModeTree = renderPanel()
+  assert.equal(collectNodes(dirtyModeTree, (n) => n.props?.['data-testid'] === 'dsh-ex-backup-start-btn')[0].props.disabled, true)
+  assert.match(collectText(collectNodes(dirtyModeTree, (n) => n.props?.['data-testid'] === 'dsh-ex-backup-card')[0]), /Save pending/i)
+  // Reset Policy synchronizes snapshots and re-enables Back Up Now
+  await collectNodes(dirtyModeTree, (n) => n.type === 'button' && collectText(n) === 'Reset Policy')[0].props.onClick()
+  const confirmResetTree = renderPanel()
+  await collectNodes(confirmResetTree, (n) => n.type === 'button' && collectText(n) === 'Confirm Reset')[0].props.onClick()
+  const postResetTree = renderPanel()
+  assert.equal(collectNodes(postResetTree, (n) => n.props?.['data-testid'] === 'dsh-ex-backup-start-btn')[0].props.disabled, false)
+
   // Emergency Lock disables Back Up Now
-  const lockBtn = collectNodes(finishedTree, (n) => n.type === 'button' && collectText(n) === 'Lock All Access')[0]
+  const lockBtn = collectNodes(postResetTree, (n) => n.type === 'button' && collectText(n) === 'Lock All Access')[0]
   await lockBtn.props.onClick()
   const lockedTree = renderPanel()
   const lockedStartBtn = collectNodes(lockedTree, (n) => n.props?.['data-testid'] === 'dsh-ex-backup-start-btn')[0]

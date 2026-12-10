@@ -94,14 +94,15 @@ function parseScheduleConfig(backupCfg) {
     ? dayCandidate
     : 0
 
-  const updatedAtRaw = typeof raw.scheduleUpdatedAt === 'string' ? raw.scheduleUpdatedAt.trim() : ''
-  const updatedAtMs = updatedAtRaw ? Date.parse(updatedAtRaw) : NaN
+  const scheduleUpdatedAt = typeof raw.scheduleUpdatedAt === 'string' ? raw.scheduleUpdatedAt.trim().slice(0, 64) : ''
+  const updatedAtMs = scheduleUpdatedAt ? Date.parse(scheduleUpdatedAt) : NaN
 
   return {
     schedule,
     hours,
     minutes,
     dayOfWeek,
+    scheduleUpdatedAt,
     updatedAtMs: Number.isFinite(updatedAtMs) ? updatedAtMs : NaN,
   }
 }
@@ -124,6 +125,10 @@ function formatIsoWeekSlotKey(date) {
   return `${isoYear}-W${ww}-${date.getDay()}`
 }
 
+function formatHhMm(hours, minutes) {
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`
+}
+
 /**
  * Compute the most recent local-clock scheduled slot at or before `now`.
  */
@@ -143,12 +148,14 @@ export function computeScheduledSlot(backupCfg, now = new Date()) {
     return { slotKey, slotTime }
   }
 
+  const hhmm = formatHhMm(cfg.hours, cfg.minutes)
+
   if (cfg.schedule === 'daily') {
     const todaySlot = new Date(year, month, date, cfg.hours, cfg.minutes, 0, 0)
     const slotTime = todaySlot.getTime() <= ref.getTime()
       ? todaySlot
       : new Date(year, month, date - 1, cfg.hours, cfg.minutes, 0, 0)
-    return { slotKey: formatLocalYmd(slotTime), slotTime }
+    return { slotKey: `${formatLocalYmd(slotTime)}@${hhmm}`, slotTime }
   }
 
   // weekly
@@ -157,7 +164,7 @@ export function computeScheduledSlot(backupCfg, now = new Date()) {
   const slotTime = candidate.getTime() <= ref.getTime()
     ? candidate
     : new Date(year, month, date - daysSince - 7, cfg.hours, cfg.minutes, 0, 0)
-  return { slotKey: formatIsoWeekSlotKey(slotTime), slotTime }
+  return { slotKey: `${formatIsoWeekSlotKey(slotTime)}@${hhmm}`, slotTime }
 }
 
 /**
@@ -222,7 +229,9 @@ export function defaultBackupStatus() {
     backupDir: '',
     failures: [],
     lastScheduledSlot: '',
+    lastScheduledUpdatedAt: '',
     retrySlot: '',
+    retryUpdatedAt: '',
     retryCount: 0,
     nextRetryAt: '',
   }
@@ -250,7 +259,13 @@ export function normalizeBackupStatus(raw = {}) {
     backupDir: typeof src.backupDir === 'string' ? src.backupDir.trim().slice(0, 1024) : '',
     failures: sanitizeFailures(src.failures),
     lastScheduledSlot: typeof src.lastScheduledSlot === 'string' ? src.lastScheduledSlot.trim().slice(0, 64) : '',
+    lastScheduledUpdatedAt: typeof src.lastScheduledUpdatedAt === 'string'
+      ? src.lastScheduledUpdatedAt.trim().slice(0, 64)
+      : '',
     retrySlot: typeof src.retrySlot === 'string' ? src.retrySlot.trim().slice(0, 64) : '',
+    retryUpdatedAt: typeof src.retryUpdatedAt === 'string'
+      ? src.retryUpdatedAt.trim().slice(0, 64)
+      : '',
     retryCount: nonNegInt(src.retryCount),
     nextRetryAt,
   }
@@ -316,6 +331,24 @@ function resolveDelayMs(value, fallback, min = 0) {
   return Number.isFinite(n) ? Math.max(min, Math.trunc(n)) : fallback
 }
 
+function slotMatchesRecorded(recordedSlot, recordedUpdatedAt, slotKey, scheduleUpdatedAt, updatedAtMs, lastRunMs) {
+  if (!recordedSlot) return false
+  if (recordedUpdatedAt && scheduleUpdatedAt && recordedUpdatedAt !== scheduleUpdatedAt) {
+    return false
+  }
+  if (!recordedUpdatedAt && Number.isFinite(updatedAtMs) && Number.isFinite(lastRunMs) && updatedAtMs > lastRunMs) {
+    return false
+  }
+  if (recordedSlot === slotKey) {
+    return true
+  }
+  // Backward compatibility with status files written before daily/weekly slot keys included @HH:MM.
+  if (!recordedUpdatedAt && !recordedSlot.includes('@') && slotKey.startsWith(`${recordedSlot}@`)) {
+    return true
+  }
+  return false
+}
+
 /**
  * Create a single-flight local backup controller and in-process scheduler.
  */
@@ -327,6 +360,7 @@ export function createBackupController({
   auditPath = join(dirname(statePath), 'audit.jsonl'),
   env = process.env,
   clientFactory = createEwsClient,
+  readStateFn = readState,
   getPasswordFn = getPassword,
   nowFn = () => new Date(),
   startupDelayMs = DEFAULT_STARTUP_DELAY_MS,
@@ -356,13 +390,23 @@ export function createBackupController({
 
   async function safeReadStateForSnapshot() {
     try {
-      return await readState(statePath)
+      return await readStateFn(statePath)
     } catch {
       return null
     }
   }
 
-  function launchRun({ trigger, slotKey = '', backupDir, range, account, password, startDate }) {
+  function launchRun({
+    trigger,
+    slotKey = '',
+    scheduleUpdatedAt = '',
+    scheduleUpdatedAtMs = NaN,
+    backupDir,
+    range,
+    account,
+    password,
+    startDate,
+  }) {
     const abortController = new AbortController()
     const runState = {
       trigger,
@@ -400,7 +444,7 @@ export function createBackupController({
 
         const result = await runLocalBackup({
           ewsClient,
-          readLiveState: () => readState(statePath),
+          readLiveState: () => readStateFn(statePath),
           limits: { maxEmailExportBytes: resolvedMaxEmailExportBytes },
           backupDir,
           range,
@@ -449,6 +493,7 @@ export function createBackupController({
         const elapsedMs = Math.max(0, finishDate.getTime() - runState.startMs)
         try {
           const prev = await readBackupStatus(statusPath)
+          const prevLastRunMs = prev.lastRunAt ? Date.parse(prev.lastRunAt) : NaN
           const nextStatus = {
             lastRunAt: finishDate.toISOString(),
             lastTrigger: trigger,
@@ -462,7 +507,9 @@ export function createBackupController({
             backupDir,
             failures,
             lastScheduledSlot: prev.lastScheduledSlot,
+            lastScheduledUpdatedAt: prev.lastScheduledUpdatedAt,
             retrySlot: prev.retrySlot,
+            retryUpdatedAt: prev.retryUpdatedAt,
             retryCount: prev.retryCount,
             nextRetryAt: prev.nextRetryAt,
           }
@@ -470,24 +517,40 @@ export function createBackupController({
           if (trigger === 'scheduled' && slotKey) {
             if (lastOutcome === 'ok' || lastOutcome === 'partial' || lastOutcome === 'stopped') {
               nextStatus.lastScheduledSlot = slotKey
+              nextStatus.lastScheduledUpdatedAt = scheduleUpdatedAt
               nextStatus.retrySlot = ''
+              nextStatus.retryUpdatedAt = ''
               nextStatus.retryCount = 0
               nextStatus.nextRetryAt = ''
             } else if (lastErrorCode === ERROR_CODES.NET_001) {
-              const prevRetries = prev.retrySlot === slotKey ? prev.retryCount : 0
+              const prevRetries = slotMatchesRecorded(
+                prev.retrySlot,
+                prev.retryUpdatedAt,
+                slotKey,
+                scheduleUpdatedAt,
+                scheduleUpdatedAtMs,
+                prevLastRunMs,
+              )
+                ? prev.retryCount
+                : 0
               if (prevRetries < MAX_SCHEDULED_RETRIES) {
                 nextStatus.retrySlot = slotKey
+                nextStatus.retryUpdatedAt = scheduleUpdatedAt
                 nextStatus.retryCount = prevRetries + 1
                 nextStatus.nextRetryAt = new Date(finishDate.getTime() + RETRY_DELAY_MS).toISOString()
               } else {
                 nextStatus.lastScheduledSlot = slotKey
+                nextStatus.lastScheduledUpdatedAt = scheduleUpdatedAt
                 nextStatus.retrySlot = slotKey
+                nextStatus.retryUpdatedAt = scheduleUpdatedAt
                 nextStatus.retryCount = prevRetries
                 nextStatus.nextRetryAt = ''
               }
             } else {
               nextStatus.lastScheduledSlot = slotKey
+              nextStatus.lastScheduledUpdatedAt = scheduleUpdatedAt
               nextStatus.retrySlot = ''
+              nextStatus.retryUpdatedAt = ''
               nextStatus.retryCount = 0
               nextStatus.nextRetryAt = ''
             }
@@ -550,7 +613,7 @@ export function createBackupController({
 
       let state
       try {
-        state = await readState(statePath)
+        state = await readStateFn(statePath)
       } catch (err) {
         return { triggered: false, reason: err?.code || 'state_error' }
       }
@@ -564,13 +627,13 @@ export function createBackupController({
         return { triggered: false, reason: 'schedule_off' }
       }
 
+      const parsedCfg = parseScheduleConfig(backupCfg)
       const slot = computeScheduledSlot(backupCfg, now)
       if (!slot) {
         return { triggered: false, reason: 'schedule_off' }
       }
 
-      const updatedAtMs = backupCfg.scheduleUpdatedAt ? Date.parse(backupCfg.scheduleUpdatedAt) : NaN
-      if (Number.isFinite(updatedAtMs) && slot.slotTime.getTime() < updatedAtMs) {
+      if (Number.isFinite(parsedCfg.updatedAtMs) && slot.slotTime.getTime() < parsedCfg.updatedAtMs) {
         return { triggered: false, reason: 'before_schedule_update' }
       }
 
@@ -596,11 +659,31 @@ export function createBackupController({
       }
 
       const status = await readBackupStatus(statusPath)
-      if (status.lastScheduledSlot === slot.slotKey) {
+      const lastRunMs = status.lastRunAt ? Date.parse(status.lastRunAt) : NaN
+      if (
+        slotMatchesRecorded(
+          status.lastScheduledSlot,
+          status.lastScheduledUpdatedAt,
+          slot.slotKey,
+          parsedCfg.scheduleUpdatedAt,
+          parsedCfg.updatedAtMs,
+          lastRunMs,
+        )
+      ) {
         return { triggered: false, reason: 'already_ran_slot' }
       }
 
-      if (status.retrySlot === slot.slotKey && status.nextRetryAt) {
+      if (
+        slotMatchesRecorded(
+          status.retrySlot,
+          status.retryUpdatedAt,
+          slot.slotKey,
+          parsedCfg.scheduleUpdatedAt,
+          parsedCfg.updatedAtMs,
+          lastRunMs,
+        ) &&
+        status.nextRetryAt
+      ) {
         const retryAtMs = Date.parse(status.nextRetryAt)
         if (Number.isFinite(retryAtMs) && nowMs < retryAtMs) {
           return { triggered: false, reason: 'retry_backoff' }
@@ -617,6 +700,8 @@ export function createBackupController({
       await launchRun({
         trigger: 'scheduled',
         slotKey: slot.slotKey,
+        scheduleUpdatedAt: parsedCfg.scheduleUpdatedAt,
+        scheduleUpdatedAtMs: parsedCfg.updatedAtMs,
         backupDir,
         range: backupCfg.range || 'all',
         account: state.account,
@@ -639,10 +724,14 @@ export function createBackupController({
 
   return {
     async getSnapshot() {
-      const [status, state] = await Promise.all([
+      const runAtStart = activeRun
+      let [status, state] = await Promise.all([
         readBackupStatus(statusPath),
         safeReadStateForSnapshot(),
       ])
+      if (runAtStart && activeRun !== runAtStart) {
+        status = await readBackupStatus(statusPath)
+      }
       const now = getNow()
       const nextScheduledAt = state ? computeNextScheduledAt(state.backup, now) : null
       const lastRun = buildLastRunSummary(status)
@@ -698,7 +787,7 @@ export function createBackupController({
 
       let state
       try {
-        state = await readState(statePath)
+        state = await readStateFn(statePath)
       } catch (err) {
         if (err instanceof ExchangeError && err.code === ERROR_CODES.PERM_001) {
           return { accepted: false, statusCode: 403, error: err.code, message: err.message }

@@ -292,7 +292,7 @@ window.__ModuleLoader__.load({
         backupRetryAt: 'Auto retry scheduled: {time}',
         backupBlockedLock: 'Blocked by Emergency Lock above.',
         backupBlockedConfig: 'Configure and save your Exchange URL and password first.',
-        backupBlockedUnsaved: 'Save pending account or backup directory changes before starting.',
+        backupBlockedUnsaved: 'Save pending account, folder policy, or backup changes before starting.',
       },
       zh: {
         nav: 'Mail Assistant',
@@ -576,7 +576,7 @@ window.__ModuleLoader__.load({
         backupRetryAt: '已安排自动重试：{time}',
         backupBlockedLock: '已启用紧急访问锁定，无法启动本地备份。',
         backupBlockedConfig: '请先填写并保存 Exchange 服务器地址与密码。',
-        backupBlockedUnsaved: '账号或备份目录有未保存更改，请先点击「保存」后再立即备份。',
+        backupBlockedUnsaved: '账号、目录权限或备份配置有未保存更改，请先点击「保存」后再立即备份。',
       },
     };
 
@@ -1855,12 +1855,23 @@ window.__ModuleLoader__.load({
       });
     }
 
-    function makeAccountAndBackupDirSnapshot({ serverUrl, domain, username, backupDir }) {
+    function makeBackupPreconditionsSnapshot({
+      serverUrl,
+      domain,
+      username,
+      mode,
+      folders,
+      backupDir,
+      backupRange,
+    }) {
       return JSON.stringify({
         serverUrl: String(serverUrl || '').trim(),
         domain: String(domain || '').trim(),
         username: String(username || '').trim(),
+        mode: mode === 'whitelist' ? 'whitelist' : 'blacklist',
+        folders: sortFolderPaths(folders || []),
         backupDir: String(backupDir || '').trim(),
+        backupRange: backupRange || 'all',
       });
     }
 
@@ -2194,7 +2205,7 @@ window.__ModuleLoader__.load({
       const [startingBackup, setStartingBackup] = useState(false);
       const [stoppingBackup, setStoppingBackup] = useState(false);
       const [backupFeedback, setBackupFeedback] = useState(null);
-      const [savedBackupCoreSnapshot, setSavedBackupCoreSnapshot] = useState('');
+      const [savedBackupPreconditionsSnapshot, setSavedBackupPreconditionsSnapshot] = useState('');
       const updatePollTimerRef = useRef(null);
       const historyReqSeqRef = useRef(0);
       const historyDebounceRef = useRef(null);
@@ -2298,12 +2309,15 @@ window.__ModuleLoader__.load({
           setBackupStatus(data.backupStatus && typeof data.backupStatus === 'object'
             ? extractBackupSnapshot(data.backupStatus)
             : null);
-          setSavedBackupCoreSnapshot(
-            makeAccountAndBackupDirSnapshot({
+          setSavedBackupPreconditionsSnapshot(
+            makeBackupPreconditionsSnapshot({
               serverUrl: nextUrl,
               domain: nextDomain,
               username: nextUser,
+              mode: nextMode,
+              folders: savedFolders,
               backupDir: nextBackupDir,
+              backupRange: nextBackupRange,
             }),
           );
           if (typeof data.pluginVersion === 'string' && data.pluginVersion.trim()) {
@@ -2706,15 +2720,18 @@ window.__ModuleLoader__.load({
         [serverUrl, domain, username, mode, selectedFolders, backupDir, backupRange, backupSchedule, backupTime, backupDayOfWeek],
       );
 
-      const currentBackupCoreSnapshot = useMemo(
+      const currentBackupPreconditionsSnapshot = useMemo(
         () =>
-          makeAccountAndBackupDirSnapshot({
+          makeBackupPreconditionsSnapshot({
             serverUrl,
             domain,
             username,
+            mode,
+            folders: selectedFolders,
             backupDir,
+            backupRange,
           }),
-        [serverUrl, domain, username, backupDir],
+        [serverUrl, domain, username, mode, selectedFolders, backupDir, backupRange],
       );
 
       const isDirty = !loading && !loadFailed && (currentSnapshot !== savedSnapshot || passwordInput.length > 0);
@@ -2722,7 +2739,7 @@ window.__ModuleLoader__.load({
       const hasUnsavedBackupPreconditions =
         !loading &&
         !loadFailed &&
-        (currentBackupCoreSnapshot !== savedBackupCoreSnapshot || passwordInput.length > 0);
+        (currentBackupPreconditionsSnapshot !== savedBackupPreconditionsSnapshot || passwordInput.length > 0);
 
       const backupBlockedReasonKey = useMemo(() => {
         if (loading || loadFailed) return null;
@@ -2957,12 +2974,15 @@ window.__ModuleLoader__.load({
           setEditingPassword(!nextSet && nextSource !== 'env');
           setPasswordInput('');
           setShowPassword(false);
-          setSavedBackupCoreSnapshot(
-            makeAccountAndBackupDirSnapshot({
+          setSavedBackupPreconditionsSnapshot(
+            makeBackupPreconditionsSnapshot({
               serverUrl,
               domain,
               username,
+              mode,
+              folders: selectedFolders,
               backupDir: persistedBackupDir,
+              backupRange: persistedBackupRange,
             }),
           );
           setSavedSnapshot(
@@ -3026,12 +3046,15 @@ window.__ModuleLoader__.load({
           setModeFolders({ whitelist: [], blacklist: [] });
           setEmergencyLock(false);
           setConfirmingReset(false);
-          setSavedBackupCoreSnapshot(
-            makeAccountAndBackupDirSnapshot({
+          setSavedBackupPreconditionsSnapshot(
+            makeBackupPreconditionsSnapshot({
               serverUrl,
               domain,
               username,
+              mode: 'blacklist',
+              folders: [],
               backupDir: preservedBackupDir,
+              backupRange: preservedBackupRange,
             }),
           );
           setSavedSnapshot(

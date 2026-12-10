@@ -78,10 +78,14 @@ window.__ModuleLoader__.load({
         savedSuccess: 'Settings saved. Policy takes effect immediately.',
         resetSuccess: 'Access policy reset to default (blacklist, empty list, lock off).',
         limitsTitle: 'Active Runtime Limits',
-        limitsSummary: 'Max search: {search} · Max attachment: {att} MiB · Max body: {body} chars · Timeout: {timeout}s · Trigger: {prefix}',
+        limitsSummary: 'Max search: {search} · Max attachment: {att} MiB · Max email export: {exportMb} MiB · Max body: {body} chars · Timeout: {timeout}s · Trigger: {prefix}',
         loadError: 'Failed to load Mail Assistant status: {msg}',
         errHttpsOnly: 'Only https:// URLs are allowed. Plain http:// endpoints are rejected.',
         errInvalidUrl: 'Enter a valid https:// EWS URL (e.g. https://exchange.company.com/EWS/Exchange.asmx).',
+        errInvalidBackupDir: 'Invalid local backup directory path.',
+        errInvalidBackupDirRoot: 'Filesystem root paths (such as / or C:\\) cannot be used as the backup directory.',
+        errBackupDirEmpty: 'Backup directory cannot be empty.',
+        errBackupInProgress: 'A local backup is already running.',
         errAuth: 'Authentication failed. Check your login account (email or AD username, not display name), domain, and password.',
         errRate: 'Exchange server is busy or rate-limited. Please retry shortly.',
         errPerm: 'Access denied by current folder policy or Emergency Lock.',
@@ -148,6 +152,7 @@ window.__ModuleLoader__.load({
         act_extract_todos: 'Extract Todos',
         act_summarize_project: 'Project Summary',
         act_download_attachment: 'Download Attachment',
+        act_save_email: 'Save Email (.eml)',
         act_move_email: 'Move Email',
         act_mark_email: 'Mark Email',
         act_delete_email: 'Delete Email',
@@ -179,6 +184,9 @@ window.__ModuleLoader__.load({
         histProjectSummary: 'Project "{project}" ({days}d)',
         histProjectCounts: '{related} email(s) · {blocking} blocker(s) · {actions} action(s)',
         histAttachmentHeadline: 'Downloaded attachment: {name}',
+        histSaveEmailHeadline: 'Saved email: {name}',
+        histSaveEmailFailed: 'Failed to save email (.eml)',
+        histSkippedAttachments: '{count} attachment(s) skipped',
         histMoveHeadline: 'Moved email to {folder}',
         histMoveDenied: 'Blocked moving email to {folder}',
         histMoveFailed: 'Failed to move email to {folder}',
@@ -234,6 +242,57 @@ window.__ModuleLoader__.load({
         whatsNewOpenPanelBtn: 'Open Mail Assistant',
         whatsNewGotItBtn: 'Got it',
         whatsNewEmptyFallback: 'Includes stability improvements and bug fixes.',
+        sectionBackup: 'Local Backup',
+        backupPolicyNote: 'Reuses Folder Access Policy and Emergency Lock above. Saves lossless .eml files locally (importable into Outlook) and never deletes local backups when server emails are removed or moved.',
+        backupDirLabel: 'Backup Directory',
+        backupDirPlaceholder: '~/Mail-Assistant-Backup',
+        backupDirHint: 'Default: {dir}. Supports ~/ paths; archived by mailbox folder and YYYY-MM.',
+        backupRangeLabel: 'Backup Range',
+        backupRangeAll: 'All emails',
+        backupRange90d: 'Last 90 days',
+        backupRange365d: 'Last 365 days',
+        backupScheduleLabel: 'Auto Backup Schedule',
+        backupScheduleOff: 'Off (manual only)',
+        backupScheduleEvery6h: 'Every 6 hours',
+        backupScheduleDaily: 'Daily',
+        backupScheduleWeekly: 'Weekly',
+        backupTimeLabel: 'Run Time (local)',
+        backupWeekdayLabel: 'Day of Week',
+        backupWeekday0: 'Sunday',
+        backupWeekday1: 'Monday',
+        backupWeekday2: 'Tuesday',
+        backupWeekday3: 'Wednesday',
+        backupWeekday4: 'Thursday',
+        backupWeekday5: 'Friday',
+        backupWeekday6: 'Saturday',
+        backupSchedulerHint: 'Runs automatically while DSH is open; missed scheduled windows catch up once on next launch.',
+        backupBadgeIdle: 'Manual only',
+        backupBadgeScheduled: 'Scheduled',
+        backupBadgeRunning: 'Backing up',
+        backupBadgeStopping: 'Stopping',
+        backupStartBtn: 'Back Up Now',
+        backupStartingBtn: 'Starting...',
+        backupStopBtn: 'Stop',
+        backupStoppingBtn: 'Stopping...',
+        backupNeverRun: 'No local backup has run yet.',
+        backupPhaseScanning: 'Scanning folders',
+        backupPhaseDownloading: 'Exporting emails',
+        backupPhaseStopping: 'Stopping backup...',
+        backupTriggerManual: 'Manual',
+        backupTriggerScheduled: 'Scheduled',
+        backupProgressSummary: 'Saved {saved} · Skipped {skipped} · Failed {failed}',
+        backupFolderProgress: 'Folder: {folder}',
+        backupLastRunLabel: 'Last Run',
+        backupOutcomeOk: 'Succeeded',
+        backupOutcomePartial: 'Partial',
+        backupOutcomeStopped: 'Stopped',
+        backupOutcomeError: 'Failed',
+        backupLastRunStats: '{time} ({trigger}) · Saved {saved} · Skipped {skipped} · Failed {failed} · {size}',
+        backupNextRun: 'Next scheduled: {time}',
+        backupRetryAt: 'Auto retry scheduled: {time}',
+        backupBlockedLock: 'Blocked by Emergency Lock above.',
+        backupBlockedConfig: 'Configure and save your Exchange URL and password first.',
+        backupBlockedUnsaved: 'Save pending account or backup directory changes before starting.',
       },
       zh: {
         nav: 'Mail Assistant',
@@ -303,10 +362,14 @@ window.__ModuleLoader__.load({
         savedSuccess: '配置已保存，新权限策略即时生效，无需重启。',
         resetSuccess: '已重置为默认访问策略（黑名单模式、空列表、关闭紧急锁定）。',
         limitsTitle: '当前运行时上限（来自 profile patch 配置）',
-        limitsSummary: '搜索上限：{search} 条 · 附件上限：{att} MB · 正文上限：{body} 字符 · 超时：{timeout}s · 触发词：{prefix}',
+        limitsSummary: '搜索上限：{search} 条 · 附件上限：{att} MB · 邮件导出上限：{exportMb} MB · 正文上限：{body} 字符 · 超时：{timeout}s · 触发词：{prefix}',
         loadError: '加载 Mail Assistant 状态失败：{msg}',
         errHttpsOnly: '仅允许使用 https:// 协议，已拒绝非加密的 http:// 地址。',
         errInvalidUrl: '请输入合法的 https:// EWS 地址（例如 https://exchange.company.com/EWS/Exchange.asmx）。',
+        errInvalidBackupDir: '本地备份目录路径无效。',
+        errInvalidBackupDirRoot: '不允许将文件系统根目录（如 / 或 C:\\）作为本地备份目录。',
+        errBackupDirEmpty: '本地备份目录不能为空。',
+        errBackupInProgress: '本地备份正在进行中，请稍候。',
         errAuth: 'Exchange 认证失败，请检查登录账号（邮箱或 AD 账号，非显示姓名）、域及密码配置。',
         errRate: 'Exchange 服务器繁忙或触发速率限制，请稍后重试。',
         errPerm: '当前目录权限策略或紧急锁定已拒绝该访问。',
@@ -373,6 +436,7 @@ window.__ModuleLoader__.load({
         act_extract_todos: '提取待办事项',
         act_summarize_project: '汇总项目进展',
         act_download_attachment: '下载附件',
+        act_save_email: '保存邮件原件',
         act_move_email: '移动邮件',
         act_mark_email: '标记邮件',
         act_delete_email: '删除邮件',
@@ -404,6 +468,9 @@ window.__ModuleLoader__.load({
         histProjectSummary: '汇总项目「{project}」（近 {days} 天）',
         histProjectCounts: '关联 {related} 封邮件 · 阻塞 {blocking} 项 · 下一步 {actions} 项',
         histAttachmentHeadline: '下载附件：{name}',
+        histSaveEmailHeadline: '已导出邮件：{name}',
+        histSaveEmailFailed: '导出邮件原件失败',
+        histSkippedAttachments: '跳过 {count} 个附件',
         histMoveHeadline: '移动邮件至「{folder}」',
         histMoveDenied: '尝试移动邮件至「{folder}」（已拦截）',
         histMoveFailed: '移动邮件至「{folder}」失败',
@@ -459,6 +526,57 @@ window.__ModuleLoader__.load({
         whatsNewOpenPanelBtn: '打开 Mail Assistant',
         whatsNewGotItBtn: '我知道了',
         whatsNewEmptyFallback: '包含稳定性优化与问题修复。',
+        sectionBackup: '本地备份',
+        backupPolicyNote: '复用上方的「文件夹权限控制」与「紧急访问锁定」。以原始 .eml 格式无损保存至本地（可直接拖入 Outlook 恢复），服务器端删除或移动邮件时不会删除本地备份。',
+        backupDirLabel: '本地备份目录',
+        backupDirPlaceholder: '~/Mail-Assistant-Backup',
+        backupDirHint: '默认目录：{dir}。支持 ~/ 路径，按邮箱目录与年月自动归档。',
+        backupRangeLabel: '备份范围',
+        backupRangeAll: '全部历史邮件',
+        backupRange90d: '近 90 天',
+        backupRange365d: '近 365 天',
+        backupScheduleLabel: '自动备份频率',
+        backupScheduleOff: '关闭（仅手动备份）',
+        backupScheduleEvery6h: '每 6 小时',
+        backupScheduleDaily: '每天',
+        backupScheduleWeekly: '每周',
+        backupTimeLabel: '执行时间（本地）',
+        backupWeekdayLabel: '每周执行日',
+        backupWeekday0: '周日',
+        backupWeekday1: '周一',
+        backupWeekday2: '周二',
+        backupWeekday3: '周三',
+        backupWeekday4: '周四',
+        backupWeekday5: '周五',
+        backupWeekday6: '周六',
+        backupSchedulerHint: '仅在 DSH 运行期间按本地时钟自动执行；若错过计划窗口，下次启动时会自动补跑一次。',
+        backupBadgeIdle: '仅手动',
+        backupBadgeScheduled: '已定时',
+        backupBadgeRunning: '备份中',
+        backupBadgeStopping: '停止中',
+        backupStartBtn: '立即备份',
+        backupStartingBtn: '启动中...',
+        backupStopBtn: '停止',
+        backupStoppingBtn: '正在停止...',
+        backupNeverRun: '尚未执行过本地备份。',
+        backupPhaseScanning: '正在扫描目录',
+        backupPhaseDownloading: '正在导出邮件',
+        backupPhaseStopping: '正在停止备份...',
+        backupTriggerManual: '手动',
+        backupTriggerScheduled: '定时',
+        backupProgressSummary: '新增 {saved} 封 · 跳过 {skipped} 封 · 失败 {failed} 封',
+        backupFolderProgress: '当前目录：{folder}',
+        backupLastRunLabel: '最近一次备份',
+        backupOutcomeOk: '成功',
+        backupOutcomePartial: '部分成功',
+        backupOutcomeStopped: '已停止',
+        backupOutcomeError: '失败',
+        backupLastRunStats: '{time}（{trigger}）· 新增 {saved} 封 · 跳过 {skipped} 封 · 失败 {failed} 封 · {size}',
+        backupNextRun: '下次计划时间：{time}',
+        backupRetryAt: '已安排自动重试：{time}',
+        backupBlockedLock: '已启用紧急访问锁定，无法启动本地备份。',
+        backupBlockedConfig: '请先填写并保存 Exchange 服务器地址与密码。',
+        backupBlockedUnsaved: '账号或备份目录有未保存更改，请先点击「保存」后再立即备份。',
       },
     };
 
@@ -1129,6 +1247,32 @@ window.__ModuleLoader__.load({
         gap: 8px;
         margin-top: 4px;
       }
+      .dsh-ex-backup-status-box {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 10px 12px;
+        border-radius: 8px;
+        border: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,0.2));
+        background: var(--dsw-alias-bg-base, transparent);
+        font-size: 12px;
+      }
+      .dsh-ex-backup-status-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .dsh-ex-backup-meta {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        font-size: 12px;
+        color: var(--dsw-alias-label-secondary, #4b5563);
+        font-variant-numeric: tabular-nums;
+      }
     `;
 
     const STORAGE_KEY_SIDEBAR = 'dsh-exchange:showSidebarEntry';
@@ -1586,6 +1730,19 @@ window.__ModuleLoader__.load({
       return null;
     }
 
+    function validateClientBackupDir(rawDir, { requireNonEmpty = false } = {}) {
+      const str = String(rawDir ?? '');
+      if (str.includes('\0')) return 'errInvalidBackupDir';
+      const trimmed = str.trim();
+      if (!trimmed) {
+        return requireNonEmpty ? 'errBackupDirEmpty' : null;
+      }
+      if (/^\/+$/.test(trimmed) || /^[A-Za-z]:[\\/]*$/.test(trimmed)) {
+        return 'errInvalidBackupDirRoot';
+      }
+      return null;
+    }
+
     function formatApiError(data, status, t) {
       const code = data && typeof data.error === 'string' ? data.error : '';
       const details = data && data.details && typeof data.details === 'object' ? data.details : {};
@@ -1599,11 +1756,18 @@ window.__ModuleLoader__.load({
         msg = t('errRate');
       } else if (code === 'PERM_001') {
         msg = t('errPerm');
+      } else if (code === 'BACKUP_IN_PROGRESS') {
+        msg = t('errBackupInProgress');
       } else if (code === 'NET_001') {
         if (details.protocol && details.protocol !== 'https:') {
           msg = t('errHttpsOnly');
         } else if (details.serverUrl !== undefined) {
           msg = t('errInvalidUrl');
+        } else if (details.backupDir !== undefined) {
+          const dirStr = String(details.backupDir).trim();
+          if (!dirStr) msg = t('errBackupDirEmpty');
+          else if (/^\/+$/.test(dirStr) || /^[A-Za-z]:[\\/]*$/.test(dirStr)) msg = t('errInvalidBackupDirRoot');
+          else msg = t('errInvalidBackupDir');
         } else if (details.category === 'dns') {
           msg = t('errNetDns');
         } else if (details.category === 'tls') {
@@ -1665,14 +1829,56 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function makeFormSnapshot({ serverUrl, domain, username, mode, folders }) {
+    function makeFormSnapshot({
+      serverUrl,
+      domain,
+      username,
+      mode,
+      folders,
+      backupDir,
+      backupRange,
+      backupSchedule,
+      backupTime,
+      backupDayOfWeek,
+    }) {
       return JSON.stringify({
         serverUrl: String(serverUrl || '').trim(),
         domain: String(domain || '').trim(),
         username: String(username || '').trim(),
         mode,
         folders: sortFolderPaths(folders || []),
+        backupDir: String(backupDir || '').trim(),
+        backupRange: backupRange || 'all',
+        backupSchedule: backupSchedule || 'off',
+        backupTime: String(backupTime || '02:00').trim() || '02:00',
+        backupDayOfWeek: Number.isInteger(Number(backupDayOfWeek)) ? Number(backupDayOfWeek) : 0,
       });
+    }
+
+    function makeAccountAndBackupDirSnapshot({ serverUrl, domain, username, backupDir }) {
+      return JSON.stringify({
+        serverUrl: String(serverUrl || '').trim(),
+        domain: String(domain || '').trim(),
+        username: String(username || '').trim(),
+        backupDir: String(backupDir || '').trim(),
+      });
+    }
+
+    function extractBackupSnapshot(raw) {
+      const src = raw && typeof raw === 'object' ? raw : {};
+      return {
+        running: Boolean(src.running),
+        trigger: src.trigger === 'manual' || src.trigger === 'scheduled' ? src.trigger : null,
+        phase: typeof src.phase === 'string' && src.phase ? src.phase : 'idle',
+        currentFolder: typeof src.currentFolder === 'string' ? src.currentFolder : '',
+        processedCount: Number.isFinite(Number(src.processedCount)) ? Number(src.processedCount) : 0,
+        savedCount: Number.isFinite(Number(src.savedCount)) ? Number(src.savedCount) : 0,
+        skippedCount: Number.isFinite(Number(src.skippedCount)) ? Number(src.skippedCount) : 0,
+        failedCount: Number.isFinite(Number(src.failedCount)) ? Number(src.failedCount) : 0,
+        startedAt: typeof src.startedAt === 'string' ? src.startedAt : null,
+        lastRun: src.lastRun && typeof src.lastRun === 'object' ? src.lastRun : null,
+        nextScheduledAt: typeof src.nextScheduledAt === 'string' ? src.nextScheduledAt : null,
+      };
     }
 
     const HISTORY_PAGE_SIZE = 50;
@@ -1851,6 +2057,21 @@ window.__ModuleLoader__.load({
       } else if (action === 'download_attachment') {
         headline = s.fileName ? t('histAttachmentHeadline', { name: s.fileName }) : actionLabel;
         if (typeof s.size === 'number') details.push(formatBytes(s.size));
+      } else if (action === 'save_email') {
+        if (outcome === 'denied') {
+          headline = t('histBlockedFolder');
+        } else if (outcome === 'error') {
+          headline = s.subject ? s.subject : t('histSaveEmailFailed');
+        } else {
+          headline = s.fileName
+            ? t('histSaveEmailHeadline', { name: s.fileName })
+            : (s.subject ? s.subject : actionLabel);
+        }
+        if (s.subject && s.fileName && outcome === 'ok') details.push(s.subject);
+        if (typeof s.size === 'number') details.push(formatBytes(s.size));
+        if (folder) details.push(t('histFolder', { val: folder }));
+        if (outcome === 'ok' && s.attachmentCount > 0) details.push(t('histAttachments', { count: String(s.attachmentCount) }));
+        if (outcome === 'ok' && s.skippedAttachmentCount > 0) details.push(t('histSkippedAttachments', { count: String(s.skippedAttachmentCount) }));
       } else if (action === 'move_email') {
         const dest = s.targetFolder || folder;
         if (dest) {
@@ -1962,6 +2183,18 @@ window.__ModuleLoader__.load({
       const [updatingTo, setUpdatingTo] = useState('');
       const [updatedVersion, setUpdatedVersion] = useState('');
       const [copiedGitSpec, setCopiedGitSpec] = useState(false);
+      const [backupDir, setBackupDir] = useState('');
+      const [defaultBackupDirPath, setDefaultBackupDirPath] = useState('');
+      const [backupRange, setBackupRange] = useState('all');
+      const [backupSchedule, setBackupSchedule] = useState('off');
+      const [backupTime, setBackupTime] = useState('02:00');
+      const [backupDayOfWeek, setBackupDayOfWeek] = useState(0);
+      const [backupSupported, setBackupSupported] = useState(false);
+      const [backupStatus, setBackupStatus] = useState(null);
+      const [startingBackup, setStartingBackup] = useState(false);
+      const [stoppingBackup, setStoppingBackup] = useState(false);
+      const [backupFeedback, setBackupFeedback] = useState(null);
+      const [savedBackupCoreSnapshot, setSavedBackupCoreSnapshot] = useState('');
       const updatePollTimerRef = useRef(null);
       const historyReqSeqRef = useRef(0);
       const historyDebounceRef = useRef(null);
@@ -2036,6 +2269,43 @@ window.__ModuleLoader__.load({
             writeStoredSidebarVisibility(data.ui.showSidebarEntry);
           }
           setLimits(data.limits || null);
+          const hasBackupPayload = Boolean(data.backup || data.defaultBackupDir);
+          const nextDefaultBackupDir = typeof data.defaultBackupDir === 'string' ? data.defaultBackupDir : '';
+          const nextBackupDir = typeof data.backup?.dir === 'string' && data.backup.dir
+            ? data.backup.dir
+            : nextDefaultBackupDir;
+          const nextBackupRange = data.backup?.range === '90d' || data.backup?.range === '365d'
+            ? data.backup.range
+            : 'all';
+          const nextBackupSchedule = ['off', 'every_6h', 'daily', 'weekly'].includes(data.backup?.schedule)
+            ? data.backup.schedule
+            : 'off';
+          const nextBackupTime = typeof data.backup?.time === 'string' && /^([01]\d|2[0-3]):([0-5]\d)$/.test(data.backup.time.trim())
+            ? data.backup.time.trim()
+            : '02:00';
+          const rawDow = data.backup?.dayOfWeek;
+          const nextBackupDayOfWeek = Number.isInteger(Number(rawDow)) && Number(rawDow) >= 0 && Number(rawDow) <= 6
+            ? Number(rawDow)
+            : 0;
+
+          setDefaultBackupDirPath(nextDefaultBackupDir);
+          setBackupDir(nextBackupDir);
+          setBackupRange(nextBackupRange);
+          setBackupSchedule(nextBackupSchedule);
+          setBackupTime(nextBackupTime);
+          setBackupDayOfWeek(nextBackupDayOfWeek);
+          setBackupSupported(hasBackupPayload);
+          setBackupStatus(data.backupStatus && typeof data.backupStatus === 'object'
+            ? extractBackupSnapshot(data.backupStatus)
+            : null);
+          setSavedBackupCoreSnapshot(
+            makeAccountAndBackupDirSnapshot({
+              serverUrl: nextUrl,
+              domain: nextDomain,
+              username: nextUser,
+              backupDir: nextBackupDir,
+            }),
+          );
           if (typeof data.pluginVersion === 'string' && data.pluginVersion.trim()) {
             const ver = data.pluginVersion.trim();
             setPluginVersion(ver);
@@ -2061,6 +2331,11 @@ window.__ModuleLoader__.load({
               username: nextUser,
               mode: nextMode,
               folders: savedFolders,
+              backupDir: nextBackupDir,
+              backupRange: nextBackupRange,
+              backupSchedule: nextBackupSchedule,
+              backupTime: nextBackupTime,
+              backupDayOfWeek: nextBackupDayOfWeek,
             }),
           );
         } catch (err) {
@@ -2339,6 +2614,52 @@ window.__ModuleLoader__.load({
         }
       };
 
+      const isBackupRunning = Boolean(backupStatus && backupStatus.running);
+
+      useEffect(() => {
+        if (!isBackupRunning) return undefined;
+        let cancelled = false;
+        let pollingInFlight = false;
+        let timerId = null;
+        const pollBackupStatus = async () => {
+          if (cancelled || pollingInFlight || !mountedRef.current || typeof fetch !== 'function') return;
+          pollingInFlight = true;
+          try {
+            const resp = await fetch('dsh-exchange/api/backup/status', { method: 'GET', cache: 'no-store' });
+            const data = await readJsonSafely(resp);
+            if (cancelled || !mountedRef.current) return;
+            if (resp.ok && data && data.ok) {
+              setBackupStatus(extractBackupSnapshot(data));
+            }
+          } catch {
+            // Keep polling on transient read failures.
+          } finally {
+            pollingInFlight = false;
+          }
+        };
+        if (typeof setInterval === 'function') {
+          timerId = setInterval(() => pollBackupStatus(), 2000);
+          return () => {
+            cancelled = true;
+            if (timerId !== null && typeof clearInterval === 'function') {
+              clearInterval(timerId);
+            }
+          };
+        }
+        const scheduleNext = () => {
+          if (cancelled || !mountedRef.current) return;
+          timerId = setTimeout(async () => {
+            await pollBackupStatus();
+            scheduleNext();
+          }, 2000);
+        };
+        scheduleNext();
+        return () => {
+          cancelled = true;
+          if (timerId !== null) clearTimeout(timerId);
+        };
+      }, [isBackupRunning]);
+
       useEffect(() => {
         if (!activeSidebarController) return undefined;
         setShowSidebarEntry(activeSidebarController.getSnapshot());
@@ -2348,6 +2669,10 @@ window.__ModuleLoader__.load({
       }, []);
 
       const urlErrorKey = useMemo(() => validateClientServerUrl(serverUrl), [serverUrl]);
+      const backupDirErrorKey = useMemo(() => {
+        if (loading || loadFailed) return null;
+        return validateClientBackupDir(backupDir, { requireNonEmpty: backupSupported });
+      }, [backupDir, backupSupported, loading, loadFailed]);
 
       const allKnownPaths = useMemo(() => {
         const set = new Set();
@@ -2372,12 +2697,53 @@ window.__ModuleLoader__.load({
             username,
             mode,
             folders: selectedFolders,
+            backupDir,
+            backupRange,
+            backupSchedule,
+            backupTime,
+            backupDayOfWeek,
           }),
-        [serverUrl, domain, username, mode, selectedFolders],
+        [serverUrl, domain, username, mode, selectedFolders, backupDir, backupRange, backupSchedule, backupTime, backupDayOfWeek],
+      );
+
+      const currentBackupCoreSnapshot = useMemo(
+        () =>
+          makeAccountAndBackupDirSnapshot({
+            serverUrl,
+            domain,
+            username,
+            backupDir,
+          }),
+        [serverUrl, domain, username, backupDir],
       );
 
       const isDirty = !loading && !loadFailed && (currentSnapshot !== savedSnapshot || passwordInput.length > 0);
       const controlsDisabled = loading || loadFailed;
+      const hasUnsavedBackupPreconditions =
+        !loading &&
+        !loadFailed &&
+        (currentBackupCoreSnapshot !== savedBackupCoreSnapshot || passwordInput.length > 0);
+
+      const backupBlockedReasonKey = useMemo(() => {
+        if (loading || loadFailed) return null;
+        if (emergencyLock) return 'backupBlockedLock';
+        if (!serverUrl.trim() || !passwordSet) return 'backupBlockedConfig';
+        if (urlErrorKey) return urlErrorKey;
+        if (backupDirErrorKey) return backupDirErrorKey;
+        if (hasUnsavedBackupPreconditions) return 'backupBlockedUnsaved';
+        return null;
+      }, [
+        loading,
+        loadFailed,
+        emergencyLock,
+        serverUrl,
+        passwordSet,
+        urlErrorKey,
+        backupDirErrorKey,
+        hasUnsavedBackupPreconditions,
+      ]);
+
+      const backupStartDisabled = controlsDisabled || startingBackup || Boolean(backupBlockedReasonKey);
 
       const policySummaryText = useMemo(() => {
         if (emergencyLock) return t('policySummaryLocked');
@@ -2531,8 +2897,9 @@ window.__ModuleLoader__.load({
       };
 
       const handleSave = async (scope = 'bottom') => {
-        if (controlsDisabled || saving || urlErrorKey) return;
+        if (controlsDisabled || saving || urlErrorKey || backupDirErrorKey) return;
         setFeedback(null);
+        setBackupFeedback(null);
         setConfirmingReset(false);
         setSaving(true);
         const derivedEmail = String(username || '').trim().includes('@') ? String(username || '').trim() : '';
@@ -2540,6 +2907,13 @@ window.__ModuleLoader__.load({
           const payload = {
             account: { serverUrl, email: derivedEmail, domain, username },
             access: { mode, folders: selectedFolders, emergencyLock },
+            backup: {
+              ...(backupDir.trim() ? { dir: backupDir.trim() } : {}),
+              range: backupRange,
+              schedule: backupSchedule,
+              time: backupTime,
+              dayOfWeek: backupDayOfWeek,
+            },
           };
           if (passwordSource !== 'env' && editingPassword && passwordInput) {
             payload.password = passwordInput;
@@ -2556,11 +2930,41 @@ window.__ModuleLoader__.load({
           }
           const nextSet = Boolean(data.passwordSet);
           const nextSource = data.passwordSource || 'none';
+          const savedBackup = data.state?.backup;
+          const persistedBackupDir = typeof savedBackup?.dir === 'string' && savedBackup.dir
+            ? savedBackup.dir
+            : backupDir.trim();
+          const persistedBackupRange = savedBackup?.range || backupRange;
+          const persistedBackupSchedule = savedBackup?.schedule || backupSchedule;
+          const persistedBackupTime = savedBackup?.time || backupTime;
+          const persistedBackupDay = Number.isInteger(Number(savedBackup?.dayOfWeek))
+            ? Number(savedBackup.dayOfWeek)
+            : backupDayOfWeek;
+
+          if (savedBackup) {
+            setBackupDir(persistedBackupDir);
+            setBackupRange(persistedBackupRange);
+            setBackupSchedule(persistedBackupSchedule);
+            setBackupTime(persistedBackupTime);
+            setBackupDayOfWeek(persistedBackupDay);
+            setBackupSupported(true);
+          }
+          if (data.backupStatus && typeof data.backupStatus === 'object') {
+            setBackupStatus(extractBackupSnapshot(data.backupStatus));
+          }
           setPasswordSet(nextSet);
           setPasswordSource(nextSource);
           setEditingPassword(!nextSet && nextSource !== 'env');
           setPasswordInput('');
           setShowPassword(false);
+          setSavedBackupCoreSnapshot(
+            makeAccountAndBackupDirSnapshot({
+              serverUrl,
+              domain,
+              username,
+              backupDir: persistedBackupDir,
+            }),
+          );
           setSavedSnapshot(
             makeFormSnapshot({
               serverUrl,
@@ -2568,6 +2972,11 @@ window.__ModuleLoader__.load({
               username,
               mode,
               folders: selectedFolders,
+              backupDir: persistedBackupDir,
+              backupRange: persistedBackupRange,
+              backupSchedule: persistedBackupSchedule,
+              backupTime: persistedBackupTime,
+              backupDayOfWeek: persistedBackupDay,
             }),
           );
           setFeedback({ scope, tone: 'ok', text: t('savedSuccess') });
@@ -2593,10 +3002,38 @@ window.__ModuleLoader__.load({
             setFeedback({ scope: 'bottom', tone: 'err', text: formatApiError(data, resp.status, t) });
             return;
           }
+          const savedBackup = data.state?.backup;
+          const preservedBackupDir = typeof savedBackup?.dir === 'string' && savedBackup.dir
+            ? savedBackup.dir
+            : backupDir;
+          const preservedBackupRange = savedBackup?.range || backupRange;
+          const preservedBackupSchedule = savedBackup?.schedule || backupSchedule;
+          const preservedBackupTime = savedBackup?.time || backupTime;
+          const preservedBackupDay = Number.isInteger(Number(savedBackup?.dayOfWeek))
+            ? Number(savedBackup.dayOfWeek)
+            : backupDayOfWeek;
+          if (savedBackup) {
+            setBackupDir(preservedBackupDir);
+            setBackupRange(preservedBackupRange);
+            setBackupSchedule(preservedBackupSchedule);
+            setBackupTime(preservedBackupTime);
+            setBackupDayOfWeek(preservedBackupDay);
+          }
+          if (data.backupStatus && typeof data.backupStatus === 'object') {
+            setBackupStatus(extractBackupSnapshot(data.backupStatus));
+          }
           setMode('blacklist');
           setModeFolders({ whitelist: [], blacklist: [] });
           setEmergencyLock(false);
           setConfirmingReset(false);
+          setSavedBackupCoreSnapshot(
+            makeAccountAndBackupDirSnapshot({
+              serverUrl,
+              domain,
+              username,
+              backupDir: preservedBackupDir,
+            }),
+          );
           setSavedSnapshot(
             makeFormSnapshot({
               serverUrl,
@@ -2604,6 +3041,11 @@ window.__ModuleLoader__.load({
               username,
               mode: 'blacklist',
               folders: [],
+              backupDir: preservedBackupDir,
+              backupRange: preservedBackupRange,
+              backupSchedule: preservedBackupSchedule,
+              backupTime: preservedBackupTime,
+              backupDayOfWeek: preservedBackupDay,
             }),
           );
           setFeedback({ scope: 'bottom', tone: 'ok', text: t('resetSuccess') });
@@ -2611,6 +3053,80 @@ window.__ModuleLoader__.load({
           setFeedback({ scope: 'bottom', tone: 'err', text: err?.message || String(err) });
         } finally {
           setSaving(false);
+        }
+      };
+
+      const handleBackupStart = async () => {
+        if (controlsDisabled || startingBackup || isBackupRunning || backupStartDisabled) return;
+        setBackupFeedback(null);
+        setStartingBackup(true);
+        try {
+          const resp = await fetch('dsh-exchange/api/backup/start', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({}),
+          });
+          const data = await readJsonSafely(resp);
+          if (!mountedRef.current) return;
+          if (!resp.ok || !data.ok) {
+            setBackupFeedback({ tone: 'err', text: formatApiError(data, resp.status, t) });
+            if (resp.status === 409) {
+              try {
+                const sResp = await fetch('dsh-exchange/api/backup/status', { method: 'GET', cache: 'no-store' });
+                const sData = await readJsonSafely(sResp);
+                if (mountedRef.current && sResp.ok && sData.ok) {
+                  setBackupStatus(extractBackupSnapshot(sData));
+                }
+              } catch {
+                // Keep conflict message visible.
+              }
+            }
+            return;
+          }
+          setBackupStatus((prev) => ({
+            ...(prev || {}),
+            ...extractBackupSnapshot(data),
+            running: typeof data.running === 'boolean' ? data.running : true,
+            trigger: data.trigger || 'manual',
+            phase: data.phase || 'scanning',
+          }));
+        } catch (err) {
+          if (mountedRef.current) {
+            setBackupFeedback({ tone: 'err', text: err?.message || String(err) });
+          }
+        } finally {
+          if (mountedRef.current) setStartingBackup(false);
+        }
+      };
+
+      const handleBackupStop = async () => {
+        if (controlsDisabled || stoppingBackup || !isBackupRunning) return;
+        setBackupFeedback(null);
+        setStoppingBackup(true);
+        try {
+          const resp = await fetch('dsh-exchange/api/backup/stop', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({}),
+          });
+          const data = await readJsonSafely(resp);
+          if (!mountedRef.current) return;
+          if (!resp.ok || !data.ok) {
+            setBackupFeedback({ tone: 'err', text: formatApiError(data, resp.status, t) });
+            return;
+          }
+          setBackupStatus((prev) => ({
+            ...(prev || {}),
+            ...extractBackupSnapshot(data),
+            running: typeof data.running === 'boolean' ? data.running : Boolean(data.stopping),
+            phase: data.phase || (data.stopping ? 'stopping' : 'idle'),
+          }));
+        } catch (err) {
+          if (mountedRef.current) {
+            setBackupFeedback({ tone: 'err', text: err?.message || String(err) });
+          }
+        } finally {
+          if (mountedRef.current) setStoppingBackup(false);
         }
       };
 
@@ -3384,7 +3900,7 @@ window.__ModuleLoader__.load({
                 {
                   type: 'button',
                   className: 'dsh-ex-btn dsh-ex-btn-primary',
-                  disabled: controlsDisabled || saving || Boolean(urlErrorKey),
+                  disabled: controlsDisabled || saving || Boolean(urlErrorKey) || Boolean(backupDirErrorKey),
                   onClick: () => handleSave('top'),
                 },
                 saving ? t('savingBtn') : t('saveBtn'),
@@ -3569,6 +4085,296 @@ window.__ModuleLoader__.load({
                   ),
           ),
         ),
+        // Compact Local Backup Card (reuses Folder Access Policy & Emergency Lock above)
+        h(
+          'section',
+          { className: 'dsh-ex-card', 'data-testid': 'dsh-ex-backup-card' },
+          h(
+            'div',
+            { className: 'dsh-ex-card-header' },
+            h('h3', { className: 'dsh-ex-card-title' }, t('sectionBackup')),
+            h(
+              'span',
+              {
+                className: `dsh-ex-pill ${
+                  isBackupRunning
+                    ? (backupStatus?.phase === 'stopping' ? 'dsh-ex-pill-warn' : 'dsh-ex-pill-info')
+                    : backupSchedule !== 'off'
+                      ? 'dsh-ex-pill-allow'
+                      : 'dsh-ex-pill-neutral'
+                }`,
+              },
+              isBackupRunning
+                ? (backupStatus?.phase === 'stopping' ? t('backupBadgeStopping') : t('backupBadgeRunning'))
+                : backupSchedule !== 'off'
+                  ? t('backupBadgeScheduled')
+                  : t('backupBadgeIdle'),
+            ),
+          ),
+          h('span', { className: 'dsh-ex-hint' }, t('backupPolicyNote')),
+          h(
+            'div',
+            { className: 'dsh-ex-field' },
+            h('label', { className: 'dsh-ex-label', htmlFor: 'dsh-ex-backup-dir' }, t('backupDirLabel')),
+            h('input', {
+              id: 'dsh-ex-backup-dir',
+              'data-testid': 'dsh-ex-backup-dir',
+              className: `dsh-ex-input ${backupDirErrorKey ? 'dsh-ex-input-error' : ''}`,
+              type: 'text',
+              value: backupDir,
+              placeholder: defaultBackupDirPath || t('backupDirPlaceholder'),
+              disabled: controlsDisabled || isBackupRunning,
+              onChange: (e) => setBackupDir(e.target.value),
+            }),
+            backupDirErrorKey
+              ? h('span', { className: 'dsh-ex-error-text', role: 'alert' }, t(backupDirErrorKey))
+              : h(
+                  'span',
+                  { className: 'dsh-ex-hint' },
+                  t('backupDirHint', { dir: defaultBackupDirPath || '~/Mail-Assistant-Backup' }),
+                ),
+          ),
+          h(
+            'div',
+            { className: 'dsh-ex-row-2' },
+            h(
+              'div',
+              { className: 'dsh-ex-field' },
+              h('label', { className: 'dsh-ex-label', htmlFor: 'dsh-ex-backup-range' }, t('backupRangeLabel')),
+              h(
+                'select',
+                {
+                  id: 'dsh-ex-backup-range',
+                  'data-testid': 'dsh-ex-backup-range',
+                  className: 'dsh-ex-input',
+                  value: backupRange,
+                  disabled: controlsDisabled || isBackupRunning,
+                  onChange: (e) => setBackupRange(e.target.value),
+                },
+                h('option', { value: 'all' }, t('backupRangeAll')),
+                h('option', { value: '90d' }, t('backupRange90d')),
+                h('option', { value: '365d' }, t('backupRange365d')),
+              ),
+            ),
+            h(
+              'div',
+              { className: 'dsh-ex-field' },
+              h('label', { className: 'dsh-ex-label', htmlFor: 'dsh-ex-backup-schedule' }, t('backupScheduleLabel')),
+              h(
+                'select',
+                {
+                  id: 'dsh-ex-backup-schedule',
+                  'data-testid': 'dsh-ex-backup-schedule',
+                  className: 'dsh-ex-input',
+                  value: backupSchedule,
+                  disabled: controlsDisabled || isBackupRunning,
+                  onChange: (e) => setBackupSchedule(e.target.value),
+                },
+                h('option', { value: 'off' }, t('backupScheduleOff')),
+                h('option', { value: 'every_6h' }, t('backupScheduleEvery6h')),
+                h('option', { value: 'daily' }, t('backupScheduleDaily')),
+                h('option', { value: 'weekly' }, t('backupScheduleWeekly')),
+              ),
+            ),
+          ),
+          backupSchedule === 'daily' || backupSchedule === 'weekly'
+            ? h(
+                'div',
+                { className: 'dsh-ex-row-2' },
+                backupSchedule === 'weekly'
+                  ? h(
+                      'div',
+                      { className: 'dsh-ex-field' },
+                      h('label', { className: 'dsh-ex-label', htmlFor: 'dsh-ex-backup-weekday' }, t('backupWeekdayLabel')),
+                      h(
+                        'select',
+                        {
+                          id: 'dsh-ex-backup-weekday',
+                          'data-testid': 'dsh-ex-backup-weekday',
+                          className: 'dsh-ex-input',
+                          value: String(backupDayOfWeek),
+                          disabled: controlsDisabled || isBackupRunning,
+                          onChange: (e) => setBackupDayOfWeek(Number(e.target.value)),
+                        },
+                        ...[0, 1, 2, 3, 4, 5, 6].map((dow) =>
+                          h('option', { key: `dow-${dow}`, value: String(dow) }, t(`backupWeekday${dow}`)),
+                        ),
+                      ),
+                    )
+                  : null,
+                h(
+                  'div',
+                  { className: 'dsh-ex-field' },
+                  h('label', { className: 'dsh-ex-label', htmlFor: 'dsh-ex-backup-time' }, t('backupTimeLabel')),
+                  h('input', {
+                    id: 'dsh-ex-backup-time',
+                    'data-testid': 'dsh-ex-backup-time',
+                    className: 'dsh-ex-input',
+                    type: 'time',
+                    value: backupTime,
+                    disabled: controlsDisabled || isBackupRunning,
+                    onChange: (e) => setBackupTime(e.target.value || '02:00'),
+                  }),
+                ),
+              )
+            : null,
+          backupSchedule !== 'off'
+            ? h('span', { className: 'dsh-ex-hint' }, t('backupSchedulerHint'))
+            : null,
+          h(
+            'div',
+            { className: 'dsh-ex-backup-status-box', 'data-testid': 'dsh-ex-backup-status' },
+            isBackupRunning
+              ? h(
+                  'div',
+                  { style: { display: 'flex', flexDirection: 'column', gap: '6px' } },
+                  h(
+                    'div',
+                    { className: 'dsh-ex-backup-status-row' },
+                    h(
+                      'div',
+                      { className: 'dsh-ex-inline' },
+                      h(
+                        'span',
+                        { className: `dsh-ex-pill ${backupStatus?.phase === 'stopping' ? 'dsh-ex-pill-warn' : 'dsh-ex-pill-info'}` },
+                        backupStatus?.phase === 'stopping'
+                          ? t('backupPhaseStopping')
+                          : backupStatus?.phase === 'downloading'
+                            ? t('backupPhaseDownloading')
+                            : t('backupPhaseScanning'),
+                      ),
+                      h(
+                        'span',
+                        { className: 'dsh-ex-hint' },
+                        backupStatus?.trigger === 'scheduled' ? t('backupTriggerScheduled') : t('backupTriggerManual'),
+                      ),
+                    ),
+                    backupStatus?.currentFolder
+                      ? h('span', { className: 'dsh-ex-hint' }, t('backupFolderProgress', { folder: backupStatus.currentFolder }))
+                      : null,
+                  ),
+                  h(
+                    'div',
+                    { className: 'dsh-ex-backup-meta' },
+                    t('backupProgressSummary', {
+                      saved: String(backupStatus?.savedCount ?? 0),
+                      skipped: String(backupStatus?.skippedCount ?? 0),
+                      failed: String(backupStatus?.failedCount ?? 0),
+                    }),
+                  ),
+                )
+              : backupStatus && backupStatus.lastRun
+                ? (() => {
+                    const lr = backupStatus.lastRun;
+                    const outcomeClass = lr.lastOutcome === 'ok'
+                      ? 'dsh-ex-pill-allow'
+                      : lr.lastOutcome === 'partial'
+                        ? 'dsh-ex-pill-warn'
+                        : lr.lastOutcome === 'stopped'
+                          ? 'dsh-ex-pill-neutral'
+                          : 'dsh-ex-pill-deny';
+                    const outcomeText = lr.lastOutcome === 'ok'
+                      ? t('backupOutcomeOk')
+                      : lr.lastOutcome === 'partial'
+                        ? t('backupOutcomePartial')
+                        : lr.lastOutcome === 'stopped'
+                          ? t('backupOutcomeStopped')
+                          : t('backupOutcomeError');
+                    return h(
+                      'div',
+                      { style: { display: 'flex', flexDirection: 'column', gap: '6px' } },
+                      h(
+                        'div',
+                        { className: 'dsh-ex-backup-status-row' },
+                        h(
+                          'div',
+                          { className: 'dsh-ex-inline' },
+                          h('span', { className: 'dsh-ex-label' }, t('backupLastRunLabel')),
+                          h('span', { className: `dsh-ex-pill ${outcomeClass}` }, outcomeText),
+                        ),
+                      ),
+                      h(
+                        'div',
+                        { className: 'dsh-ex-backup-meta' },
+                        t('backupLastRunStats', {
+                          time: formatLocalTimestamp(lr.lastRunAt) || '-',
+                          trigger: lr.lastTrigger === 'scheduled' ? t('backupTriggerScheduled') : t('backupTriggerManual'),
+                          saved: String(lr.savedCount ?? 0),
+                          skipped: String(lr.skippedCount ?? 0),
+                          failed: String(lr.failedCount ?? 0),
+                          size: formatBytes(lr.totalBytes ?? 0),
+                        }),
+                      ),
+                      lr.lastErrorMessage
+                        ? h(
+                            'div',
+                            { className: 'dsh-ex-error-text' },
+                            lr.lastErrorCode ? `[${lr.lastErrorCode}] ${lr.lastErrorMessage}` : lr.lastErrorMessage,
+                          )
+                        : null,
+                      lr.nextRetryAt
+                        ? h(
+                            'div',
+                            { className: 'dsh-ex-hint' },
+                            t('backupRetryAt', { time: formatLocalTimestamp(lr.nextRetryAt) }),
+                          )
+                        : null,
+                    );
+                  })()
+                : h('div', { className: 'dsh-ex-hint' }, t('backupNeverRun')),
+            !isBackupRunning && backupSchedule !== 'off' && backupStatus?.nextScheduledAt
+              ? h(
+                  'div',
+                  { className: 'dsh-ex-hint' },
+                  t('backupNextRun', { time: formatLocalTimestamp(backupStatus.nextScheduledAt) }),
+                )
+              : null,
+          ),
+          h(
+            'div',
+            { className: 'dsh-ex-actions' },
+            h(
+              'div',
+              { className: 'dsh-ex-inline' },
+              isBackupRunning
+                ? h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'dsh-ex-btn dsh-ex-btn-danger',
+                      'data-testid': 'dsh-ex-backup-stop-btn',
+                      disabled: controlsDisabled || stoppingBackup || backupStatus?.phase === 'stopping',
+                      onClick: handleBackupStop,
+                    },
+                    stoppingBackup || backupStatus?.phase === 'stopping' ? t('backupStoppingBtn') : t('backupStopBtn'),
+                  )
+                : h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'dsh-ex-btn',
+                      'data-testid': 'dsh-ex-backup-start-btn',
+                      disabled: backupStartDisabled,
+                      onClick: handleBackupStart,
+                    },
+                    startingBackup ? t('backupStartingBtn') : t('backupStartBtn'),
+                  ),
+              !isBackupRunning && backupBlockedReasonKey
+                ? h('span', { className: 'dsh-ex-hint' }, t(backupBlockedReasonKey))
+                : null,
+            ),
+          ),
+          backupFeedback
+            ? h(
+                'div',
+                {
+                  role: backupFeedback.tone === 'err' ? 'alert' : 'status',
+                  className: `dsh-ex-banner ${backupFeedback.tone === 'ok' ? 'dsh-ex-banner-ok' : backupFeedback.tone === 'warn' ? 'dsh-ex-banner-warn' : 'dsh-ex-banner-err'}`,
+                },
+                backupFeedback.text,
+              )
+            : null,
+        ),
         // Left Sidebar Shortcut visibility toggle (instant sync across Settings, Plugins, and Sidebar Main Page)
         h(
           'section',
@@ -3614,6 +4420,7 @@ window.__ModuleLoader__.load({
               `${t('limitsTitle')}: ${t('limitsSummary', {
                 search: String(limits.max_search_results),
                 att: String(limits.max_attachment_mb),
+                exportMb: String(limits.max_email_export_mb ?? 50),
                 body: String(limits.max_body_chars),
                 timeout: String(limits.request_timeout_seconds),
                 prefix: String(limits.explicit_prefix),
@@ -3676,7 +4483,7 @@ window.__ModuleLoader__.load({
                 {
                   type: 'button',
                   className: 'dsh-ex-btn dsh-ex-btn-primary',
-                  disabled: controlsDisabled || saving || Boolean(urlErrorKey),
+                  disabled: controlsDisabled || saving || Boolean(urlErrorKey) || Boolean(backupDirErrorKey),
                   onClick: () => handleSave('bottom'),
                 },
                 saving ? t('savingBtn') : t('saveBtn'),

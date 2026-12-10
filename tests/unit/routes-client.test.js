@@ -7,7 +7,9 @@ import { join, resolve } from 'node:path'
 import vm from 'node:vm'
 
 import { ROUTE_PATHS, registerExchangeRoutes } from '../../src/routes.js'
-import { readState } from '../../src/state.js'
+import { ERROR_CODES, ExchangeError } from '../../src/errors.js'
+import { createBackupController } from '../../src/backup/scheduler.js'
+import { defaultBackupDir, readState, writeState } from '../../src/state.js'
 
 function createMockReqRes({ method = 'GET', url = '', headers = {}, body = '' } = {}) {
   const req = new EventEmitter()
@@ -1669,4 +1671,937 @@ test('client.js renders Configuration/Activity History tabs, formats all activit
   )
   const closedModalTree = renderPanel()
   assert.equal(collectNodes(closedModalTree, (n) => n.props?.['data-testid'] === 'dsh-ex-whats-new-modal').length, 0)
+})
+
+test('HTTP backup routes enforce trust fence, method/content-type/size/no-store guards, backup dir validation, scheduleUpdatedAt, reset preservation, and start/stop/status lifecycle', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-ex-backup-routes-'))
+  try {
+    const statePath = join(dir, 'state.json')
+    const statusPath = join(dir, 'backup-status.json')
+    const auditPath = join(dir, 'audit.jsonl')
+    const routes = new Map()
+    const credStore = new Map()
+    let rejectCode = undefined
+    let currentNow = new Date('2026-12-10T10:00:00.000Z')
+
+    const services = {
+      webServer: {
+        register(route) { routes.set(route.path, route); return () => routes.delete(route.path) },
+      },
+      connection: {
+        requestRejection() { return rejectCode },
+      },
+      credentials: {
+        async readRecord(k) { return credStore.get(k) },
+        async describeRecord(k) { return { configured: credStore.has(k), kind: credStore.get(k)?.kind, writable: true } },
+        async modifyRecord(k, mutate) {
+          const next = await mutate(credStore.get(k))
+          if (next !== undefined) credStore.set(k, next)
+          return next
+        },
+        async deleteRecord(k) { credStore.delete(k) },
+      },
+    }
+    const ctx = {
+      get(name) { return services[name] },
+      effect(fn) {
+        const d = fn()
+        return () => { if (typeof d === 'function') d() }
+      },
+    }
+
+    let holdBackupResolve = null
+    let holdBackupEnteredResolve = null
+    const holdBackupEntered = new Promise((r) => { holdBackupEnteredResolve = r })
+
+    const backupController = createBackupController({
+      ctx,
+      config: { maxEmailExportBytes: 75 * 1024 * 1024, requestTimeoutMs: 5000 },
+      statePath,
+      statusPath,
+      auditPath,
+      env: {},
+      nowFn: () => currentNow,
+      clientFactory: () => ({
+        async findFolders(signal) {
+          if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError')
+          holdBackupEnteredResolve?.()
+          await new Promise((resolveRun, rejectRun) => {
+            holdBackupResolve = resolveRun
+            signal?.addEventListener('abort', () => rejectRun(signal.reason ?? new DOMException('Aborted', 'AbortError')), { once: true })
+          })
+          return {
+            rootId: 'r',
+            folders: [{ id: 'f1', parentId: 'r', name: 'Inbox', folderClass: 'IPF.Note', isRootChild: true }],
+          }
+        },
+        async listFolderItemsPage() {
+          return { items: [], moreAvailable: false, nextOffset: 0, totalCount: 0 }
+        },
+        async getItemMime() {
+          throw new ExchangeError(ERROR_CODES.EMAIL_001, 'unused')
+        },
+      }),
+    })
+
+    const disposeRoutes = registerExchangeRoutes(ctx, {
+      statePath,
+      auditPath,
+      config: {
+        maxSearchResults: 100,
+        maxAttachmentMb: 25,
+        maxEmailExportMb: 75,
+        maxBodyChars: 20000,
+        requestTimeoutSeconds: 30,
+        requestTimeoutMs: 30000,
+        explicitPrefix: '@mail',
+      },
+      env: {},
+      backupController,
+      nowFn: () => currentNow,
+    })
+
+    try {
+      assert.equal(ROUTE_PATHS.backupStatus, '/dsh-exchange/api/backup/status')
+      assert.equal(ROUTE_PATHS.backupStart, '/dsh-exchange/api/backup/start')
+      assert.equal(ROUTE_PATHS.backupStop, '/dsh-exchange/api/backup/stop')
+      assert.equal(routes.has(ROUTE_PATHS.backupStatus), true)
+      assert.equal(routes.has(ROUTE_PATHS.backupStart), true)
+      assert.equal(routes.has(ROUTE_PATHS.backupStop), true)
+
+      // 1. Trust fence (403) + fail-closed without connection service
+      rejectCode = 403
+      for (const [path, method] of [
+        [ROUTE_PATHS.backupStatus, 'GET'],
+        [ROUTE_PATHS.backupStart, 'POST'],
+        [ROUTE_PATHS.backupStop, 'POST'],
+      ]) {
+        const { req, res } = createMockReqRes({ method, headers: { 'content-type': 'application/json' }, body: '{}' })
+        await routes.get(path).handler(req, res)
+        const out = res._read()
+        assert.equal(out.statusCode, 403)
+        assert.equal(out.headers['cache-control'], 'no-store')
+      }
+      rejectCode = undefined
+
+      // Fail closed when connection service is absent
+      {
+        const noConnRoutes = new Map()
+        registerExchangeRoutes(
+          { webServer: { register(r) { noConnRoutes.set(r.path, r); return () => {} } }, effect(fn) { return fn() } },
+          { statePath, config: { maxSearchResults: 100, maxAttachmentMb: 25, maxBodyChars: 20000, requestTimeoutSeconds: 30, requestTimeoutMs: 30000, explicitPrefix: '@mail' }, env: {} },
+        )
+        for (const [path, method] of [
+          [ROUTE_PATHS.backupStatus, 'GET'],
+          [ROUTE_PATHS.backupStart, 'POST'],
+          [ROUTE_PATHS.backupStop, 'POST'],
+        ]) {
+          const { req, res } = createMockReqRes({ method, headers: { 'content-type': 'application/json' }, body: '{}' })
+          await noConnRoutes.get(path).handler(req, res)
+          assert.equal(res._read().statusCode, 403)
+        }
+      }
+
+      // 2. Method guards (405), content-type (415), payload size (413), cache-control: no-store
+      {
+        const { req, res } = createMockReqRes({ method: 'POST' })
+        await routes.get(ROUTE_PATHS.backupStatus).handler(req, res)
+        assert.equal(res._read().statusCode, 405)
+        assert.equal(res._read().headers['allow'], 'GET')
+        assert.equal(res._read().headers['cache-control'], 'no-store')
+      }
+      for (const path of [ROUTE_PATHS.backupStart, ROUTE_PATHS.backupStop]) {
+        const wrongMethod = createMockReqRes({ method: 'GET' })
+        await routes.get(path).handler(wrongMethod.req, wrongMethod.res)
+        assert.equal(wrongMethod.res._read().statusCode, 405)
+        assert.equal(wrongMethod.res._read().headers['allow'], 'POST')
+        assert.equal(wrongMethod.res._read().headers['cache-control'], 'no-store')
+
+        const wrongCt = createMockReqRes({ method: 'POST', headers: { 'content-type': 'text/plain' }, body: '{}' })
+        await routes.get(path).handler(wrongCt.req, wrongCt.res)
+        assert.equal(wrongCt.res._read().statusCode, 415)
+        assert.equal(wrongCt.res._read().headers['cache-control'], 'no-store')
+
+        const tooLarge = createMockReqRes({
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ pad: 'x'.repeat(70000) }),
+        })
+        await routes.get(path).handler(tooLarge.req, tooLarge.res)
+        assert.equal(tooLarge.res._read().statusCode, 413)
+        assert.equal(tooLarge.res._read().headers['cache-control'], 'no-store')
+      }
+
+      // 3. GET /api/status exposes backup, defaultBackupDir, backupStatus, and limits.max_email_export_mb
+      {
+        const { req, res } = createMockReqRes({ method: 'GET' })
+        await routes.get(ROUTE_PATHS.status).handler(req, res)
+        const out = res._read()
+        assert.equal(out.statusCode, 200)
+        assert.equal(out.headers['cache-control'], 'no-store')
+        assert.equal(out.json.defaultBackupDir, defaultBackupDir())
+        assert.equal(out.json.backup.dir, defaultBackupDir())
+        assert.equal(out.json.backup.schedule, 'off')
+        assert.equal(out.json.backupStatus.running, false)
+        assert.equal(out.json.limits.max_email_export_mb, 75)
+      }
+
+      // 4. Review Focus #5: POST /api/save rejects root backup.dir with 400 (NOT 502)
+      for (const badDir of ['/', 'C:\\', '']) {
+        const { req, res } = createMockReqRes({
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ backup: { dir: badDir } }),
+        })
+        await routes.get(ROUTE_PATHS.save).handler(req, res)
+        const out = res._read()
+        assert.equal(out.statusCode, 400, `Expected 400 for bad backup.dir ${JSON.stringify(badDir)}`)
+        assert.equal(out.json.error, ERROR_CODES.NET_001)
+      }
+
+      // 5. POST /api/save persists account + access + valid backup and stamps scheduleUpdatedAt only when schedule fields change
+      const validBackupDir = join(dir, 'MyMailBackup')
+      {
+        const { req, res } = createMockReqRes({
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            account: {
+              serverUrl: 'https://exchange.corp/EWS/Exchange.asmx',
+              email: 'alice@corp.com',
+              username: 'alice',
+            },
+            access: { mode: 'whitelist', folders: ['Inbox'], emergencyLock: false },
+            backup: { dir: validBackupDir, range: '90d', schedule: 'daily', time: '03:30', dayOfWeek: 0 },
+          }),
+        })
+        await routes.get(ROUTE_PATHS.save).handler(req, res)
+        const out = res._read()
+        assert.equal(out.statusCode, 200)
+        assert.equal(out.json.state.backup.dir, validBackupDir)
+        assert.equal(out.json.state.backup.range, '90d')
+        assert.equal(out.json.state.backup.schedule, 'daily')
+        assert.equal(out.json.state.backup.time, '03:30')
+        assert.equal(out.json.state.backup.scheduleUpdatedAt, '2026-12-10T10:00:00.000Z')
+        assert.ok(typeof out.json.backupStatus.nextScheduledAt === 'string')
+      }
+
+      // Updating only range/dir keeps scheduleUpdatedAt unchanged
+      currentNow = new Date('2026-12-10T11:00:00.000Z')
+      const validBackupDir2 = join(dir, 'MyMailBackup2')
+      {
+        const { req, res } = createMockReqRes({
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            backup: { dir: validBackupDir2, range: '365d', schedule: 'daily', time: '03:30', dayOfWeek: 0 },
+          }),
+        })
+        await routes.get(ROUTE_PATHS.save).handler(req, res)
+        const out = res._read()
+        assert.equal(out.statusCode, 200)
+        assert.equal(out.json.state.backup.dir, validBackupDir2)
+        assert.equal(out.json.state.backup.range, '365d')
+        assert.equal(out.json.state.backup.scheduleUpdatedAt, '2026-12-10T10:00:00.000Z')
+      }
+
+      // Changing time or dayOfWeek or schedule stamps new scheduleUpdatedAt
+      currentNow = new Date('2026-12-10T12:00:00.000Z')
+      {
+        const { req, res } = createMockReqRes({
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            backup: { dir: validBackupDir2, range: '365d', schedule: 'weekly', time: '04:15', dayOfWeek: 5 },
+          }),
+        })
+        await routes.get(ROUTE_PATHS.save).handler(req, res)
+        const out = res._read()
+        assert.equal(out.statusCode, 200)
+        assert.equal(out.json.state.backup.schedule, 'weekly')
+        assert.equal(out.json.state.backup.dayOfWeek, 5)
+        assert.equal(out.json.state.backup.time, '04:15')
+        assert.equal(out.json.state.backup.scheduleUpdatedAt, '2026-12-10T12:00:00.000Z')
+      }
+
+      // Partial save without backup preserves current.backup
+      currentNow = new Date('2026-12-10T12:30:00.000Z')
+      {
+        const { req, res } = createMockReqRes({
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ ui: { showSidebarEntry: false } }),
+        })
+        await routes.get(ROUTE_PATHS.save).handler(req, res)
+        const out = res._read()
+        assert.equal(out.statusCode, 200)
+        assert.equal(out.json.state.backup.dir, validBackupDir2)
+        assert.equal(out.json.state.backup.scheduleUpdatedAt, '2026-12-10T12:00:00.000Z')
+      }
+
+      // Review Focus #5: POST /api/save { reset: true } resets access while preserving backup
+      {
+        const { req, res } = createMockReqRes({
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ reset: true }),
+        })
+        await routes.get(ROUTE_PATHS.save).handler(req, res)
+        const out = res._read()
+        assert.equal(out.statusCode, 200)
+        assert.equal(out.json.state.access.mode, 'blacklist')
+        assert.deepEqual(out.json.state.access.folders, [])
+        assert.equal(out.json.state.access.emergencyLock, false)
+        assert.equal(out.json.state.backup.dir, validBackupDir2)
+        assert.equal(out.json.state.backup.range, '365d')
+        assert.equal(out.json.state.backup.schedule, 'weekly')
+        assert.equal(out.json.state.backup.dayOfWeek, 5)
+        assert.equal(out.json.state.backup.scheduleUpdatedAt, '2026-12-10T12:00:00.000Z')
+      }
+
+      // 6. POST /api/backup/start guards: 401 missing password, 403 emergencyLock
+      {
+        const { req, res } = createMockReqRes({ method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+        await routes.get(ROUTE_PATHS.backupStart).handler(req, res)
+        const out = res._read()
+        assert.equal(out.statusCode, 401)
+        assert.equal(out.json.ok, false)
+        assert.equal(out.json.error, ERROR_CODES.AUTH_001)
+        assert.equal(out.headers['cache-control'], 'no-store')
+      }
+
+      // Save password + enable emergencyLock -> 403
+      {
+        const { req, res } = createMockReqRes({
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ password: 'secret', access: { emergencyLock: true } }),
+        })
+        await routes.get(ROUTE_PATHS.save).handler(req, res)
+        assert.equal(res._read().statusCode, 200)
+      }
+      {
+        const { req, res } = createMockReqRes({ method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+        await routes.get(ROUTE_PATHS.backupStart).handler(req, res)
+        const out = res._read()
+        assert.equal(out.statusCode, 403)
+        assert.equal(out.json.error, ERROR_CODES.PERM_001)
+      }
+
+      // Unlock -> POST /api/backup/start returns 202, GET /api/backup/status returns live running state, second start returns 409
+      {
+        const { req, res } = createMockReqRes({
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ access: { emergencyLock: false } }),
+        })
+        await routes.get(ROUTE_PATHS.save).handler(req, res)
+        assert.equal(res._read().statusCode, 200)
+      }
+      {
+        const { req, res } = createMockReqRes({ method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+        await routes.get(ROUTE_PATHS.backupStart).handler(req, res)
+        const out = res._read()
+        assert.equal(out.statusCode, 202)
+        assert.equal(out.headers['cache-control'], 'no-store')
+        assert.equal(out.json.ok, true)
+        assert.equal(out.json.accepted, true)
+        assert.equal(out.json.running, true)
+      }
+      await holdBackupEntered
+
+      {
+        const { req, res } = createMockReqRes({ method: 'GET' })
+        await routes.get(ROUTE_PATHS.backupStatus).handler(req, res)
+        const out = res._read()
+        assert.equal(out.statusCode, 200)
+        assert.equal(out.headers['cache-control'], 'no-store')
+        assert.equal(out.json.ok, true)
+        assert.equal(out.json.running, true)
+        assert.equal(out.json.trigger, 'manual')
+      }
+
+      {
+        const { req, res } = createMockReqRes({ method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+        await routes.get(ROUTE_PATHS.backupStart).handler(req, res)
+        const out = res._read()
+        assert.equal(out.statusCode, 409)
+        assert.equal(out.json.ok, false)
+        assert.equal(out.json.error, 'BACKUP_IN_PROGRESS')
+      }
+
+      // POST /api/backup/stop aborts active run and records stopped lastRun
+      {
+        const { req, res } = createMockReqRes({ method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+        await routes.get(ROUTE_PATHS.backupStop).handler(req, res)
+        const out = res._read()
+        assert.equal(out.statusCode, 200)
+        assert.equal(out.headers['cache-control'], 'no-store')
+        assert.equal(out.json.ok, true)
+        assert.equal(out.json.stopping, true)
+      }
+
+      // Wait for abort cleanup
+      for (let i = 0; i < 40; i++) {
+        const { req, res } = createMockReqRes({ method: 'GET' })
+        await routes.get(ROUTE_PATHS.backupStatus).handler(req, res)
+        if (!res._read().json.running) break
+        await new Promise((r) => setTimeout(r, 15))
+      }
+
+      {
+        const { req, res } = createMockReqRes({ method: 'GET' })
+        await routes.get(ROUTE_PATHS.backupStatus).handler(req, res)
+        const out = res._read()
+        assert.equal(out.statusCode, 200)
+        assert.equal(out.json.running, false)
+        assert.ok(out.json.lastRun)
+        assert.equal(out.json.lastRun.lastOutcome, 'stopped')
+      }
+
+      // Stop when idle returns 200 with stopping: false
+      {
+        const { req, res } = createMockReqRes({ method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+        await routes.get(ROUTE_PATHS.backupStop).handler(req, res)
+        const out = res._read()
+        assert.equal(out.statusCode, 200)
+        assert.equal(out.json.ok, true)
+        assert.equal(out.json.stopping, false)
+      }
+
+      holdBackupResolve?.()
+    } finally {
+      backupController.dispose()
+      disposeRoutes()
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('client.js keeps 2 tabs, renders compact Local Backup card with save/start/stop/poll, and formats save_email in Activity History', async () => {
+  const clientCode = await readFile(resolve(import.meta.dirname, '../../client.js'), 'utf8')
+
+  const fetchCalls = []
+  let statusPayload = {
+    ok: true,
+    pluginVersion: '2.2.0',
+    releaseNote: { version: '2.2.0', title: { zh: 'Local Backup', en: 'Local Backup' }, highlights: { zh: ['本地备份'], en: ['Local Backup'] } },
+    account: { serverUrl: 'https://exchange.corp/EWS/Exchange.asmx', email: 'alice@corp.com', domain: 'CORP', username: 'alice' },
+    access: { mode: 'whitelist', folders: ['Inbox'], emergencyLock: false },
+    ui: { showSidebarEntry: true, lastSeenVersion: '2.2.0' },
+    backup: { dir: '/Users/alice/Mail-Assistant-Backup', range: '90d', schedule: 'off', time: '02:00', dayOfWeek: 0, scheduleUpdatedAt: '' },
+    defaultBackupDir: '/Users/alice/Mail-Assistant-Backup',
+    backupStatus: {
+      running: false,
+      trigger: null,
+      phase: 'idle',
+      currentFolder: '',
+      processedCount: 0,
+      savedCount: 0,
+      skippedCount: 0,
+      failedCount: 0,
+      startedAt: null,
+      lastRun: {
+        lastRunAt: '2026-12-09T02:00:10.000Z',
+        lastTrigger: 'scheduled',
+        lastOutcome: 'ok',
+        lastErrorCode: null,
+        lastErrorMessage: '',
+        savedCount: 12,
+        skippedCount: 3,
+        failedCount: 0,
+        totalBytes: 24576,
+        backupDir: '/Users/alice/Mail-Assistant-Backup',
+        failures: [],
+      },
+      nextScheduledAt: null,
+    },
+    passwordSet: true,
+    passwordSource: 'credentials',
+    limits: {
+      max_search_results: 100,
+      max_attachment_mb: 25,
+      max_email_export_mb: 75,
+      max_body_chars: 20000,
+      request_timeout_seconds: 30,
+      explicit_prefix: '@mail',
+    },
+  }
+
+  let backupStatusPollQueue = [
+    {
+      ok: true,
+      running: true,
+      trigger: 'manual',
+      phase: 'downloading',
+      currentFolder: 'Inbox',
+      processedCount: 5,
+      savedCount: 4,
+      skippedCount: 1,
+      failedCount: 0,
+      startedAt: '2026-12-10T10:00:00.000Z',
+      lastRun: statusPayload.backupStatus.lastRun,
+      nextScheduledAt: null,
+    },
+    {
+      ok: true,
+      running: false,
+      trigger: null,
+      phase: 'idle',
+      currentFolder: '',
+      processedCount: 0,
+      savedCount: 0,
+      skippedCount: 0,
+      failedCount: 0,
+      startedAt: null,
+      lastRun: {
+        ...statusPayload.backupStatus.lastRun,
+        lastRunAt: '2026-12-10T10:00:08.000Z',
+        lastTrigger: 'manual',
+        lastOutcome: 'ok',
+        savedCount: 6,
+        skippedCount: 1,
+      },
+      nextScheduledAt: null,
+    },
+  ]
+
+  const historyItems = [
+    {
+      id: 'save-1',
+      ts: '2026-12-10T09:50:00.000Z',
+      action: 'save_email',
+      category: 'read',
+      outcome: 'ok',
+      code: null,
+      folder: '收件箱',
+      emailId: 'm-save-1',
+      elapsedMs: 140,
+      source: 'activity',
+      summary: {
+        fileName: '2026-12-10_Quarterly-Report.eml',
+        size: 4096,
+        subject: 'Quarterly Report',
+        attachmentCount: 2,
+        skippedAttachmentCount: 1,
+      },
+    },
+  ]
+
+  const intervals = []
+  let nextIntervalId = 1
+  const clearedIntervals = []
+  let loaded = null
+
+  const sandbox = {
+    window: {
+      __ModuleLoader__: { load(entry) { loaded = entry } },
+      localStorage: { getItem() { return null }, setItem() {} },
+    },
+    localStorage: { getItem() { return null }, setItem() {} },
+    fetch: async (url, opts = {}) => {
+      const method = opts.method || 'GET'
+      const parsedBody = typeof opts.body === 'string' ? JSON.parse(opts.body) : null
+      fetchCalls.push({ url, method, body: parsedBody })
+
+      if (url === 'dsh-exchange/api/status') {
+        return { ok: true, status: 200, async text() { return JSON.stringify(statusPayload) } }
+      }
+      if (url === 'dsh-exchange/api/save' && method === 'POST') {
+        if (parsedBody?.backup) {
+          statusPayload = {
+            ...statusPayload,
+            backup: { ...statusPayload.backup, ...parsedBody.backup },
+          }
+        }
+        if (parsedBody?.access) {
+          statusPayload = {
+            ...statusPayload,
+            access: { ...statusPayload.access, ...parsedBody.access },
+          }
+        }
+        return {
+          ok: true,
+          status: 200,
+          async text() {
+            return JSON.stringify({
+              ok: true,
+              state: {
+                account: statusPayload.account,
+                access: statusPayload.access,
+                ui: statusPayload.ui,
+                backup: statusPayload.backup,
+              },
+              backupStatus: statusPayload.backupStatus,
+              passwordSet: true,
+              passwordSource: 'credentials',
+            })
+          },
+        }
+      }
+      if (url === 'dsh-exchange/api/backup/start' && method === 'POST') {
+        return {
+          ok: true,
+          status: 202,
+          async text() {
+            return JSON.stringify({
+              ok: true,
+              accepted: true,
+              running: true,
+              trigger: 'manual',
+              phase: 'scanning',
+              currentFolder: '',
+              processedCount: 0,
+              savedCount: 0,
+              skippedCount: 0,
+              failedCount: 0,
+              startedAt: '2026-12-10T10:00:00.000Z',
+              lastRun: statusPayload.backupStatus.lastRun,
+              nextScheduledAt: null,
+            })
+          },
+        }
+      }
+      if (url === 'dsh-exchange/api/backup/status' && method === 'GET') {
+        const nextSnap = backupStatusPollQueue.shift() || { ok: true, ...statusPayload.backupStatus }
+        return { ok: true, status: 200, async text() { return JSON.stringify(nextSnap) } }
+      }
+      if (url === 'dsh-exchange/api/backup/stop' && method === 'POST') {
+        return {
+          ok: true,
+          status: 200,
+          async text() {
+            return JSON.stringify({
+              ok: true,
+              stopping: true,
+              running: true,
+              trigger: 'manual',
+              phase: 'stopping',
+              currentFolder: 'Inbox',
+              processedCount: 5,
+              savedCount: 4,
+              skippedCount: 1,
+              failedCount: 0,
+              startedAt: '2026-12-10T10:00:00.000Z',
+              lastRun: statusPayload.backupStatus.lastRun,
+              nextScheduledAt: null,
+            })
+          },
+        }
+      }
+      if (String(url).startsWith('dsh-exchange/api/history')) {
+        return {
+          ok: true,
+          status: 200,
+          async text() {
+            return JSON.stringify({
+              ok: true,
+              items: historyItems,
+              total: historyItems.length,
+              unfilteredTotal: historyItems.length,
+              hasMore: false,
+              stats: { total: 1, read: 1, draft: 0, search: 0, analyze: 0, modify: 0, denied: 0, error: 0 },
+            })
+          },
+        }
+      }
+      return { ok: false, status: 404, async text() { return '{}' } }
+    },
+    console,
+    setTimeout,
+    clearTimeout,
+    setInterval(fn, delay) {
+      const id = nextIntervalId++
+      intervals.push({ id, fn, delay, active: true })
+      return id
+    },
+    clearInterval(id) {
+      clearedIntervals.push(id)
+      const hit = intervals.find((x) => x.id === id)
+      if (hit) hit.active = false
+    },
+    URL,
+    URLSearchParams,
+  }
+  vm.runInNewContext(clientCode, sandbox, { filename: 'client.js' })
+
+  // Stateful React hook runner supporting useEffect + dependency comparison + cleanup
+  const states = []
+  const refs = []
+  const effects = []
+  const memos = []
+  let stateIdx = 0
+  let refIdx = 0
+  let effectIdx = 0
+  let memoIdx = 0
+
+  const depsEqual = (a, b) => {
+    if (!a || !b || a.length !== b.length) return false
+    for (let i = 0; i < a.length; i++) {
+      if (!Object.is(a[i], b[i])) return false
+    }
+    return true
+  }
+
+  const fakeReact = {
+    createElement(type, props, ...children) { return { type, props, children } },
+    useState(init) {
+      const i = stateIdx++
+      if (states.length <= i) states.push(typeof init === 'function' ? init() : init)
+      return [states[i], (v) => { states[i] = typeof v === 'function' ? v(states[i]) : v }]
+    },
+    useEffect(fn, deps) {
+      const i = effectIdx++
+      const prev = effects[i]
+      const shouldRun = !prev || deps === undefined || !depsEqual(prev.deps, deps)
+      effects[i] = { fn, deps, cleanup: prev?.cleanup, pending: shouldRun }
+    },
+    useCallback(fn, deps) {
+      const i = memoIdx++
+      const prev = memos[i]
+      if (prev && deps !== undefined && depsEqual(prev.deps, deps)) return prev.val
+      memos[i] = { deps, val: fn }
+      return fn
+    },
+    useMemo(fn, deps) {
+      const i = memoIdx++
+      const prev = memos[i]
+      if (prev && deps !== undefined && depsEqual(prev.deps, deps)) return prev.val
+      const val = fn()
+      memos[i] = { deps, val }
+      return val
+    },
+    useRef(init) {
+      const i = refIdx++
+      if (refs.length <= i) refs.push({ current: init })
+      return refs[i]
+    },
+  }
+
+  const plugin = loaded.factory((spec) => {
+    if (spec === 'react') return fakeReact
+    throw new Error(`Unexpected require: ${spec}`)
+  })
+
+  const registeredLocales = {}
+  const slots = []
+  const mockCtx = {
+    get() { return undefined },
+    locale: {
+      register(ns, dicts) { registeredLocales[ns] = dicts; return () => {} },
+      bind(ns) { return (key) => registeredLocales[ns]?.en?.[key] ?? key },
+    },
+    slots: {
+      inject(_n, cb) { cb(); return () => {} },
+      register(opts, comp) { slots.push({ opts, comp }); return () => {} },
+    },
+    inject() { return () => {} },
+    effect(fn) { fn(); return () => {} },
+  }
+  plugin.apply(mockCtx)
+
+  const makeT = (lang) => (key, vars) => {
+    let s = registeredLocales['dsh-exchange'][lang][key] ?? key
+    if (vars) {
+      for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v))
+    }
+    return s
+  }
+  const enT = makeT('en')
+  const zhT = makeT('zh')
+
+  // Verify bilingual act_save_email and __formatActivityEntry
+  assert.equal(enT('act_save_email'), 'Save Email (.eml)')
+  assert.equal(zhT('act_save_email'), '保存邮件原件')
+  const fmtSaveZh = plugin.__formatActivityEntry(historyItems[0], zhT)
+  assert.equal(fmtSaveZh.actionLabel, '保存邮件原件')
+  assert.match(fmtSaveZh.headline, /2026-12-10_Quarterly-Report\.eml/)
+  assert.match(fmtSaveZh.details.join(' '), /4\.0 KB/)
+  const fmtSaveEn = plugin.__formatActivityEntry(historyItems[0], enT)
+  assert.equal(fmtSaveEn.actionLabel, 'Save Email (.eml)')
+  assert.match(fmtSaveEn.headline, /2026-12-10_Quarterly-Report\.eml/)
+  assert.match(fmtSaveEn.details.join(' '), /4\.0 KB/)
+  const fmtSaveDeniedEn = plugin.__formatActivityEntry({
+    action: 'save_email',
+    outcome: 'denied',
+    code: 'PERM_001',
+    folder: '人事资料',
+    summary: {},
+  }, enT)
+  assert.equal(fmtSaveDeniedEn.headline, enT('histBlockedFolder'))
+  const fmtSaveErrZh = plugin.__formatActivityEntry({
+    action: 'save_email',
+    outcome: 'error',
+    code: 'ATT_001',
+    summary: {},
+  }, zhT)
+  assert.equal(fmtSaveErrZh.headline, zhT('histSaveEmailFailed'))
+  assert.match(plugin.__formatApiError({ error: 'NET_001', details: { backupDir: '/' } }, 400, enT), /root/i)
+  assert.match(plugin.__formatApiError({ error: 'BACKUP_IN_PROGRESS' }, 409, enT), /already running/i)
+
+  const settingsEntry = slots.find((r) => r.opts.name === 'settings.section')
+  const flushEffects = () => {
+    for (const eff of effects) {
+      if (eff.pending) {
+        eff.pending = false
+        if (typeof eff.cleanup === 'function') eff.cleanup()
+        eff.cleanup = eff.fn()
+      }
+    }
+  }
+  const renderPanel = (tFn = enT) => {
+    stateIdx = 0
+    refIdx = 0
+    effectIdx = 0
+    memoIdx = 0
+    const tree = settingsEntry.comp({ t: tFn })
+    flushEffects()
+    return tree
+  }
+  const collectNodes = (tree, pred, out = []) => {
+    if (!tree || typeof tree !== 'object') return out
+    if (pred(tree)) out.push(tree)
+    if (Array.isArray(tree.children)) {
+      for (const c of tree.children) collectNodes(c, pred, out)
+    }
+    return out
+  }
+  const collectText = (tree, parts = []) => {
+    if (typeof tree === 'string' || typeof tree === 'number') parts.push(String(tree))
+    else if (tree && typeof tree === 'object' && Array.isArray(tree.children)) {
+      for (const c of tree.children) collectText(c, parts)
+    }
+    return parts.join(' ')
+  }
+
+  // Initial mount & async hydration from /api/status
+  renderPanel()
+  await new Promise((r) => setTimeout(r, 20))
+  const hydratedTree = renderPanel()
+
+  // Strictly 2 tabs only
+  const tabs = collectNodes(hydratedTree, (n) => n.props?.role === 'tab')
+  assert.equal(tabs.length, 2)
+
+  // Verify limitsSummary renders max_email_export_mb
+  assert.match(collectText(hydratedTree), /75\s*MiB/)
+
+  // Verify Local Backup card renders hydrated fields, last-run summary, and conditional time/weekday inputs
+  const backupCard = collectNodes(hydratedTree, (n) => n.props?.['data-testid'] === 'dsh-ex-backup-card')[0]
+  assert.ok(backupCard, 'Configuration tab must render compact Local Backup card')
+  assert.match(collectText(backupCard), /Local Backup/)
+  assert.match(collectText(backupCard), /Saved 12/)
+
+  const dirInput = collectNodes(backupCard, (n) => n.props?.id === 'dsh-ex-backup-dir')[0]
+  const rangeSelect = collectNodes(backupCard, (n) => n.props?.id === 'dsh-ex-backup-range')[0]
+  const scheduleSelect = collectNodes(backupCard, (n) => n.props?.id === 'dsh-ex-backup-schedule')[0]
+  assert.equal(dirInput.props.value, '/Users/alice/Mail-Assistant-Backup')
+  assert.equal(rangeSelect.props.value, '90d')
+  assert.equal(scheduleSelect.props.value, 'off')
+  assert.equal(collectNodes(backupCard, (n) => n.props?.id === 'dsh-ex-backup-time').length, 0)
+  assert.equal(collectNodes(backupCard, (n) => n.props?.id === 'dsh-ex-backup-weekday').length, 0)
+
+  // Switch schedule to every_6h -> still no time or weekday
+  scheduleSelect.props.onChange({ target: { value: 'every_6h' } })
+  const tree6h = renderPanel()
+  assert.equal(collectNodes(tree6h, (n) => n.props?.id === 'dsh-ex-backup-time').length, 0)
+  assert.equal(collectNodes(tree6h, (n) => n.props?.id === 'dsh-ex-backup-weekday').length, 0)
+
+  // Switch schedule to daily -> time input appears, weekday hidden
+  collectNodes(tree6h, (n) => n.props?.id === 'dsh-ex-backup-schedule')[0].props.onChange({ target: { value: 'daily' } })
+  const treeDaily = renderPanel()
+  assert.equal(collectNodes(treeDaily, (n) => n.props?.id === 'dsh-ex-backup-time').length, 1)
+  assert.equal(collectNodes(treeDaily, (n) => n.props?.id === 'dsh-ex-backup-weekday').length, 0)
+
+  // Switch schedule to weekly -> both weekday and time appear
+  collectNodes(treeDaily, (n) => n.props?.id === 'dsh-ex-backup-schedule')[0].props.onChange({ target: { value: 'weekly' } })
+  const treeWeekly = renderPanel()
+  assert.equal(collectNodes(treeWeekly, (n) => n.props?.id === 'dsh-ex-backup-time').length, 1)
+  assert.equal(collectNodes(treeWeekly, (n) => n.props?.id === 'dsh-ex-backup-weekday').length, 1)
+
+  // Root backup dir shows inline validation error and disables Save + Back Up Now
+  collectNodes(treeWeekly, (n) => n.props?.id === 'dsh-ex-backup-dir')[0].props.onChange({ target: { value: '/' } })
+  const badDirTree = renderPanel()
+  assert.equal(collectNodes(badDirTree, (n) => n.props?.['data-testid'] === 'dsh-ex-backup-start-btn')[0].props.disabled, true)
+  assert.equal(collectNodes(badDirTree, (n) => n.type === 'button' && collectText(n) === 'Save')[0].props.disabled, true)
+  assert.ok(collectNodes(badDirTree, (n) => n.props?.role === 'alert' && collectText(n).includes('root')).length >= 1)
+
+  // Change weekday, time, range, dir -> Back Up Now disabled until saved
+  collectNodes(badDirTree, (n) => n.props?.id === 'dsh-ex-backup-weekday')[0].props.onChange({ target: { value: '3' } })
+  collectNodes(badDirTree, (n) => n.props?.id === 'dsh-ex-backup-time')[0].props.onChange({ target: { value: '04:45' } })
+  collectNodes(badDirTree, (n) => n.props?.id === 'dsh-ex-backup-range')[0].props.onChange({ target: { value: '365d' } })
+  collectNodes(badDirTree, (n) => n.props?.id === 'dsh-ex-backup-dir')[0].props.onChange({ target: { value: '~/NewMailBackup' } })
+  const dirtyTree = renderPanel()
+  const disabledStartBtn = collectNodes(dirtyTree, (n) => n.props?.['data-testid'] === 'dsh-ex-backup-start-btn')[0]
+  assert.equal(disabledStartBtn.props.disabled, true, 'Back Up Now must be disabled when backup dir has unsaved edits')
+  assert.match(collectText(collectNodes(dirtyTree, (n) => n.props?.['data-testid'] === 'dsh-ex-backup-card')[0]), /Save pending/i)
+
+  // Save includes backup payload in POST /api/save
+  const saveBtn = collectNodes(dirtyTree, (n) => n.type === 'button' && collectText(n) === 'Save')[0]
+  assert.ok(saveBtn)
+  await saveBtn.props.onClick()
+  const saveCall = fetchCalls.find((c) => c.url === 'dsh-exchange/api/save' && c.method === 'POST')
+  assert.ok(saveCall)
+  assert.deepEqual(saveCall.body.backup, {
+    dir: '~/NewMailBackup',
+    range: '365d',
+    schedule: 'weekly',
+    time: '04:45',
+    dayOfWeek: 3,
+  })
+
+  // After save, Back Up Now is enabled; clicking Back Up Now triggers /api/backup/start and starts 2000ms polling
+  const postSaveTree = renderPanel()
+  const startBtn = collectNodes(postSaveTree, (n) => n.props?.['data-testid'] === 'dsh-ex-backup-start-btn')[0]
+  assert.equal(startBtn.props.disabled, false)
+  assert.equal(intervals.length, 0, 'polling must not start before backup is running')
+
+  await startBtn.props.onClick()
+  assert.ok(fetchCalls.some((c) => c.url === 'dsh-exchange/api/backup/start' && c.method === 'POST'))
+
+  const runningTree = renderPanel()
+  assert.equal(intervals.length, 1, 'polling interval must start when running')
+  assert.equal(intervals[0].delay, 2000)
+  assert.equal(intervals[0].active, true)
+
+  const stopBtn = collectNodes(runningTree, (n) => n.props?.['data-testid'] === 'dsh-ex-backup-stop-btn')[0]
+  assert.ok(stopBtn, 'running state must render Stop button')
+
+  // First poll tick updates progress
+  await intervals[0].fn()
+  const polledTree = renderPanel()
+  assert.match(collectText(collectNodes(polledTree, (n) => n.props?.['data-testid'] === 'dsh-ex-backup-card')[0]), /Inbox/)
+
+  // Click Stop -> calls POST /api/backup/stop
+  await collectNodes(polledTree, (n) => n.props?.['data-testid'] === 'dsh-ex-backup-stop-btn')[0].props.onClick()
+  assert.ok(fetchCalls.some((c) => c.url === 'dsh-exchange/api/backup/stop' && c.method === 'POST'))
+
+  // Second poll returns running: false -> interval cleaned up
+  await intervals[0].fn()
+  const finishedTree = renderPanel()
+  assert.equal(intervals[0].active, false, 'polling interval must be cleared when backup finishes')
+  assert.ok(clearedIntervals.includes(intervals[0].id))
+  assert.ok(collectNodes(finishedTree, (n) => n.props?.['data-testid'] === 'dsh-ex-backup-start-btn').length === 1)
+
+  // Emergency Lock disables Back Up Now
+  const lockBtn = collectNodes(finishedTree, (n) => n.type === 'button' && collectText(n) === 'Lock All Access')[0]
+  await lockBtn.props.onClick()
+  const lockedTree = renderPanel()
+  const lockedStartBtn = collectNodes(lockedTree, (n) => n.props?.['data-testid'] === 'dsh-ex-backup-start-btn')[0]
+  assert.equal(lockedStartBtn.props.disabled, true)
+
+  // Activity History tab renders save_email cleanly with ZH label, filename, and size
+  const historyTabBtn = collectNodes(lockedTree, (n) => n.props?.role === 'tab')[1]
+  await historyTabBtn.props.onClick()
+  const historyTreeZh = renderPanel(zhT)
+  const historyTextZh = collectText(historyTreeZh)
+  assert.match(historyTextZh, /保存邮件原件/)
+  assert.match(historyTextZh, /2026-12-10_Quarterly-Report\.eml/)
+  assert.match(historyTextZh, /4\.0 KB/)
+
+  // Unmount cleanup
+  for (const eff of effects) {
+    if (typeof eff.cleanup === 'function') eff.cleanup()
+  }
 })

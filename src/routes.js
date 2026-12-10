@@ -1,15 +1,19 @@
 import { dirname, join } from 'node:path'
 import { createActivityLogger, readActivityHistory } from './activity.js'
+import { createBackupController } from './backup/scheduler.js'
 import { ERROR_CODES, ExchangeError } from './errors.js'
 import { createEwsClient, mapEwsError } from './ews/connection.js'
 import { fetchMailFolders } from './ews/folders.js'
 import {
   clearPassword,
+  defaultBackupDir,
   defaultState,
   describePassword,
   getPassword,
+  normalizeBackupState,
   readState,
   setPassword,
+  validateBackupDir,
   validateServerUrl,
   writeState,
 } from './state.js'
@@ -24,6 +28,9 @@ export const ROUTE_PATHS = Object.freeze({
   historyClear: '/dsh-exchange/api/history/clear',
   updateCheck: '/dsh-exchange/api/update/check',
   updateApply: '/dsh-exchange/api/update/apply',
+  backupStatus: '/dsh-exchange/api/backup/status',
+  backupStart: '/dsh-exchange/api/backup/start',
+  backupStop: '/dsh-exchange/api/backup/stop',
 })
 
 const MAX_BODY_BYTES = 64 * 1024
@@ -117,7 +124,13 @@ function httpStatusForError(err) {
     if (err.code === ERROR_CODES.PERM_001) return 403
     if (err.code === ERROR_CODES.RATE_001) return 429
     if (err.code === ERROR_CODES.NET_001) {
-      if (err.details?.protocol || err.details?.serverUrl !== undefined) return 400
+      if (
+        err.details?.protocol ||
+        err.details?.serverUrl !== undefined ||
+        err.details?.backupDir !== undefined
+      ) {
+        return 400
+      }
       return 502
     }
   }
@@ -135,6 +148,8 @@ export function registerExchangeRoutes(
     clientFactory = createEwsClient,
     updateFetchFn = globalThis.fetch,
     pluginVersion = readCurrentPluginVersion(),
+    backupController,
+    nowFn = () => new Date(),
   },
 ) {
   const webServer = getService(ctx, 'webServer')
@@ -148,6 +163,17 @@ export function registerExchangeRoutes(
     env,
     fetchFn: updateFetchFn,
     currentVersionFn: () => pluginVersion,
+  })
+  const ownsBackupController = !backupController
+  const controller = backupController ?? createBackupController({
+    ctx,
+    config,
+    statePath,
+    statusPath: join(dirname(statePath), 'backup-status.json'),
+    auditPath,
+    env,
+    clientFactory,
+    nowFn,
   })
   const disposers = []
 
@@ -173,9 +199,10 @@ export function registerExchangeRoutes(
         return
       }
       try {
-        const [state, passDesc] = await Promise.all([
+        const [state, passDesc, backupStatus] = await Promise.all([
           readState(statePath),
           describePassword(ctx, env),
+          controller.getSnapshot(),
         ])
         sendJson(res, 200, {
           ok: true,
@@ -185,11 +212,15 @@ export function registerExchangeRoutes(
           account: state.account,
           access: state.access,
           ui: state.ui,
+          backup: state.backup,
+          defaultBackupDir: defaultBackupDir(),
+          backupStatus,
           passwordSet: passDesc.configured,
           passwordSource: passDesc.source,
           limits: {
             max_search_results: config.maxSearchResults,
             max_attachment_mb: config.maxAttachmentMb,
+            max_email_export_mb: config.maxEmailExportMb ?? 50,
             max_body_chars: config.maxBodyChars,
             request_timeout_seconds: config.requestTimeoutSeconds,
             explicit_prefix: config.explicitPrefix,
@@ -288,6 +319,7 @@ export function registerExchangeRoutes(
             account: current.account,
             access: def.access,
             ui: current.ui,
+            backup: current.backup,
           }
         } else {
           const nextAccount = {
@@ -329,11 +361,38 @@ export function registerExchangeRoutes(
               : current.ui.lastSeenVersion,
           }
 
+          let nextBackup = current.backup
+          if (body.backup && typeof body.backup === 'object' && !Array.isArray(body.backup)) {
+            const resolvedDir = body.backup.dir !== undefined
+              ? validateBackupDir(body.backup.dir)
+              : current.backup.dir
+            const candidate = normalizeBackupState({
+              dir: resolvedDir,
+              range: body.backup.range !== undefined ? body.backup.range : current.backup.range,
+              schedule: body.backup.schedule !== undefined ? body.backup.schedule : current.backup.schedule,
+              time: body.backup.time !== undefined ? body.backup.time : current.backup.time,
+              dayOfWeek: body.backup.dayOfWeek !== undefined ? body.backup.dayOfWeek : current.backup.dayOfWeek,
+              scheduleUpdatedAt: current.backup.scheduleUpdatedAt,
+            })
+            const scheduleChanged =
+              candidate.schedule !== current.backup.schedule ||
+              candidate.time !== current.backup.time ||
+              candidate.dayOfWeek !== current.backup.dayOfWeek
+            if (scheduleChanged) {
+              const nowRaw = nowFn()
+              const nowDate = nowRaw instanceof Date ? nowRaw : new Date(nowRaw)
+              nextBackup = { ...candidate, scheduleUpdatedAt: nowDate.toISOString() }
+            } else {
+              nextBackup = candidate
+            }
+          }
+
           nextState = {
             version: current.version,
             account: nextAccount,
             access: nextAccess,
             ui: nextUi,
+            backup: nextBackup,
           }
         }
 
@@ -344,10 +403,14 @@ export function registerExchangeRoutes(
         }
 
         const saved = await writeState(statePath, nextState)
-        const passDesc = await describePassword(ctx, env)
+        const [passDesc, backupStatus] = await Promise.all([
+          describePassword(ctx, env),
+          controller.getSnapshot(),
+        ])
         sendJson(res, 200, {
           ok: true,
           state: saved,
+          backupStatus,
           passwordSet: passDesc.configured,
           passwordSource: passDesc.source,
         })
@@ -491,9 +554,112 @@ export function registerExchangeRoutes(
     },
   })
 
+  // 8. GET /dsh-exchange/api/backup/status
+  registerRoute('dsh-exchange: GET /dsh-exchange/api/backup/status', {
+    kind: 'exact',
+    path: ROUTE_PATHS.backupStatus,
+    async handler(req, res) {
+      if (checkTrustFence(ctx, req, res)) return
+      if (req.method !== 'GET') {
+        sendMethodNotAllowed(res, 'GET')
+        return
+      }
+      try {
+        const snapshot = await controller.getSnapshot()
+        sendJson(res, 200, {
+          ok: true,
+          ...snapshot,
+        })
+      } catch (err) {
+        const mapped = err instanceof ExchangeError ? err : mapEwsError(err)
+        sendJson(res, httpStatusForError(mapped), {
+          ok: false,
+          error: mapped.code,
+          message: mapped.message,
+          details: mapped.details,
+        })
+      }
+    },
+  })
+
+  // 9. POST /dsh-exchange/api/backup/start
+  registerRoute('dsh-exchange: POST /dsh-exchange/api/backup/start', {
+    kind: 'exact',
+    path: ROUTE_PATHS.backupStart,
+    async handler(req, res) {
+      if (checkTrustFence(ctx, req, res)) return
+      if (req.method !== 'POST') {
+        sendMethodNotAllowed(res, 'POST')
+        return
+      }
+      const body = await readBoundedJsonBody(req, res)
+      if (!body) return
+      try {
+        const result = await controller.startManual()
+        if (!result.accepted) {
+          sendJson(res, result.statusCode ?? 400, {
+            ok: false,
+            error: result.error,
+            message: result.message,
+          })
+          return
+        }
+        const snapshot = await controller.getSnapshot()
+        sendJson(res, result.statusCode ?? 202, {
+          ok: true,
+          accepted: true,
+          ...snapshot,
+        })
+      } catch (err) {
+        const mapped = err instanceof ExchangeError ? err : mapEwsError(err)
+        sendJson(res, httpStatusForError(mapped), {
+          ok: false,
+          error: mapped.code,
+          message: mapped.message,
+          details: mapped.details,
+        })
+      }
+    },
+  })
+
+  // 10. POST /dsh-exchange/api/backup/stop
+  registerRoute('dsh-exchange: POST /dsh-exchange/api/backup/stop', {
+    kind: 'exact',
+    path: ROUTE_PATHS.backupStop,
+    async handler(req, res) {
+      if (checkTrustFence(ctx, req, res)) return
+      if (req.method !== 'POST') {
+        sendMethodNotAllowed(res, 'POST')
+        return
+      }
+      const body = await readBoundedJsonBody(req, res)
+      if (!body) return
+      try {
+        const result = controller.stop()
+        const snapshot = await controller.getSnapshot()
+        sendJson(res, 200, {
+          ok: true,
+          stopping: Boolean(result.stopping),
+          ...snapshot,
+        })
+      } catch (err) {
+        const mapped = err instanceof ExchangeError ? err : mapEwsError(err)
+        sendJson(res, httpStatusForError(mapped), {
+          ok: false,
+          error: mapped.code,
+          message: mapped.message,
+          details: mapped.details,
+        })
+      }
+    },
+  })
+
   return () => {
     for (const dispose of disposers.splice(0)) {
       try { dispose() } catch {}
+    }
+    if (ownsBackupController) {
+      try { controller.dispose() } catch {}
     }
   }
 }

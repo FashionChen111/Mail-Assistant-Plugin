@@ -41,6 +41,18 @@
       },
       "versions": [
         {
+          "version": "2.3.0",
+          "publishTimestamp": 1796949580,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/FashionChen111/Mail-Assistant-Plugin",
+            "commit": "e825a7af24d796cf820dfaebc5669fe52fa9637d"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.3 <0.3.0"
+          }
+        },
+        {
           "version": "2.2.0",
           "publishTimestamp": 1796271663,
           "source": {

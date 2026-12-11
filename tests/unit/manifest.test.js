@@ -10,7 +10,7 @@ test('package.json declares valid DSH 0.2.2-rc.3 bundle and client manifest', as
   assert.equal(pkg.name, '@local/dsh-exchange')
   assert.equal(pkg.license, 'MIT')
   assert.ok(pkg.files.includes('LICENSE'))
-  assert.equal(pkg.version, '2.2.0')
+  assert.equal(pkg.version, '2.3.0')
   assert.equal(pkg.type, 'module')
   assert.equal(pkg.engines.dsh, '>=0.2.2-rc.3 <0.3.0')
   assert.equal(pkg.dependencies, undefined)

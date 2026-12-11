@@ -33,7 +33,7 @@
 
 | 目标 DSH 版本 | 对应分支 | Node.js 要求 | Tag 与说明 |
 | :--- | :--- | :--- | :--- |
-| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) / [`0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.2-rc3) | `^22.19.0 \|\| >=24` | `v2.2.0` — `main` 为主力开发主干；`0.2.2-rc3` 锁定 `0.2.2-rc.3` 兼容版本（预打包 EWS，零运行时外部依赖） |
+| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) / [`0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.2-rc3) | `^22.19.0 \|\| >=24` | `v2.3.0` — `main` 为主力开发主干；`0.2.2-rc3` 锁定 `0.2.2-rc.3` 兼容版本（预打包 EWS，零运行时外部依赖） |
 | **`0.2.3-alpha.2`** | [`0.2.3-alpha.2`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.3-alpha.2) | `^24.22.3 \|\| >=26.13.1` | `v1.4.1-dsh-0.2.3-alpha.2` — 面向 DSH `0.2.3-alpha.2` 的适配分支（Cordis 4.2 alpha、宿主路由认证、预打包 EWS） |
 
 > **克隆后切换对应分支：**
@@ -87,14 +87,14 @@
 
 ### 方式一：通过 GitHub Release 插件包安装（推荐）
 
-前往 [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) 下载 `Mail-Assistant-DSH-0.2.2-rc.3-v2.2.0.tgz`（或在本地执行 `npm run pack:release` 生成），然后按以下任一方式安装：
+前往 [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) 下载 `Mail-Assistant-DSH-0.2.2-rc.3-v2.3.0.tgz`（或在本地执行 `npm run pack:release` 生成），然后按以下任一方式安装：
 
 #### 1. 通过 DSH Web 端图形界面安装（推荐）
 
 1. 打开 DSH 左上角 **插件 → 添加插件**。
 2. 在插件包名/路径输入框中填入该 `.tgz` 文件的**完整绝对路径**，例如：
    ```text
-   /Users/<你的用户名>/Downloads/Mail-Assistant-DSH-0.2.2-rc.3-v2.2.0.tgz
+   /Users/<你的用户名>/Downloads/Mail-Assistant-DSH-0.2.2-rc.3-v2.3.0.tgz
    ```
    > **注意**：请勿使用 `~/` 简写（如 `~/Downloads/...`）。Web 端输入框不会自动展开 `~`，以 `~/` 开头会被当成 npm 包名校验并提示 `not a package name the registry accepts`。
 3. 下方的 **安装源** 保持默认（**npm 官方源** 或 **中国大陆镜像源**）即可，**不要切换到「自定义地址」**——本插件已预打包 EWS，运行时外部 npm 依赖为 0，安装时无需从远程源拉取依赖。
@@ -103,7 +103,7 @@
 #### 2. 通过命令行安装
 
 ```bash
-dsh plugin --profile <你的profile名称> add /path/to/Mail-Assistant-DSH-0.2.2-rc.3-v2.2.0.tgz
+dsh plugin --profile <你的profile名称> add /path/to/Mail-Assistant-DSH-0.2.2-rc.3-v2.3.0.tgz
 ```
 
 > 说明：使用 `.tgz` 安装同样会在面板内显示当前版本、检查最新版本并提供可一键复制的锁定 Commit Git 地址及 GitHub Releases 跳转链接；如需开启**面板内原生一键热更新**，请使用下方「方式二」。

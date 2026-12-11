@@ -15,6 +15,7 @@ import {
   readBackupStatus,
   writeBackupStatus,
 } from '../../src/backup/scheduler.js'
+import { createBackupHistoryLogger, readBackupHistory } from '../../src/backup/history.js'
 
 function localDate(year, month, day, hour = 0, minute = 0, second = 0) {
   return new Date(year, month - 1, day, hour, minute, second, 0)
@@ -277,7 +278,7 @@ test('scheduleUpdatedAt guard, startup missed-window catch-up, and NET_001 vs AU
     })
     assert.equal((await controller.tickScheduled()).triggered, true)
     st = await readBackupStatus(statusPath)
-    assert.equal(st.lastOutcome, 'error')
+    assert.equal(st.lastOutcome, 'denied')
     assert.equal(st.lastErrorCode, ERROR_CODES.PERM_001)
     assert.equal(st.lastScheduledSlot, '2026-12-15@02:00')
     assert.equal(st.retryCount, 0)
@@ -1131,6 +1132,136 @@ test('same-day schedule edit after earlier slot ran or exhausted retries trigger
     })
     now = localDate(2026, 12, 19, 15, 0)
     assert.equal((await controller.tickScheduled()).triggered, true)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('createBackupController appends full runs to backup-history.jsonl (incl. foldersScanned, range, PERM_001 denied) and clear() preserves schedule slots', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-sched-hist-'))
+  try {
+    const statePath = join(dir, 'state.json')
+    const statusPath = join(dir, 'backup-status.json')
+    const auditPath = join(dir, 'audit.jsonl')
+    const activityPath = join(dir, 'activity.jsonl')
+    const backupHistoryPath = join(dir, 'backup-history.jsonl')
+    const backupDir = join(dir, 'backups')
+
+    let now = localDate(2026, 12, 11, 2, 0)
+    await writeState(statePath, {
+      account: {
+        serverUrl: 'https://exchange.company.com/EWS/Exchange.asmx',
+        email: 'me@company.com',
+        domain: 'CORP',
+        username: 'me',
+      },
+      access: { mode: 'blacklist', folders: [], emergencyLock: false },
+      backup: {
+        dir: backupDir,
+        range: '90d',
+        schedule: 'daily',
+        time: '02:00',
+        dayOfWeek: 0,
+        scheduleUpdatedAt: localDate(2026, 12, 10, 10, 0).toISOString(),
+      },
+    })
+
+    const mimeBuf = Buffer.from('From: a@corp\r\nSubject: First\r\n\r\nhello')
+    let ewsImpl = makeFakeBackupEws({
+      pagesByFolder: {
+        'f-inbox': [{
+          offset: 0,
+          items: [{
+            id: 'm1',
+            parentFolderId: 'f-inbox',
+            subject: 'First message',
+            receivedTime: '2026-12-10T12:00:00.000Z',
+            internetMessageId: '<m1@corp>',
+            size: mimeBuf.byteLength,
+          }],
+        }],
+      },
+      mimesById: {
+        m1: {
+          id: 'm1',
+          parentFolderId: 'f-inbox',
+          subject: 'First message',
+          receivedTime: '2026-12-10T12:00:00.000Z',
+          internetMessageId: '<m1@corp>',
+          size: mimeBuf.byteLength,
+          mimeBuffer: mimeBuf,
+        },
+      },
+    })
+
+    const controller = createBackupController({
+      ctx: {},
+      config: { maxEmailExportBytes: 50 * 1024 * 1024, requestTimeoutMs: 5000 },
+      statePath,
+      statusPath,
+      auditPath,
+      backupHistoryPath,
+      clientFactory: () => ewsImpl,
+      getPasswordFn: async () => 'secret',
+      nowFn: () => now,
+    })
+
+    // 1. Scheduled run succeeds
+    assert.equal((await controller.tickScheduled()).triggered, true)
+
+    // 2. Manual run with mid-run emergencyLock -> PERM_001 -> outcome: 'denied'
+    now = localDate(2026, 12, 11, 3, 0)
+    ewsImpl = makeFakeBackupEws({
+      onFindFolders: async () => {
+        const cur = await readState(statePath)
+        await writeState(statePath, {
+          ...cur,
+          access: { ...cur.access, emergencyLock: true },
+        })
+      },
+    })
+    const startRes = await controller.startManual()
+    assert.equal(startRes.accepted, true)
+    // Wait until run settles
+    for (let i = 0; i < 50; i++) {
+      if (!(await controller.getSnapshot()).running) break
+      await new Promise((r) => setTimeout(r, 10))
+    }
+
+    // backup-history.jsonl exists with 0600 mode and 2 distinct runs; activity.jsonl still absent
+    assert.equal((await stat(backupHistoryPath)).mode & 0o777, 0o600)
+    await assert.rejects(() => access(activityPath), /ENOENT/)
+
+    const hist = await readBackupHistory({ backupHistoryPath, auditPath })
+    assert.equal(hist.total, 2)
+    assert.equal(hist.items[0].trigger, 'manual')
+    assert.equal(hist.items[0].outcome, 'denied')
+    assert.equal(hist.items[0].errorCode, ERROR_CODES.PERM_001)
+    assert.equal(hist.items[0].range, '90d')
+    assert.equal(hist.items[0].backupDir, backupDir)
+    assert.equal(hist.items[0].source, 'backup')
+
+    assert.equal(hist.items[1].trigger, 'scheduled')
+    assert.equal(hist.items[1].outcome, 'ok')
+    assert.equal(hist.items[1].savedCount, 1)
+    assert.equal(hist.items[1].foldersScanned, 1)
+    assert.equal(hist.items[1].range, '90d')
+    assert.equal(hist.items[1].backupDir, backupDir)
+    assert.equal(hist.items[1].source, 'backup')
+
+    // Clearing backup history must NOT disturb backup-status.json or cause duplicate scheduled run in same slot
+    const statusBeforeClear = await readBackupStatus(statusPath)
+    assert.equal(statusBeforeClear.lastScheduledSlot, '2026-12-11@02:00')
+    await createBackupHistoryLogger(backupHistoryPath, { auditPath }).clear()
+    assert.equal((await readBackupHistory({ backupHistoryPath, auditPath })).total, 0)
+    const statusAfterClear = await readBackupStatus(statusPath)
+    assert.deepEqual(statusAfterClear, statusBeforeClear)
+
+    // Unlock and re-tick on same day -> must still see already_ran_slot
+    const cur = await readState(statePath)
+    await writeState(statePath, { ...cur, access: { ...cur.access, emergencyLock: false } })
+    now = localDate(2026, 12, 11, 4, 0)
+    assert.deepEqual(await controller.tickScheduled(), { triggered: false, reason: 'already_ran_slot' })
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

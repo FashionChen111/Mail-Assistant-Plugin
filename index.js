@@ -13,6 +13,7 @@ export async function apply(ctx, rawConfig = {}) {
   const config = resolveConfig(rawConfig)
   const statePath = join(config.dataDir, 'state.json')
   const statusPath = join(config.dataDir, 'backup-status.json')
+  const backupHistoryPath = join(config.dataDir, 'backup-history.jsonl')
   const auditPath = join(config.dataDir, 'audit.jsonl')
   const activityPath = join(config.dataDir, 'activity.jsonl')
 
@@ -40,12 +41,14 @@ export async function apply(ctx, rawConfig = {}) {
       statePath,
       statusPath,
       auditPath,
+      backupHistoryPath,
     })
     const stopScheduler = backupController.startScheduler()
     const disposeRoutes = registerExchangeRoutes(webCtx, {
       statePath,
       auditPath,
       activityPath,
+      backupHistoryPath,
       config,
       backupController,
     })

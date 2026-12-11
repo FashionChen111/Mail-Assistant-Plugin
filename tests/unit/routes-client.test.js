@@ -1275,6 +1275,38 @@ test('client.js renders Configuration/Activity History tabs, formats all activit
         }
         return { ok: true, status: 200, async text() { return JSON.stringify({ ok: true, clearedAt: '2026-11-26T02:10:00.000Z' }) } }
       }
+      if (String(url).startsWith('dsh-exchange/api/backup/history/clear') && method === 'POST') {
+        backupHistoryCleared = true
+        return {
+          ok: true,
+          status: 200,
+          async text() {
+            return JSON.stringify({ ok: true, clearedAt: '2026-12-11T10:00:00.000Z' })
+          },
+        }
+      }
+      if (String(url).startsWith('dsh-exchange/api/backup/history') && method === 'GET') {
+        if (backupHistoryForce404) {
+          return { ok: false, status: 404, async text() { return '{}' } }
+        }
+        const items = backupHistoryCleared ? [] : backupHistoryItems
+        return {
+          ok: true,
+          status: 200,
+          async text() {
+            return JSON.stringify({
+              ok: true,
+              items,
+              total: items.length,
+              unfilteredTotal: items.length,
+              hasMore: !backupHistoryCleared,
+              stats: backupHistoryCleared
+                ? { totalRuns: 0, totalSaved: 0, totalBytes: 0, issueRuns: 0, manualRuns: 0, scheduledRuns: 0 }
+                : { totalRuns: 3, totalSaved: 25, totalBytes: 30720, issueRuns: 2, manualRuns: 1, scheduledRuns: 1 },
+            })
+          },
+        }
+      }
       if (String(url).startsWith('dsh-exchange/api/history')) {
         return {
           ok: historyResponse.ok,
@@ -1548,7 +1580,7 @@ test('client.js renders Configuration/Activity History tabs, formats all activit
 
   const initialTree = renderPanel()
   const tabs = collectNodes(initialTree, (n) => n.props?.role === 'tab')
-  assert.equal(tabs.length, 2, 'must render Configuration and Activity History tabs')
+  assert.equal(tabs.length, 3, 'must render Configuration, Activity History, and Backup History tabs')
   assert.equal(tabs[0].props['aria-selected'], true)
   assert.equal(tabs[1].props['aria-selected'], false)
 
@@ -2079,7 +2111,7 @@ test('HTTP backup routes enforce trust fence, method/content-type/size/no-store 
   }
 })
 
-test('client.js keeps 2 tabs, renders compact Local Backup card with save/start/stop/poll, and formats save_email in Activity History', async () => {
+test('client.js renders 3 tabs including compact Local Backup card with save/start/stop/poll, Backup History tab, and formats save_email in Activity History', async () => {
   const clientCode = await readFile(resolve(import.meta.dirname, '../../client.js'), 'utf8')
 
   const fetchCalls = []
@@ -2119,6 +2151,7 @@ test('client.js keeps 2 tabs, renders compact Local Backup card with save/start/
     },
     passwordSet: true,
     passwordSource: 'credentials',
+    backupHistoryCount: 3,
     limits: {
       max_search_results: 100,
       max_attachment_mb: 25,
@@ -2193,6 +2226,67 @@ test('client.js keeps 2 tabs, renders compact Local Backup card with save/start/
   let nextIntervalId = 1
   const clearedIntervals = []
   let loaded = null
+  let backupHistoryCleared = false
+  let backupHistoryForce404 = false
+  const backupHistoryItems = [
+    {
+      id: 'bh-1',
+      ts: '2026-12-11T02:00:42.000Z',
+      startedAt: '2026-12-11T02:00:00.000Z',
+      elapsedMs: 42000,
+      trigger: 'scheduled',
+      outcome: 'partial',
+      errorCode: 'PARTIAL',
+      errorMessage: '',
+      range: '90d',
+      backupDir: '/Users/alice/Mail-Assistant-Backup',
+      savedCount: 18,
+      skippedCount: 120,
+      failedCount: 1,
+      totalBytes: 20480,
+      foldersScanned: 6,
+      failures: [{ emailId: 'big-1', folder: 'Inbox', code: 'ATT_001', message: 'Exceeds 50 MiB limit' }],
+      source: 'backup',
+    },
+    {
+      id: 'bh-2',
+      ts: '2026-12-10T10:00:00.000Z',
+      startedAt: '2026-12-10T09:59:59.000Z',
+      elapsedMs: 1200,
+      trigger: 'manual',
+      outcome: 'denied',
+      errorCode: 'PERM_001',
+      errorMessage: 'Emergency lock enabled',
+      range: 'all',
+      backupDir: '/Users/alice/Mail-Assistant-Backup',
+      savedCount: 0,
+      skippedCount: 0,
+      failedCount: 0,
+      totalBytes: 0,
+      foldersScanned: 0,
+      failures: [],
+      source: 'backup',
+    },
+    {
+      id: 'audit-backup-1',
+      ts: '2026-12-09T02:00:00.000Z',
+      startedAt: '',
+      elapsedMs: 65000,
+      trigger: '',
+      outcome: 'ok',
+      errorCode: null,
+      errorMessage: '',
+      range: '',
+      backupDir: '',
+      savedCount: 7,
+      skippedCount: 0,
+      failedCount: 0,
+      totalBytes: 10240,
+      foldersScanned: 0,
+      failures: [],
+      source: 'audit',
+    },
+  ]
 
   const sandbox = {
     window: {
@@ -2293,6 +2387,38 @@ test('client.js keeps 2 tabs, renders compact Local Backup card with save/start/
               startedAt: '2026-12-10T10:00:00.000Z',
               lastRun: statusPayload.backupStatus.lastRun,
               nextScheduledAt: null,
+            })
+          },
+        }
+      }
+      if (String(url).startsWith('dsh-exchange/api/backup/history/clear') && method === 'POST') {
+        backupHistoryCleared = true
+        return {
+          ok: true,
+          status: 200,
+          async text() {
+            return JSON.stringify({ ok: true, clearedAt: '2026-12-11T10:00:00.000Z' })
+          },
+        }
+      }
+      if (String(url).startsWith('dsh-exchange/api/backup/history') && method === 'GET') {
+        if (backupHistoryForce404) {
+          return { ok: false, status: 404, async text() { return '{}' } }
+        }
+        const items = backupHistoryCleared ? [] : backupHistoryItems
+        return {
+          ok: true,
+          status: 200,
+          async text() {
+            return JSON.stringify({
+              ok: true,
+              items,
+              total: items.length,
+              unfilteredTotal: items.length,
+              hasMore: !backupHistoryCleared,
+              stats: backupHistoryCleared
+                ? { totalRuns: 0, totalSaved: 0, totalBytes: 0, issueRuns: 0, manualRuns: 0, scheduledRuns: 0 }
+                : { totalRuns: 3, totalSaved: 25, totalBytes: 30720, issueRuns: 2, manualRuns: 1, scheduledRuns: 1 },
             })
           },
         }
@@ -2487,9 +2613,11 @@ test('client.js keeps 2 tabs, renders compact Local Backup card with save/start/
   await new Promise((r) => setTimeout(r, 20))
   const hydratedTree = renderPanel()
 
-  // Strictly 2 tabs only
+  // 3 tabs: Configuration, Activity History, Backup History (with count badge)
   const tabs = collectNodes(hydratedTree, (n) => n.props?.role === 'tab')
-  assert.equal(tabs.length, 2)
+  assert.equal(tabs.length, 3)
+  assert.match(collectText(tabs[2]), /Backup History/)
+  assert.match(collectText(tabs[2]), /3/)
 
   // Verify limitsSummary renders max_email_export_mb
   assert.match(collectText(hydratedTree), /75\s*MiB/)
@@ -2584,12 +2712,15 @@ test('client.js keeps 2 tabs, renders compact Local Backup card with save/start/
   await collectNodes(polledTree, (n) => n.props?.['data-testid'] === 'dsh-ex-backup-stop-btn')[0].props.onClick()
   assert.ok(fetchCalls.some((c) => c.url === 'dsh-exchange/api/backup/stop' && c.method === 'POST'))
 
-  // Second poll returns running: false -> interval cleaned up
+  // Second poll returns running: false -> interval cleaned up AND triggers silent backup-history refresh
+  const bhCallsBeforeFinish = fetchCalls.filter((c) => String(c.url).startsWith('dsh-exchange/api/backup/history') && c.method === 'GET').length
   await intervals[0].fn()
   const finishedTree = renderPanel()
   assert.equal(intervals[0].active, false, 'polling interval must be cleared when backup finishes')
   assert.ok(clearedIntervals.includes(intervals[0].id))
   assert.ok(collectNodes(finishedTree, (n) => n.props?.['data-testid'] === 'dsh-ex-backup-start-btn').length === 1)
+  const bhCallsAfterFinish = fetchCalls.filter((c) => String(c.url).startsWith('dsh-exchange/api/backup/history') && c.method === 'GET').length
+  assert.ok(bhCallsAfterFinish > bhCallsBeforeFinish, 'backup completion transition must refresh backup history silently')
 
   // Unsaved backupRange edit disables Back Up Now until saved
   collectNodes(finishedTree, (n) => n.props?.id === 'dsh-ex-backup-range')[0].props.onChange({ target: { value: '90d' } })
@@ -2647,8 +2778,227 @@ test('client.js keeps 2 tabs, renders compact Local Backup card with save/start/
   assert.match(historyTextZh, /2026-12-10_Quarterly-Report\.eml/)
   assert.match(historyTextZh, /4\.0 KB/)
 
+  // Switch back to Configuration and click View History shortcut button in Local Backup card
+  await collectNodes(historyTreeZh, (n) => n.props?.role === 'tab')[0].props.onClick()
+  const settingsBackTree = renderPanel()
+  const viewHistoryBtn = collectNodes(settingsBackTree, (n) => n.props?.['data-testid'] === 'dsh-ex-backup-view-history-btn')[0]
+  assert.ok(viewHistoryBtn, 'Local Backup card must render View History shortcut button')
+  await viewHistoryBtn.props.onClick()
+  const bhTree = renderPanel()
+  const bhPanel = collectNodes(bhTree, (n) => n.props?.id === 'dsh-ex-tabpanel-backup-history')[0]
+  assert.ok(bhPanel, 'Backup History tabpanel must render when active')
+  const bhText = collectText(bhPanel)
+  assert.match(bhText, /Backup History/)
+  assert.match(bhText, /Total Runs/)
+  assert.match(bhText, /25/)
+  assert.match(bhText, /30\.0 KB/)
+  assert.match(bhText, /Blocked/)
+  assert.match(bhText, /Audit log/)
+  assert.match(bhText, /ATT_001/)
+  assert.match(bhText, /Exceeds 50 MiB limit/)
+  // 6 filter chips + Load More button
+  const bhChips = collectNodes(bhPanel, (n) => n.type === 'button' && typeof n.props?.className === 'string' && n.props.className.includes('dsh-ex-chip'))
+  assert.equal(bhChips.length, 6)
+  assert.ok(collectNodes(bhPanel, (n) => n.props?.['data-testid'] === 'dsh-ex-backup-history-load-more-btn').length === 1)
+
+  // Filter click passes filter query param
+  await bhChips[2].props.onClick()
+  assert.ok(fetchCalls.some((c) => String(c.url).includes('dsh-exchange/api/backup/history') && String(c.url).includes('filter=scheduled')))
+
+  // 2-step Clear History calls POST /api/backup/history/clear
+  const clearBhBtn = collectNodes(renderPanel(), (n) => n.props?.['data-testid'] === 'dsh-ex-backup-history-clear-btn')[0]
+  assert.ok(clearBhBtn)
+  clearBhBtn.props.onClick()
+  const confirmBhTree = renderPanel()
+  const confirmBhBtn = collectNodes(confirmBhTree, (n) => n.props?.['data-testid'] === 'dsh-ex-backup-history-clear-confirm')[0]
+  assert.ok(confirmBhBtn)
+  await confirmBhBtn.props.onClick()
+  assert.ok(fetchCalls.some((c) => c.url === 'dsh-exchange/api/backup/history/clear' && c.method === 'POST'))
+
+  // 404 fallback renders restart notice cleanly without throwing
+  backupHistoryForce404 = true
+  const refreshBhBtn = collectNodes(renderPanel(), (n) => n.props?.['data-testid'] === 'dsh-ex-backup-history-refresh-btn')[0]
+  await refreshBhBtn.props.onClick()
+  const tree404 = renderPanel()
+  assert.match(collectText(collectNodes(tree404, (n) => n.props?.id === 'dsh-ex-tabpanel-backup-history')[0]), /404|Restart DSH/i)
+
   // Unmount cleanup
   for (const eff of effects) {
     if (typeof eff.cleanup === 'function') eff.cleanup()
+  }
+})
+
+test('HTTP backup history routes enforce trust fence, method/content-type/size/no-store guards, legacy audit merge, and non-destructive clear', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-ex-bhist-routes-'))
+  try {
+    const statePath = join(dir, 'state.json')
+    const auditPath = join(dir, 'audit.jsonl')
+    const statusPath = join(dir, 'backup-status.json')
+    const backupHistoryPath = join(dir, 'backup-history.jsonl')
+    const routes = new Map()
+    let rejectCode = undefined
+
+    const { createAuditLogger } = await import('../../src/security/audit.js')
+    const { createBackupHistoryLogger } = await import('../../src/backup/history.js')
+    const { writeBackupStatus, readBackupStatus } = await import('../../src/backup/scheduler.js')
+
+    await writeBackupStatus(statusPath, {
+      lastRunAt: '2026-12-11T02:00:10.000Z',
+      lastTrigger: 'scheduled',
+      lastOutcome: 'ok',
+      savedCount: 8,
+      lastScheduledSlot: '2026-12-11@02:00',
+    })
+    const audit = createAuditLogger(auditPath)
+    await audit.log({ ts: '2026-12-10T02:00:00.000Z', action: 'local_backup', outcome: 'ok', count: 4, elapsedMs: 800 })
+    const histLogger = createBackupHistoryLogger(backupHistoryPath, { auditPath })
+    await histLogger.log({
+      ts: '2026-12-11T02:00:10.000Z',
+      startedAt: '2026-12-11T02:00:00.000Z',
+      elapsedMs: 10000,
+      trigger: 'scheduled',
+      outcome: 'partial',
+      errorCode: 'PARTIAL',
+      range: '90d',
+      backupDir: join(dir, 'backups'),
+      savedCount: 8,
+      skippedCount: 2,
+      failedCount: 1,
+      totalBytes: 4096,
+      foldersScanned: 3,
+      failures: [{ emailId: 'e1', folder: '收件箱', code: 'ATT_001', message: 'Too large' }],
+    })
+
+    const ctx = {
+      webServer: {
+        register(route) {
+          routes.set(route.path, route)
+          return () => routes.delete(route.path)
+        },
+      },
+      connection: { requestRejection() { return rejectCode } },
+      credentials: {
+        async readRecord() { return undefined },
+        async describeRecord() { return { configured: false } },
+      },
+      effect(fn) {
+        const d = fn()
+        return () => { if (typeof d === 'function') d() }
+      },
+    }
+
+    registerExchangeRoutes(ctx, {
+      statePath,
+      auditPath,
+      backupHistoryPath,
+      config: {
+        maxSearchResults: 100,
+        maxAttachmentMb: 25,
+        maxEmailExportMb: 50,
+        maxBodyChars: 20000,
+        requestTimeoutSeconds: 30,
+        requestTimeoutMs: 30000,
+        explicitPrefix: '@mail',
+      },
+      env: {},
+    })
+
+    assert.equal(routes.has(ROUTE_PATHS.backupHistory), true)
+    assert.equal(routes.has(ROUTE_PATHS.backupHistoryClear), true)
+
+    // Trust fence 403
+    rejectCode = 403
+    for (const [path, method] of [[ROUTE_PATHS.backupHistory, 'GET'], [ROUTE_PATHS.backupHistoryClear, 'POST']]) {
+      const { req, res } = createMockReqRes({ method, url: path })
+      await routes.get(path).handler(req, res)
+      assert.equal(res._read().statusCode, 403)
+      assert.equal(res._read().headers['cache-control'], 'no-store')
+    }
+    rejectCode = undefined
+
+    // Method guards (405)
+    {
+      const { req, res } = createMockReqRes({ method: 'POST', url: ROUTE_PATHS.backupHistory })
+      await routes.get(ROUTE_PATHS.backupHistory).handler(req, res)
+      assert.equal(res._read().statusCode, 405)
+    }
+    {
+      const { req, res } = createMockReqRes({ method: 'GET', url: ROUTE_PATHS.backupHistoryClear })
+      await routes.get(ROUTE_PATHS.backupHistoryClear).handler(req, res)
+      assert.equal(res._read().statusCode, 405)
+    }
+
+    // Content-type (415) & oversized body (413) on clear
+    {
+      const { req, res } = createMockReqRes({ method: 'POST', url: ROUTE_PATHS.backupHistoryClear, headers: { 'content-type': 'text/plain' }, body: '{}' })
+      await routes.get(ROUTE_PATHS.backupHistoryClear).handler(req, res)
+      assert.equal(res._read().statusCode, 415)
+    }
+    {
+      const { req, res } = createMockReqRes({
+        method: 'POST',
+        url: ROUTE_PATHS.backupHistoryClear,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ pad: 'x'.repeat(70000) }),
+      })
+      await routes.get(ROUTE_PATHS.backupHistoryClear).handler(req, res)
+      assert.equal(res._read().statusCode, 413)
+    }
+
+    // GET /api/status returns backupHistoryCount === 2
+    {
+      const { req, res } = createMockReqRes({ method: 'GET', url: ROUTE_PATHS.status })
+      await routes.get(ROUTE_PATHS.status).handler(req, res)
+      const out = res._read()
+      assert.equal(out.statusCode, 200)
+      assert.equal(out.json.backupHistoryCount, 2)
+    }
+
+    // GET /api/backup/history merges audit + rich entry and supports filter/q
+    {
+      const { req, res } = createMockReqRes({ method: 'GET', url: `${ROUTE_PATHS.backupHistory}?limit=10&offset=0` })
+      await routes.get(ROUTE_PATHS.backupHistory).handler(req, res)
+      const out = res._read()
+      assert.equal(out.statusCode, 200)
+      assert.equal(out.headers['cache-control'], 'no-store')
+      assert.equal(out.json.total, 2)
+      assert.equal(out.json.stats.totalRuns, 2)
+      assert.equal(out.json.stats.totalSaved, 12)
+      assert.equal(out.json.items[0].source, 'backup')
+      assert.equal(out.json.items[1].source, 'audit')
+    }
+    {
+      const { req, res } = createMockReqRes({ method: 'GET', url: `${ROUTE_PATHS.backupHistory}?filter=partial&q=att_001` })
+      await routes.get(ROUTE_PATHS.backupHistory).handler(req, res)
+      const out = res._read()
+      assert.equal(out.statusCode, 200)
+      assert.equal(out.json.total, 1)
+    }
+
+    // POST /api/backup/history/clear hides visible records without touching audit.jsonl or backup-status.json
+    const auditBefore = await readFile(auditPath, 'utf8')
+    const statusBefore = await readBackupStatus(statusPath)
+    {
+      const { req, res } = createMockReqRes({
+        method: 'POST',
+        url: ROUTE_PATHS.backupHistoryClear,
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      })
+      await routes.get(ROUTE_PATHS.backupHistoryClear).handler(req, res)
+      const out = res._read()
+      assert.equal(out.statusCode, 200)
+      assert.equal(out.headers['cache-control'], 'no-store')
+      assert.ok(out.json.clearedAt)
+    }
+    {
+      const { req, res } = createMockReqRes({ method: 'GET', url: ROUTE_PATHS.backupHistory })
+      await routes.get(ROUTE_PATHS.backupHistory).handler(req, res)
+      assert.equal(res._read().json.total, 0)
+    }
+    assert.equal(await readFile(auditPath, 'utf8'), auditBefore)
+    assert.deepEqual(await readBackupStatus(statusPath), statusBefore)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
   }
 })

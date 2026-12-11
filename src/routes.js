@@ -1,5 +1,6 @@
 import { dirname, join } from 'node:path'
 import { createActivityLogger, readActivityHistory } from './activity.js'
+import { createBackupHistoryLogger, readBackupHistory } from './backup/history.js'
 import { createBackupController } from './backup/scheduler.js'
 import { ERROR_CODES, ExchangeError } from './errors.js'
 import { createEwsClient, mapEwsError } from './ews/connection.js'
@@ -31,6 +32,8 @@ export const ROUTE_PATHS = Object.freeze({
   backupStatus: '/dsh-exchange/api/backup/status',
   backupStart: '/dsh-exchange/api/backup/start',
   backupStop: '/dsh-exchange/api/backup/stop',
+  backupHistory: '/dsh-exchange/api/backup/history',
+  backupHistoryClear: '/dsh-exchange/api/backup/history/clear',
 })
 
 const MAX_BODY_BYTES = 64 * 1024
@@ -143,6 +146,7 @@ export function registerExchangeRoutes(
     statePath,
     auditPath = join(dirname(statePath), 'audit.jsonl'),
     activityPath = join(dirname(statePath), 'activity.jsonl'),
+    backupHistoryPath = join(dirname(statePath), 'backup-history.jsonl'),
     config,
     env = process.env,
     clientFactory = createEwsClient,
@@ -158,6 +162,7 @@ export function registerExchangeRoutes(
   }
 
   const activityLogger = createActivityLogger(activityPath, { auditPath })
+  const backupHistoryLogger = createBackupHistoryLogger(backupHistoryPath, { auditPath })
   const updater = createUpdateController({
     ctx,
     env,
@@ -171,6 +176,7 @@ export function registerExchangeRoutes(
     statePath,
     statusPath: join(dirname(statePath), 'backup-status.json'),
     auditPath,
+    backupHistoryPath,
     env,
     clientFactory,
     nowFn,
@@ -199,10 +205,13 @@ export function registerExchangeRoutes(
         return
       }
       try {
-        const [state, passDesc, backupStatus] = await Promise.all([
+        const [state, passDesc, backupStatus, backupHistoryCount] = await Promise.all([
           readState(statePath),
           describePassword(ctx, env),
           controller.getSnapshot(),
+          readBackupHistory({ backupHistoryPath, auditPath, limit: 1 })
+            .then((r) => r.stats.totalRuns)
+            .catch(() => 0),
         ])
         sendJson(res, 200, {
           ok: true,
@@ -215,6 +224,7 @@ export function registerExchangeRoutes(
           backup: state.backup,
           defaultBackupDir: defaultBackupDir(),
           backupStatus,
+          backupHistoryCount,
           passwordSet: passDesc.configured,
           passwordSource: passDesc.source,
           limits: {
@@ -649,6 +659,79 @@ export function registerExchangeRoutes(
           error: mapped.code,
           message: mapped.message,
           details: mapped.details,
+        })
+      }
+    },
+  })
+
+  // 11. GET /dsh-exchange/api/backup/history
+  registerRoute('dsh-exchange: GET /dsh-exchange/api/backup/history', {
+    kind: 'exact',
+    path: ROUTE_PATHS.backupHistory,
+    async handler(req, res) {
+      if (checkTrustFence(ctx, req, res)) return
+      if (req.method !== 'GET') {
+        sendMethodNotAllowed(res, 'GET')
+        return
+      }
+      let parsedUrl
+      try {
+        parsedUrl = new URL(req.url || ROUTE_PATHS.backupHistory, 'http://localhost')
+      } catch {
+        sendJson(res, 400, {
+          ok: false,
+          error: 'BAD_REQUEST',
+          message: 'invalid backup history query URL',
+        })
+        return
+      }
+      try {
+        const sp = parsedUrl.searchParams
+        const result = await readBackupHistory({
+          backupHistoryPath,
+          auditPath,
+          limit: sp.get('limit') ?? 50,
+          offset: sp.get('offset') ?? 0,
+          filter: sp.get('filter') ?? 'all',
+          q: sp.get('q') ?? '',
+        })
+        sendJson(res, 200, {
+          ok: true,
+          ...result,
+        })
+      } catch {
+        sendJson(res, 500, {
+          ok: false,
+          error: 'INTERNAL_ERROR',
+          message: 'Failed to read local backup history',
+        })
+      }
+    },
+  })
+
+  // 12. POST /dsh-exchange/api/backup/history/clear
+  registerRoute('dsh-exchange: POST /dsh-exchange/api/backup/history/clear', {
+    kind: 'exact',
+    path: ROUTE_PATHS.backupHistoryClear,
+    async handler(req, res) {
+      if (checkTrustFence(ctx, req, res)) return
+      if (req.method !== 'POST') {
+        sendMethodNotAllowed(res, 'POST')
+        return
+      }
+      const body = await readBoundedJsonBody(req, res)
+      if (!body) return
+      try {
+        const { clearedAt } = await backupHistoryLogger.clear()
+        sendJson(res, 200, {
+          ok: true,
+          clearedAt,
+        })
+      } catch {
+        sendJson(res, 500, {
+          ok: false,
+          error: 'INTERNAL_ERROR',
+          message: 'Failed to clear local backup history',
         })
       }
     },

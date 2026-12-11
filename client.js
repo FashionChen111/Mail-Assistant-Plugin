@@ -287,12 +287,43 @@ window.__ModuleLoader__.load({
         backupOutcomePartial: 'Partial',
         backupOutcomeStopped: 'Stopped',
         backupOutcomeError: 'Failed',
+        backupOutcomeDenied: 'Blocked',
         backupLastRunStats: '{time} ({trigger}) · Saved {saved} · Skipped {skipped} · Failed {failed} · {size}',
         backupNextRun: 'Next scheduled: {time}',
         backupRetryAt: 'Auto retry scheduled: {time}',
         backupBlockedLock: 'Blocked by Emergency Lock above.',
         backupBlockedConfig: 'Configure and save your Exchange URL and password first.',
         backupBlockedUnsaved: 'Save pending account, folder policy, or backup changes before starting.',
+        backupViewHistoryBtn: 'View History',
+        backupTriggerUnknown: 'Local Backup',
+        tabBackupHistory: 'Backup History',
+        backupHistoryTitle: 'Local Backup History',
+        backupHistorySubtitle: 'Log of manual and scheduled local .eml backup runs. Never stores email bodies, subjects, or passwords.',
+        backupHistoryStatRuns: 'Total Runs',
+        backupHistoryStatSaved: 'Emails Backed Up',
+        backupHistoryStatSize: 'Total Size',
+        backupHistoryStatIssues: 'Issues',
+        backupHistoryFilterAll: 'All',
+        backupHistoryFilterManual: 'Manual',
+        backupHistoryFilterScheduled: 'Scheduled',
+        backupHistoryFilterOk: 'Succeeded',
+        backupHistoryFilterPartial: 'Partial',
+        backupHistoryFilterFailed: 'Failed / Stopped',
+        backupHistorySearchPlaceholder: 'Search backup directory, range, error code, or failure folder...',
+        backupHistoryClearConfirmText: 'Clear visible backup history? Backed-up .eml files, the backup index, scheduled backup slots, and audit.jsonl stay intact.',
+        backupHistoryClearedOk: 'Backup history cleared.',
+        backupHistoryEmpty: 'No local backup runs recorded yet. Start a backup or enable a schedule in Configuration.',
+        backupHistoryFilterEmpty: 'No backup runs match the current filter.',
+        backupHistoryLoading: 'Loading local backup history...',
+        backupHistoryUnavailable: 'Backup history API is not available on the currently running DSH backend (HTTP 404). Restart DSH to enable it.',
+        backupHistoryPrivacyNote: 'Stored locally in $DSH_HOME/dsh-exchange/backup-history.jsonl (mode 0600, up to 200 runs). Clearing history never deletes .eml backups, index files, schedule state, or audit.jsonl.',
+        backupHistoryHeadlineDir: 'Backup to {dir}',
+        backupHistoryHeadlineFallback: 'Local email backup run',
+        backupHistorySavedTag: 'Saved {count}',
+        backupHistorySkippedTag: 'Skipped {count}',
+        backupHistoryFailedTag: 'Failed {count}',
+        backupHistoryFoldersTag: '{count} folder(s)',
+        backupHistoryFailuresToggle: 'Failure details ({count})',
       },
       zh: {
         nav: 'Mail Assistant',
@@ -571,12 +602,43 @@ window.__ModuleLoader__.load({
         backupOutcomePartial: '部分成功',
         backupOutcomeStopped: '已停止',
         backupOutcomeError: '失败',
+        backupOutcomeDenied: '已拦截',
         backupLastRunStats: '{time}（{trigger}）· 新增 {saved} 封 · 跳过 {skipped} 封 · 失败 {failed} 封 · {size}',
         backupNextRun: '下次计划时间：{time}',
         backupRetryAt: '已安排自动重试：{time}',
         backupBlockedLock: '已启用紧急访问锁定，无法启动本地备份。',
         backupBlockedConfig: '请先填写并保存 Exchange 服务器地址与密码。',
         backupBlockedUnsaved: '账号、目录权限或备份配置有未保存更改，请先点击「保存」后再立即备份。',
+        backupViewHistoryBtn: '查看历史',
+        backupTriggerUnknown: '本地备份',
+        tabBackupHistory: '备份历史',
+        backupHistoryTitle: '本地备份历史',
+        backupHistorySubtitle: '记录每次手动与定时本地 .eml 备份的执行结果与失败摘要。绝不保存邮件正文、主题或密码。',
+        backupHistoryStatRuns: '总次数',
+        backupHistoryStatSaved: '累计新增',
+        backupHistoryStatSize: '累计体积',
+        backupHistoryStatIssues: '异常次数',
+        backupHistoryFilterAll: '全部',
+        backupHistoryFilterManual: '手动',
+        backupHistoryFilterScheduled: '定时',
+        backupHistoryFilterOk: '成功',
+        backupHistoryFilterPartial: '部分成功',
+        backupHistoryFilterFailed: '失败 / 停止',
+        backupHistorySearchPlaceholder: '搜索备份目录、范围、错误码或失败目录...',
+        backupHistoryClearConfirmText: '确定清空可见的备份历史记录？已备份的 .eml 邮件、去重索引、定时计划槽位及底层 audit.jsonl 均不受影响。',
+        backupHistoryClearedOk: '备份历史记录已清空。',
+        backupHistoryEmpty: '尚无本地备份记录。可在「配置与权限」中手动执行备份或开启定时计划。',
+        backupHistoryFilterEmpty: '没有符合当前筛选条件的备份记录。',
+        backupHistoryLoading: '正在加载本地备份历史...',
+        backupHistoryUnavailable: '当前运行中的 DSH 后端暂不支持备份历史接口（HTTP 404），请重启 DSH 后启用。',
+        backupHistoryPrivacyNote: '记录保存在本机 $DSH_HOME/dsh-exchange/backup-history.jsonl（0600 权限，滚动保留最新 200 条）。清空历史绝不会删除 .eml 备份、索引文件、定时槽位或 audit.jsonl。',
+        backupHistoryHeadlineDir: '备份至 {dir}',
+        backupHistoryHeadlineFallback: '本地邮件备份任务',
+        backupHistorySavedTag: '新增 {count} 封',
+        backupHistorySkippedTag: '跳过 {count} 封',
+        backupHistoryFailedTag: '失败 {count} 封',
+        backupHistoryFoldersTag: '扫描 {count} 个目录',
+        backupHistoryFailuresToggle: '失败明细（{count}）',
       },
     };
 
@@ -1273,6 +1335,27 @@ window.__ModuleLoader__.load({
         color: var(--dsw-alias-label-secondary, #4b5563);
         font-variant-numeric: tabular-nums;
       }
+      .dsh-ex-backup-failures {
+        margin-top: 2px;
+        font-size: 12px;
+        color: var(--dsw-alias-label-secondary, #4b5563);
+      }
+      .dsh-ex-backup-failures summary {
+        cursor: pointer;
+        font-weight: 500;
+        color: var(--dsw-alias-state-warning-primary, #d97706);
+        user-select: none;
+      }
+      .dsh-ex-backup-failure-list {
+        margin: 6px 0 0;
+        padding-left: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .dsh-ex-backup-failure-item {
+        word-break: break-word;
+      }
     `;
 
     const STORAGE_KEY_SIDEBAR = 'dsh-exchange:showSidebarEntry';
@@ -1904,12 +1987,32 @@ window.__ModuleLoader__.load({
       error: 0,
     };
 
+    const EMPTY_BACKUP_HISTORY_STATS = {
+      totalRuns: 0,
+      totalSaved: 0,
+      totalBytes: 0,
+      issueRuns: 0,
+      manualRuns: 0,
+      scheduledRuns: 0,
+    };
+
     function formatBytes(bytes) {
       const n = Number(bytes);
       if (!Number.isFinite(n) || n < 0) return '0 B';
       if (n < 1024) return `${Math.round(n)} B`;
       if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
       return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    function formatDurationMs(ms) {
+      const n = Number(ms);
+      if (!Number.isFinite(n) || n < 0) return '0ms';
+      if (n < 1000) return `${Math.round(n)}ms`;
+      const secs = Math.round(n / 1000);
+      if (secs < 60) return `${secs}s`;
+      const mins = Math.floor(secs / 60);
+      const rem = secs % 60;
+      return rem > 0 ? `${mins}m ${rem}s` : `${mins}m`;
     }
 
     function formatLocalTimestamp(iso) {
@@ -2206,6 +2309,17 @@ window.__ModuleLoader__.load({
       const [stoppingBackup, setStoppingBackup] = useState(false);
       const [backupFeedback, setBackupFeedback] = useState(null);
       const [savedBackupPreconditionsSnapshot, setSavedBackupPreconditionsSnapshot] = useState('');
+      const [backupHistoryItems, setBackupHistoryItems] = useState([]);
+      const [backupHistoryTotal, setBackupHistoryTotal] = useState(0);
+      const [backupHistoryHasMore, setBackupHistoryHasMore] = useState(false);
+      const [backupHistoryStats, setBackupHistoryStats] = useState(EMPTY_BACKUP_HISTORY_STATS);
+      const [backupHistoryFilter, setBackupHistoryFilter] = useState('all');
+      const [backupHistoryQuery, setBackupHistoryQuery] = useState('');
+      const [backupHistoryLoading, setBackupHistoryLoading] = useState(false);
+      const [backupHistoryError, setBackupHistoryError] = useState('');
+      const [backupHistoryFeedback, setBackupHistoryFeedback] = useState(null);
+      const [confirmingClearBackupHistory, setConfirmingClearBackupHistory] = useState(false);
+      const [clearingBackupHistory, setClearingBackupHistory] = useState(false);
       const updatePollTimerRef = useRef(null);
       const historyReqSeqRef = useRef(0);
       const historyDebounceRef = useRef(null);
@@ -2213,11 +2327,24 @@ window.__ModuleLoader__.load({
       historyCategoryRef.current = historyCategory;
       const historyQueryRef = useRef(historyQuery);
       historyQueryRef.current = historyQuery;
+      const backupHistoryReqSeqRef = useRef(0);
+      const backupHistoryDebounceRef = useRef(null);
+      const backupHistoryFilterRef = useRef(backupHistoryFilter);
+      backupHistoryFilterRef.current = backupHistoryFilter;
+      const backupHistoryQueryRef = useRef(backupHistoryQuery);
+      backupHistoryQueryRef.current = backupHistoryQuery;
 
       const cancelHistoryDebounce = useCallback(() => {
         if (historyDebounceRef.current) {
           clearTimeout(historyDebounceRef.current);
           historyDebounceRef.current = null;
+        }
+      }, []);
+
+      const cancelBackupHistoryDebounce = useCallback(() => {
+        if (backupHistoryDebounceRef.current) {
+          clearTimeout(backupHistoryDebounceRef.current);
+          backupHistoryDebounceRef.current = null;
         }
       }, []);
 
@@ -2309,6 +2436,10 @@ window.__ModuleLoader__.load({
           setBackupStatus(data.backupStatus && typeof data.backupStatus === 'object'
             ? extractBackupSnapshot(data.backupStatus)
             : null);
+          if (Number.isFinite(Number(data.backupHistoryCount)) && Number(data.backupHistoryCount) >= 0) {
+            const count = Math.trunc(Number(data.backupHistoryCount));
+            setBackupHistoryStats((prev) => ({ ...prev, totalRuns: count }));
+          }
           setSavedBackupPreconditionsSnapshot(
             makeBackupPreconditionsSnapshot({
               serverUrl: nextUrl,
@@ -2410,6 +2541,57 @@ window.__ModuleLoader__.load({
           }
         }
       }, [historyCategory, historyQuery]);
+
+      const loadBackupHistory = useCallback(async ({
+        filter = backupHistoryFilter,
+        q = backupHistoryQuery,
+        offset = 0,
+        append = false,
+        silent = false,
+      } = {}) => {
+        const reqSeq = ++backupHistoryReqSeqRef.current;
+        if (!silent) {
+          setBackupHistoryLoading(true);
+          setBackupHistoryError('');
+        }
+        try {
+          const params = new URLSearchParams();
+          params.set('limit', String(HISTORY_PAGE_SIZE));
+          params.set('offset', String(offset));
+          if (filter && filter !== 'all') params.set('filter', filter);
+          if (q && q.trim()) params.set('q', q.trim());
+          const resp = await fetch(`dsh-exchange/api/backup/history?${params.toString()}`, { method: 'GET', cache: 'no-store' });
+          const data = await readJsonSafely(resp);
+          if (!mountedRef.current || reqSeq !== backupHistoryReqSeqRef.current) return;
+          if (resp.status === 404) {
+            if (!silent) setBackupHistoryError(tRef.current('backupHistoryUnavailable'));
+            return;
+          }
+          if (!resp.ok || !data.ok) {
+            if (!silent) setBackupHistoryError(formatApiError(data, resp.status, tRef.current));
+            return;
+          }
+          const incoming = Array.isArray(data.items) ? data.items : [];
+          setBackupHistoryItems((prev) => {
+            if (!append) return incoming;
+            const seen = new Set(prev.map((x) => x.id).filter(Boolean));
+            const uniqueNew = incoming.filter((x) => !x.id || !seen.has(x.id));
+            return prev.concat(uniqueNew);
+          });
+          setBackupHistoryTotal(Number.isFinite(Number(data.total)) ? Number(data.total) : incoming.length);
+          setBackupHistoryHasMore(Boolean(data.hasMore));
+          if (data.stats && typeof data.stats === 'object') {
+            setBackupHistoryStats({ ...EMPTY_BACKUP_HISTORY_STATS, ...data.stats });
+          }
+        } catch (err) {
+          if (!mountedRef.current || reqSeq !== backupHistoryReqSeqRef.current) return;
+          if (!silent) setBackupHistoryError(err?.message || String(err));
+        } finally {
+          if (mountedRef.current && reqSeq === backupHistoryReqSeqRef.current) {
+            setBackupHistoryLoading(false);
+          }
+        }
+      }, [backupHistoryFilter, backupHistoryQuery]);
 
       const handleCheckUpdate = useCallback(async ({ silent = false } = {}) => {
         if (checkingUpdate) return;
@@ -2540,18 +2722,22 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         return () => {
           cancelHistoryDebounce();
+          cancelBackupHistoryDebounce();
           if (updatePollTimerRef.current) {
             clearTimeout(updatePollTimerRef.current);
             updatePollTimerRef.current = null;
           }
         };
-      }, [cancelHistoryDebounce]);
+      }, [cancelHistoryDebounce, cancelBackupHistoryDebounce]);
 
       const handleSelectTab = async (nextTab) => {
         cancelHistoryDebounce();
+        cancelBackupHistoryDebounce();
         setActiveTab(nextTab);
         setHistoryFeedback(null);
         setConfirmingClearHistory(false);
+        setBackupHistoryFeedback(null);
+        setConfirmingClearBackupHistory(false);
         if (nextTab === 'history') {
           await loadHistory({
             category: historyCategoryRef.current,
@@ -2560,6 +2746,78 @@ window.__ModuleLoader__.load({
             append: false,
             silent: false,
           });
+        } else if (nextTab === 'backup-history') {
+          await loadBackupHistory({
+            filter: backupHistoryFilterRef.current,
+            q: backupHistoryQueryRef.current,
+            offset: 0,
+            append: false,
+            silent: false,
+          });
+        }
+      };
+
+      const handleSelectBackupHistoryFilter = async (nextFilter) => {
+        cancelBackupHistoryDebounce();
+        backupHistoryFilterRef.current = nextFilter;
+        setBackupHistoryFilter(nextFilter);
+        setBackupHistoryFeedback(null);
+        await loadBackupHistory({
+          filter: nextFilter,
+          q: backupHistoryQueryRef.current,
+          offset: 0,
+          append: false,
+          silent: false,
+        });
+      };
+
+      const handleBackupHistoryQueryChange = (nextQ) => {
+        backupHistoryQueryRef.current = nextQ;
+        setBackupHistoryQuery(nextQ);
+        cancelBackupHistoryDebounce();
+        backupHistoryDebounceRef.current = setTimeout(() => {
+          backupHistoryDebounceRef.current = null;
+          void loadBackupHistory({
+            filter: backupHistoryFilterRef.current,
+            q: backupHistoryQueryRef.current,
+            offset: 0,
+            append: false,
+            silent: false,
+          });
+        }, 200);
+      };
+
+      const handleClearBackupHistoryConfirmed = async () => {
+        if (clearingBackupHistory) return;
+        cancelBackupHistoryDebounce();
+        backupHistoryReqSeqRef.current += 1;
+        setClearingBackupHistory(true);
+        setBackupHistoryLoading(false);
+        setBackupHistoryFeedback(null);
+        try {
+          const resp = await fetch('dsh-exchange/api/backup/history/clear', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({}),
+          });
+          const data = await readJsonSafely(resp);
+          if (!mountedRef.current) return;
+          if (!resp.ok || !data.ok) {
+            setBackupHistoryFeedback({ tone: 'err', text: formatApiError(data, resp.status, t) });
+            return;
+          }
+          setBackupHistoryItems([]);
+          setBackupHistoryTotal(0);
+          setBackupHistoryHasMore(false);
+          setBackupHistoryStats(EMPTY_BACKUP_HISTORY_STATS);
+          setConfirmingClearBackupHistory(false);
+          setBackupHistoryFeedback({ tone: 'ok', text: t('backupHistoryClearedOk') });
+        } catch (err) {
+          if (mountedRef.current) {
+            setBackupHistoryFeedback({ tone: 'err', text: err?.message || String(err) });
+          }
+        } finally {
+          if (mountedRef.current) setClearingBackupHistory(false);
         }
       };
 
@@ -2643,7 +2901,17 @@ window.__ModuleLoader__.load({
             const data = await readJsonSafely(resp);
             if (cancelled || !mountedRef.current) return;
             if (resp.ok && data && data.ok) {
-              setBackupStatus(extractBackupSnapshot(data));
+              const snap = extractBackupSnapshot(data);
+              setBackupStatus(snap);
+              if (!snap.running) {
+                void loadBackupHistory({
+                  filter: backupHistoryFilterRef.current,
+                  q: backupHistoryQueryRef.current,
+                  offset: 0,
+                  append: false,
+                  silent: true,
+                });
+              }
             }
           } catch {
             // Keep polling on transient read failures.
@@ -3494,6 +3762,22 @@ window.__ModuleLoader__.load({
               ? h('span', { className: 'dsh-ex-tab-count' }, String(historyStats.total))
               : null,
           ),
+          h(
+            'button',
+            {
+              type: 'button',
+              role: 'tab',
+              id: 'dsh-ex-tab-backup-history',
+              'aria-selected': activeTab === 'backup-history',
+              'aria-controls': 'dsh-ex-tabpanel-backup-history',
+              className: `dsh-ex-tab ${activeTab === 'backup-history' ? 'dsh-ex-tab-active' : ''}`,
+              onClick: () => handleSelectTab('backup-history'),
+            },
+            h('span', null, t('tabBackupHistory')),
+            backupHistoryStats.totalRuns > 0
+              ? h('span', { className: 'dsh-ex-tab-count' }, String(backupHistoryStats.totalRuns))
+              : null,
+          ),
         ),
         activeTab === 'history'
           ? h(
@@ -3778,7 +4062,350 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'dsh-ex-limits' }, t('historyPrivacyNote')),
               ),
             )
-          : h(
+          : activeTab === 'backup-history'
+            ? h(
+                'div',
+                {
+                  role: 'tabpanel',
+                  id: 'dsh-ex-tabpanel-backup-history',
+                  'aria-labelledby': 'dsh-ex-tab-backup-history',
+                  style: { display: 'flex', flexDirection: 'column', gap: '14px' },
+                },
+                h(
+                  'section',
+                  { className: 'dsh-ex-card' },
+                  h(
+                    'div',
+                    { className: 'dsh-ex-card-header' },
+                    h(
+                      'div',
+                      { style: { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0, flex: 1 } },
+                      h('h3', { className: 'dsh-ex-card-title' }, t('backupHistoryTitle')),
+                      h('span', { className: 'dsh-ex-hint' }, t('backupHistorySubtitle')),
+                    ),
+                    h(
+                      'div',
+                      { className: 'dsh-ex-inline' },
+                      h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'dsh-ex-btn',
+                          'data-testid': 'dsh-ex-backup-history-refresh-btn',
+                          disabled: backupHistoryLoading,
+                          onClick: () => {
+                            cancelBackupHistoryDebounce();
+                            return loadBackupHistory({
+                              filter: backupHistoryFilterRef.current,
+                              q: backupHistoryQueryRef.current,
+                              offset: 0,
+                              append: false,
+                              silent: false,
+                            });
+                          },
+                        },
+                        backupHistoryLoading ? t('historyRefreshingBtn') : t('historyRefreshBtn'),
+                      ),
+                      h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'dsh-ex-btn dsh-ex-btn-danger',
+                          'data-testid': 'dsh-ex-backup-history-clear-btn',
+                          disabled: clearingBackupHistory || confirmingClearBackupHistory || backupHistoryStats.totalRuns === 0,
+                          onClick: () => {
+                            setBackupHistoryFeedback(null);
+                            setConfirmingClearBackupHistory(true);
+                          },
+                        },
+                        t('historyClearBtn'),
+                      ),
+                    ),
+                  ),
+                  h(
+                    'div',
+                    { className: 'dsh-ex-stat-grid' },
+                    h(
+                      'div',
+                      { className: 'dsh-ex-stat-card' },
+                      h('span', { className: 'dsh-ex-stat-val' }, String(backupHistoryStats.totalRuns)),
+                      h('span', { className: 'dsh-ex-stat-label' }, t('backupHistoryStatRuns')),
+                    ),
+                    h(
+                      'div',
+                      { className: 'dsh-ex-stat-card' },
+                      h('span', { className: 'dsh-ex-stat-val' }, String(backupHistoryStats.totalSaved)),
+                      h('span', { className: 'dsh-ex-stat-label' }, t('backupHistoryStatSaved')),
+                    ),
+                    h(
+                      'div',
+                      { className: 'dsh-ex-stat-card' },
+                      h('span', { className: 'dsh-ex-stat-val' }, formatBytes(backupHistoryStats.totalBytes)),
+                      h('span', { className: 'dsh-ex-stat-label' }, t('backupHistoryStatSize')),
+                    ),
+                    h(
+                      'div',
+                      { className: 'dsh-ex-stat-card' },
+                      h(
+                        'span',
+                        {
+                          className: `dsh-ex-stat-val ${backupHistoryStats.issueRuns > 0 ? 'dsh-ex-stat-val-warn' : ''}`,
+                        },
+                        String(backupHistoryStats.issueRuns),
+                      ),
+                      h('span', { className: 'dsh-ex-stat-label' }, t('backupHistoryStatIssues')),
+                    ),
+                  ),
+                  h(
+                    'div',
+                    { className: 'dsh-ex-chips', role: 'group', 'aria-label': t('backupHistoryTitle') },
+                    ...[
+                      ['all', 'backupHistoryFilterAll'],
+                      ['manual', 'backupHistoryFilterManual'],
+                      ['scheduled', 'backupHistoryFilterScheduled'],
+                      ['ok', 'backupHistoryFilterOk'],
+                      ['partial', 'backupHistoryFilterPartial'],
+                      ['failed', 'backupHistoryFilterFailed'],
+                    ].map(([fKey, labelKey]) =>
+                      h(
+                        'button',
+                        {
+                          key: fKey,
+                          type: 'button',
+                          className: `dsh-ex-chip ${backupHistoryFilter === fKey ? 'dsh-ex-chip-active' : ''}`,
+                          'aria-pressed': backupHistoryFilter === fKey,
+                          onClick: () => handleSelectBackupHistoryFilter(fKey),
+                        },
+                        t(labelKey),
+                      ),
+                    ),
+                  ),
+                  h('input', {
+                    className: 'dsh-ex-input',
+                    type: 'search',
+                    value: backupHistoryQuery,
+                    placeholder: t('backupHistorySearchPlaceholder'),
+                    onChange: (e) => handleBackupHistoryQueryChange(e.target.value),
+                    onKeyDown: (e) => {
+                      if (e.key === 'Enter') {
+                        cancelBackupHistoryDebounce();
+                        void loadBackupHistory({
+                          filter: backupHistoryFilterRef.current,
+                          q: backupHistoryQueryRef.current,
+                          offset: 0,
+                          append: false,
+                          silent: false,
+                        });
+                      }
+                    },
+                  }),
+                  backupHistoryFeedback
+                    ? h(
+                        'div',
+                        {
+                          role: backupHistoryFeedback.tone === 'err' ? 'alert' : 'status',
+                          className: `dsh-ex-banner ${backupHistoryFeedback.tone === 'ok' ? 'dsh-ex-banner-ok' : 'dsh-ex-banner-err'}`,
+                        },
+                        backupHistoryFeedback.text,
+                      )
+                    : null,
+                  confirmingClearBackupHistory
+                    ? h(
+                        'div',
+                        { className: 'dsh-ex-banner dsh-ex-banner-warn', role: 'alert' },
+                        h('span', null, t('backupHistoryClearConfirmText')),
+                        h(
+                          'div',
+                          { className: 'dsh-ex-inline' },
+                          h(
+                            'button',
+                            {
+                              type: 'button',
+                              className: 'dsh-ex-btn dsh-ex-btn-danger',
+                              'data-testid': 'dsh-ex-backup-history-clear-confirm',
+                              disabled: clearingBackupHistory,
+                              onClick: handleClearBackupHistoryConfirmed,
+                            },
+                            clearingBackupHistory ? t('historyClearingBtn') : t('historyClearConfirmBtn'),
+                          ),
+                          h(
+                            'button',
+                            {
+                              type: 'button',
+                              className: 'dsh-ex-btn',
+                              disabled: clearingBackupHistory,
+                              onClick: () => setConfirmingClearBackupHistory(false),
+                            },
+                            t('cancelChange'),
+                          ),
+                        ),
+                      )
+                    : null,
+                  backupHistoryError
+                    ? h('div', { className: 'dsh-ex-banner dsh-ex-banner-err', role: 'alert' }, backupHistoryError)
+                    : null,
+                  backupHistoryLoading && backupHistoryItems.length === 0
+                    ? h('div', { className: 'dsh-ex-empty-box', role: 'status' }, t('backupHistoryLoading'))
+                    : backupHistoryError && backupHistoryItems.length === 0
+                      ? null
+                      : backupHistoryItems.length === 0
+                        ? h(
+                            'div',
+                            { className: 'dsh-ex-empty-box' },
+                            backupHistoryStats.totalRuns > 0 && (backupHistoryFilter !== 'all' || backupHistoryQuery.trim())
+                              ? t('backupHistoryFilterEmpty')
+                              : t('backupHistoryEmpty'),
+                          )
+                        : h(
+                            'div',
+                            { className: 'dsh-ex-activity-list', role: 'list' },
+                            ...backupHistoryItems.map((item) => {
+                              const isDenied = item.outcome === 'denied';
+                              const isError = item.outcome === 'error';
+                              const isPartial = item.outcome === 'partial';
+                              const isStopped = item.outcome === 'stopped';
+                              const accentClass = isDenied || isError
+                                ? 'dsh-ex-activity-cat-denied'
+                                : isPartial
+                                  ? 'dsh-ex-activity-cat-modify'
+                                  : 'dsh-ex-activity-cat-read';
+                              const outcomePillClass = item.outcome === 'ok'
+                                ? 'dsh-ex-pill-allow'
+                                : isPartial
+                                  ? 'dsh-ex-pill-warn'
+                                  : isStopped
+                                    ? 'dsh-ex-pill-neutral'
+                                    : 'dsh-ex-pill-deny';
+                              const outcomeLabel = item.outcome === 'ok'
+                                ? t('backupOutcomeOk')
+                                : isPartial
+                                  ? t('backupOutcomePartial')
+                                  : isStopped
+                                    ? t('backupOutcomeStopped')
+                                    : isDenied
+                                      ? t('backupOutcomeDenied')
+                                      : t('backupOutcomeError');
+                              const outcomeText = item.errorCode && (isDenied || isError)
+                                ? `${outcomeLabel} · ${item.errorCode}`
+                                : outcomeLabel;
+                              const triggerLabel = item.trigger === 'scheduled'
+                                ? t('backupTriggerScheduled')
+                                : item.trigger === 'manual'
+                                  ? t('backupTriggerManual')
+                                  : t('backupTriggerUnknown');
+                              const rangeLabel = item.range === '90d'
+                                ? t('backupRange90d')
+                                : item.range === '365d'
+                                  ? t('backupRange365d')
+                                  : item.range === 'all'
+                                    ? t('backupRangeAll')
+                                    : '';
+                              const headline = item.backupDir
+                                ? `${t('backupHistoryHeadlineDir', { dir: item.backupDir })}${rangeLabel ? ` (${rangeLabel})` : ''}`
+                                : t('backupHistoryHeadlineFallback');
+                              const tags = [
+                                t('backupHistorySavedTag', { count: String(item.savedCount ?? 0) }),
+                                t('backupHistorySkippedTag', { count: String(item.skippedCount ?? 0) }),
+                                t('backupHistoryFailedTag', { count: String(item.failedCount ?? 0) }),
+                                formatBytes(item.totalBytes ?? 0),
+                              ];
+                              if (Number(item.foldersScanned) > 0) {
+                                tags.push(t('backupHistoryFoldersTag', { count: String(item.foldersScanned) }));
+                              }
+                              const itemFailures = Array.isArray(item.failures) ? item.failures : [];
+                              return h(
+                                'article',
+                                {
+                                  key: item.id || `${item.ts}-${item.trigger}`,
+                                  role: 'listitem',
+                                  className: `dsh-ex-activity-item ${accentClass}`,
+                                },
+                                h(
+                                  'div',
+                                  { className: 'dsh-ex-activity-top' },
+                                  h(
+                                    'div',
+                                    { className: 'dsh-ex-inline' },
+                                    h('span', { className: 'dsh-ex-pill dsh-ex-pill-info' }, triggerLabel),
+                                    h('span', { className: `dsh-ex-pill ${outcomePillClass}` }, outcomeText),
+                                    item.source === 'audit'
+                                      ? h('span', { className: 'dsh-ex-pill dsh-ex-pill-neutral' }, t('historySourceAudit'))
+                                      : null,
+                                  ),
+                                  h(
+                                    'span',
+                                    { className: 'dsh-ex-activity-time' },
+                                    `${formatLocalTimestamp(item.ts)} · ${formatDurationMs(item.elapsedMs ?? 0)}`,
+                                  ),
+                                ),
+                                h('div', { className: 'dsh-ex-activity-headline' }, headline),
+                                h(
+                                  'div',
+                                  { className: 'dsh-ex-activity-details' },
+                                  ...tags.map((tag, idx) =>
+                                    h('span', { key: `${idx}-${tag}`, className: 'dsh-ex-activity-tag', title: tag }, tag),
+                                  ),
+                                ),
+                                item.errorMessage
+                                  ? h(
+                                      'div',
+                                      { className: 'dsh-ex-error-text' },
+                                      item.errorCode ? `[${item.errorCode}] ${item.errorMessage}` : item.errorMessage,
+                                    )
+                                  : null,
+                                itemFailures.length > 0
+                                  ? h(
+                                      'details',
+                                      { className: 'dsh-ex-backup-failures' },
+                                      h('summary', null, t('backupHistoryFailuresToggle', { count: String(itemFailures.length) })),
+                                      h(
+                                        'ul',
+                                        { className: 'dsh-ex-backup-failure-list' },
+                                        ...itemFailures.map((f, fIdx) =>
+                                          h(
+                                            'li',
+                                            { key: `${fIdx}-${f.emailId || f.folder}`, className: 'dsh-ex-backup-failure-item' },
+                                            `${f.folder ? `${f.folder} · ` : ''}[${f.code || 'ERROR'}] ${f.message || ''}`,
+                                          ),
+                                        ),
+                                      ),
+                                    )
+                                  : null,
+                              );
+                            }),
+                          ),
+                  backupHistoryHasMore
+                    ? h(
+                        'div',
+                        { style: { display: 'flex', justifyContent: 'center' } },
+                        h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'dsh-ex-btn',
+                            'data-testid': 'dsh-ex-backup-history-load-more-btn',
+                            disabled: backupHistoryLoading,
+                            onClick: () => {
+                              cancelBackupHistoryDebounce();
+                              return loadBackupHistory({
+                                filter: backupHistoryFilterRef.current,
+                                q: backupHistoryQueryRef.current,
+                                offset: backupHistoryItems.length,
+                                append: true,
+                                silent: false,
+                              });
+                            },
+                          },
+                          t('historyLoadMoreBtn', {
+                            remaining: String(Math.max(0, backupHistoryTotal - backupHistoryItems.length)),
+                          }),
+                        ),
+                      )
+                    : null,
+                  h('div', { className: 'dsh-ex-limits' }, t('backupHistoryPrivacyNote')),
+                ),
+              )
+            : h(
               'div',
               {
                 role: 'tabpanel',
@@ -4302,7 +4929,9 @@ window.__ModuleLoader__.load({
                         ? t('backupOutcomePartial')
                         : lr.lastOutcome === 'stopped'
                           ? t('backupOutcomeStopped')
-                          : t('backupOutcomeError');
+                          : lr.lastOutcome === 'denied'
+                            ? t('backupOutcomeDenied')
+                            : t('backupOutcomeError');
                     return h(
                       'div',
                       { style: { display: 'flex', flexDirection: 'column', gap: '6px' } },
@@ -4382,6 +5011,17 @@ window.__ModuleLoader__.load({
                     },
                     startingBackup ? t('backupStartingBtn') : t('backupStartBtn'),
                   ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'dsh-ex-btn',
+                  'data-testid': 'dsh-ex-backup-view-history-btn',
+                  disabled: controlsDisabled,
+                  onClick: () => handleSelectTab('backup-history'),
+                },
+                t('backupViewHistoryBtn'),
+              ),
               !isBackupRunning && backupBlockedReasonKey
                 ? h('span', { className: 'dsh-ex-hint' }, t(backupBlockedReasonKey))
                 : null,

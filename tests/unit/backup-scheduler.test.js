@@ -1266,3 +1266,79 @@ test('createBackupController appends full runs to backup-history.jsonl (incl. fo
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+test('createBackupController records foldersScanned in backup-history.jsonl when a run is stopped mid-folder', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-sched-stop-folders-'))
+  try {
+    const statePath = join(dir, 'state.json')
+    const statusPath = join(dir, 'backup-status.json')
+    const auditPath = join(dir, 'audit.jsonl')
+    const backupHistoryPath = join(dir, 'backup-history.jsonl')
+    const backupDir = join(dir, 'backups')
+
+    await writeState(statePath, {
+      account: {
+        serverUrl: 'https://exchange.company.com/EWS/Exchange.asmx',
+        email: 'me@company.com',
+        domain: 'CORP',
+        username: 'me',
+      },
+      access: { mode: 'whitelist', folders: ['收件箱'], emergencyLock: false },
+      backup: { dir: backupDir, range: 'all', schedule: 'off' },
+    })
+
+    let enteredMimeResolve = null
+    const enteredMime = new Promise((r) => { enteredMimeResolve = r })
+
+    const ews = makeFakeBackupEws({
+      pagesByFolder: {
+        'f-inbox': [{
+          offset: 0,
+          items: [{
+            id: 'm-stop',
+            parentFolderId: 'f-inbox',
+            subject: 'In progress',
+            receivedTime: '2026-12-10T01:00:00.000Z',
+            internetMessageId: '<m-stop@corp>',
+            size: 64,
+          }],
+        }],
+      },
+      onGetItemMime: async (_emailId, signal) => {
+        enteredMimeResolve?.()
+        await new Promise((_, reject) => {
+          if (signal?.aborted) {
+            reject(signal.reason ?? new DOMException('Aborted', 'AbortError'))
+            return
+          }
+          signal?.addEventListener('abort', () => reject(signal.reason ?? new DOMException('Aborted', 'AbortError')), { once: true })
+        })
+      },
+    })
+
+    const controller = createBackupController({
+      ctx: {},
+      config: { maxEmailExportBytes: 50 * 1024 * 1024, requestTimeoutMs: 5000 },
+      statePath,
+      statusPath,
+      auditPath,
+      backupHistoryPath,
+      clientFactory: () => ews,
+      getPasswordFn: async () => 'secret',
+    })
+
+    const started = await controller.startManual()
+    assert.equal(started.accepted, true)
+    await enteredMime
+    const stopRes = await controller.stop()
+    assert.equal(stopRes.stopping, true)
+    await waitUntil(async () => !(await controller.getSnapshot()).running)
+
+    const hist = await readBackupHistory({ backupHistoryPath, auditPath })
+    assert.equal(hist.total, 1)
+    assert.equal(hist.items[0].outcome, 'stopped')
+    assert.equal(hist.items[0].foldersScanned, 1)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})

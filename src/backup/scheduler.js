@@ -464,6 +464,7 @@ export function createBackupController({
             runState.skippedCount = nonNegInt(evt.skippedCount)
             runState.failedCount = nonNegInt(evt.failedCount)
             runState.totalBytes = nonNegInt(evt.totalBytes)
+            runState.foldersScanned = nonNegInt(evt.foldersScanned)
           },
         })
 

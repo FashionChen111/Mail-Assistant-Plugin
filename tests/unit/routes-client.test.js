@@ -1275,38 +1275,6 @@ test('client.js renders Configuration/Activity History tabs, formats all activit
         }
         return { ok: true, status: 200, async text() { return JSON.stringify({ ok: true, clearedAt: '2026-11-26T02:10:00.000Z' }) } }
       }
-      if (String(url).startsWith('dsh-exchange/api/backup/history/clear') && method === 'POST') {
-        backupHistoryCleared = true
-        return {
-          ok: true,
-          status: 200,
-          async text() {
-            return JSON.stringify({ ok: true, clearedAt: '2026-12-11T10:00:00.000Z' })
-          },
-        }
-      }
-      if (String(url).startsWith('dsh-exchange/api/backup/history') && method === 'GET') {
-        if (backupHistoryForce404) {
-          return { ok: false, status: 404, async text() { return '{}' } }
-        }
-        const items = backupHistoryCleared ? [] : backupHistoryItems
-        return {
-          ok: true,
-          status: 200,
-          async text() {
-            return JSON.stringify({
-              ok: true,
-              items,
-              total: items.length,
-              unfilteredTotal: items.length,
-              hasMore: !backupHistoryCleared,
-              stats: backupHistoryCleared
-                ? { totalRuns: 0, totalSaved: 0, totalBytes: 0, issueRuns: 0, manualRuns: 0, scheduledRuns: 0 }
-                : { totalRuns: 3, totalSaved: 25, totalBytes: 30720, issueRuns: 2, manualRuns: 1, scheduledRuns: 1 },
-            })
-          },
-        }
-      }
       if (String(url).startsWith('dsh-exchange/api/history')) {
         return {
           ok: historyResponse.ok,
@@ -1703,6 +1671,15 @@ test('client.js renders Configuration/Activity History tabs, formats all activit
   )
   const closedModalTree = renderPanel()
   assert.equal(collectNodes(closedModalTree, (n) => n.props?.['data-testid'] === 'dsh-ex-whats-new-modal').length, 0)
+
+  // 8. Older backend without /api/backup/history gracefully falls back to 404 (mock must not throw ReferenceError)
+  const backupTabBtn = collectNodes(closedModalTree, (n) => n.props?.role === 'tab')[2]
+  assert.ok(backupTabBtn)
+  await backupTabBtn.props.onClick()
+  const backup404Tree = renderPanel()
+  const backupAlerts = collectNodes(backup404Tree, (n) => n.props?.role === 'alert')
+  assert.ok(backupAlerts.length >= 1)
+  assert.doesNotMatch(collectText(backup404Tree), /method is not defined/i)
 })
 
 test('HTTP backup routes enforce trust fence, method/content-type/size/no-store guards, backup dir validation, scheduleUpdatedAt, reset preservation, and start/stop/status lifecycle', async () => {

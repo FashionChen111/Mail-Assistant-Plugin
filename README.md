@@ -202,10 +202,19 @@ Switch to the **Activity History** tab on any Mail Assistant entry point to insp
 
 - **KPI Summary Strip:** Total actions, Emails Read, Drafts saved/updated, and Blocked/Failed attempts.
 - **Filters & Search:** Filter by category (`All`, `Read`, `Drafts`, `Search`, `Analysis`, `Organize`, `Blocked`) or search by subject, sender, folder, project keyword, or Jira key.
-- **Legacy Compatibility:** Automatically displays pre-existing `audit.jsonl` entries alongside rich `activity.jsonl` summaries.
+- **Legacy Compatibility:** Automatically displays pre-existing `audit.jsonl` entries alongside rich `activity.jsonl` summaries (local backup runs are isolated in the dedicated **Backup History** tab).
 - **2-Step Clear History:** Clears visible UI history cleanly using a `clearedAt` watermark while keeping the underlying `audit.jsonl` security audit log completely intact on disk.
 
-### 3. Tunable Limits (`~/.dsh/profiles/<profile>/cordis.patch.yml`)
+### 3. Local Backup History Tab (`Backup History`)
+
+Switch to the **Backup History** tab (or click **View History** inside the **Local Backup** card) to review every manual and scheduled local `.eml` backup run:
+
+- **KPI Summary Strip:** Total Runs, Emails Backed Up, Total Size, and Issue Runs (`Partial` / `Failed` / `Blocked`).
+- **Filters, Search & Failure Details:** Filter by `All`, `Manual`, `Scheduled`, `Succeeded`, `Partial`, or `Failed / Stopped`; search by backup directory, range, error code, or failure folder/reason; expand **Failure details** on partial runs to inspect skipped items (`folder`, `[code]`, message) without storing email bodies or subjects.
+- **Legacy Compatibility & Storage:** Stored locally in `$DSH_HOME/dsh-exchange/backup-history.jsonl` (`0600`, rolling cap 200 runs), smoothly merging historical `local_backup` records from `audit.jsonl` (badged `Audit log`).
+- **Non-Destructive 2-Step Clear History:** Clearing hides visible backup history via a `clearedAt` watermark only—backed-up `.eml` files, `.mail-assistant-backup-index.jsonl`, `backup-status.json` schedule slots, and `audit.jsonl` stay completely untouched.
+
+### 4. Tunable Limits (`~/.dsh/profiles/<profile>/cordis.patch.yml`)
 
 ```yaml
 - insert:

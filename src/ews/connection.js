@@ -350,8 +350,7 @@ function mapRawItemSummary(item) {
   }
 }
 
-function mapRawItemDetail(item) {
-  const base = mapRawItemSummary(item)
+function mapRawAttachments(item) {
   const rawAttachments = safeProp(() => item?.Attachments?.Items, null)
     ?? safeProp(() => item?.Attachments?.items, [])
   const attachments = []
@@ -364,6 +363,32 @@ function mapRawItemDetail(item) {
       is_inline: Boolean(safeProp(() => att?.IsInline, false)),
     })
   }
+  return attachments
+}
+
+function mapRawExportItemHeader(item) {
+  const rawSize = Number(safeProp(() => item?.Size, 0))
+  return {
+    id: String(safeProp(() => item?.Id?.UniqueId, '')),
+    parentFolderId: String(safeProp(() => item?.ParentFolderId?.UniqueId, '')),
+    subject: String(safeProp(() => item?.Subject, '')),
+    receivedTime: safeIsoDate(safeProp(() => item?.DateTimeReceived, null)),
+    internetMessageId: String(safeProp(() => item?.InternetMessageId, '')),
+    size: Number.isFinite(rawSize) && rawSize >= 0 ? rawSize : 0,
+  }
+}
+
+const EXPORT_BASE_PROPS = [
+  ews.ItemSchema.ParentFolderId,
+  ews.ItemSchema.Subject,
+  ews.ItemSchema.DateTimeReceived,
+  ews.EmailMessageSchema.InternetMessageId,
+  ews.ItemSchema.Size,
+]
+
+function mapRawItemDetail(item) {
+  const base = mapRawItemSummary(item)
+  const attachments = mapRawAttachments(item)
   const headerRefs = parseReferencesHeader(safeProp(() => item?.InternetMessageHeaders, null))
   const directRefsRaw = [
     safeProp(() => item?.References, ''),
@@ -686,6 +711,95 @@ export function createEwsClient(options = {}) {
         const propSet = buildDetailPropertySet()
         const msg = await ews.EmailMessage.Bind(service, new ews.ItemId(emailId), propSet)
         return mapRawItemDetail(msg)
+      }, signal)
+    },
+
+    async getItemExportMeta(emailId, signal) {
+      return run(async () => {
+        const propSet = new ews.PropertySet(ews.BasePropertySet.IdOnly, [
+          ...EXPORT_BASE_PROPS,
+          ews.ItemSchema.Attachments,
+        ])
+        const item = await ews.Item.Bind(service, new ews.ItemId(emailId), propSet)
+        return {
+          ...mapRawExportItemHeader(item),
+          attachments: mapRawAttachments(item),
+        }
+      }, signal)
+    },
+
+    async getItemMime(emailId, signal) {
+      return run(async () => {
+        const propSet = new ews.PropertySet(ews.BasePropertySet.IdOnly, [
+          ...EXPORT_BASE_PROPS,
+          ews.ItemSchema.MimeContent,
+        ])
+        const item = await ews.Item.Bind(service, new ews.ItemId(emailId), propSet)
+        const mimeBase64 = safeProp(() => item?.MimeContent?.Content, '')
+        if (typeof mimeBase64 !== 'string' || !mimeBase64.trim()) {
+          throw new ExchangeError(ERROR_CODES.EMAIL_001, '邮件不包含可导出的原始 MIME 内容', {
+            email_id: emailId,
+          })
+        }
+        const mimeBuffer = Buffer.from(mimeBase64, 'base64')
+        if (mimeBuffer.byteLength === 0) {
+          throw new ExchangeError(ERROR_CODES.EMAIL_001, '邮件不包含可导出的原始 MIME 内容', {
+            email_id: emailId,
+          })
+        }
+        return {
+          ...mapRawExportItemHeader(item),
+          mimeBuffer,
+        }
+      }, signal)
+    },
+
+    async listFolderItemsPage(folderId, opts = {}, signal) {
+      return run(async () => {
+        const safeOpts = opts && typeof opts === 'object' ? opts : {}
+        const offsetNum = Number(safeOpts.offset)
+        const pageSizeNum = Number(safeOpts.pageSize)
+        const safeOffset = Number.isFinite(offsetNum) ? Math.max(0, Math.trunc(offsetNum)) : 0
+        const safePageSize = Number.isFinite(pageSizeNum) && pageSizeNum >= 1 ? Math.trunc(pageSizeNum) : 100
+
+        const view = new ews.ItemView(safePageSize, safeOffset)
+        view.OrderBy.Add(ews.ItemSchema.DateTimeReceived, ews.SortDirection.Descending)
+        view.PropertySet = new ews.PropertySet(ews.BasePropertySet.IdOnly, EXPORT_BASE_PROPS)
+
+        const target = new ews.FolderId(folderId)
+        let res
+        if (typeof safeOpts.sinceIso === 'string' && safeOpts.sinceIso.trim()) {
+          const filter = new ews.SearchFilter.IsGreaterThanOrEqualTo(
+            ews.ItemSchema.DateTimeReceived,
+            ews.DateTime.Parse(safeOpts.sinceIso.trim()),
+          )
+          res = await service.FindItems(target, filter, view)
+        } else {
+          res = await service.FindItems(target, view)
+        }
+
+        const rawItems = res?.Items ?? []
+        const items = rawItems.map(mapRawExportItemHeader)
+        const moreAvailable = Boolean(res?.MoreAvailable)
+
+        const rawNextOffset = res?.NextPageOffset
+        const nextOffsetNum = rawNextOffset === null || rawNextOffset === undefined || rawNextOffset === ''
+          ? NaN
+          : Number(rawNextOffset)
+        const nextOffset = Number.isFinite(nextOffsetNum) ? nextOffsetNum : (safeOffset + items.length)
+
+        const rawTotalCount = res?.TotalCount
+        const totalNum = rawTotalCount === null || rawTotalCount === undefined || rawTotalCount === ''
+          ? NaN
+          : Number(rawTotalCount)
+        const totalCount = Number.isFinite(totalNum) ? totalNum : items.length
+
+        return {
+          items,
+          moreAvailable,
+          nextOffset,
+          totalCount,
+        }
       }, signal)
     },
 

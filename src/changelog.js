@@ -1,5 +1,27 @@
 export const RELEASE_NOTES = Object.freeze([
   {
+    version: '2.3.0',
+    date: '2026-12-11',
+    title: {
+      zh: '新增邮件原件另存（.eml）与手动/定时本地留存备份',
+      en: 'Original Email Export (.eml) & Manual/Scheduled Local Backup',
+    },
+    highlights: {
+      zh: [
+        '新增第 17 个通用邮箱工具 exchange_save_email：将指定邮件按完整 RFC 822 原件（.eml）原子写入本地（0600 权限，默认 50 MiB 上限），并可选通过 include_attachments 一并导出全部非内嵌附件（超限或不可导出附件自动记入 skipped_attachments）。',
+        '配置页新增紧凑「本地备份」区块：直接沿用当前文件夹白/黑名单与紧急锁定，支持手动一键备份与定时增量备份（关闭 / 每 6 小时 / 每天 / 每周，错过计划窗口下次启动自动补跑）。',
+        '本地备份严格采用留存型（只增不删）策略：按邮箱目录与年月归档为可拖回 Outlook 的标准 .eml 原件，支持 emailId 与 Message-ID 双键去重、缺失文件自愈与随时停止。',
+        '同步完善安装排障与旧版残留清理文档，并保持零发信、禁止永久删除及零新增运行时依赖约束。',
+      ],
+      en: [
+        'Added the 17th generic email tool, exchange_save_email, to export any permitted email as a lossless RFC 822 .eml file (atomic 0600 write, 50 MiB default cap) with optional non-inline attachment extraction via include_attachments (reporting oversized or unexportable items in skipped_attachments).',
+        'Added a compact Local Backup card inside Configuration reusing the active Folder Access Policy and Emergency Lock, supporting one-click manual backup and scheduled incremental runs (off / every 6 hours / daily / weekly with missed-window startup catch-up).',
+        'Local backup is strictly retention-only (append-only, never deletes local files or modifies server mail), preserves folder/YYYY-MM hierarchy as Outlook-compatible .eml files, and provides dual-key (emailId + Message-ID) deduplication, missing-file self-healing, and live stop controls.',
+        'Added installation troubleshooting and residual cleanup docs while preserving draft-only, recoverable-delete-only, and zero-runtime-dependency invariants.',
+      ],
+    },
+  },
+  {
     version: '2.2.0',
     date: '2026-12-03',
     title: {

@@ -17,13 +17,13 @@
 [![删除保护](https://img.shields.io/badge/%E5%88%A0%E9%99%A4%E4%BF%9D%E6%8A%A4-%E7%A6%81%E6%AD%A2%E6%B0%B8%E4%B9%85%E5%88%A0%E9%99%A4-d97706?style=flat-square)](#安全与隐私保障)
 [![隐私隔离](https://img.shields.io/badge/%E9%9A%90%E7%A7%81%E9%9A%94%E7%A6%BB-%E7%9B%AE%E5%BD%95%E7%99%BD%E9%BB%91%E5%90%8D%E5%8D%95_%C2%B7_0600-4f46e5?style=flat-square)](#安全与隐私保障)
 [![按需触发](https://img.shields.io/badge/%E6%8C%89%E9%9C%80%E8%A7%A6%E5%8F%91-%40mail_%E4%BC%9A%E8%AF%9D%E9%9A%94%E7%A6%BB-7c3aed?style=flat-square)](#日常使用示例)
-[![内置工具](https://img.shields.io/badge/%E5%86%85%E7%BD%AE%E5%B7%A5%E5%85%B7-16_%E4%B8%AA_EWS_%E8%83%BD%E5%8A%9B-0ea5e9?style=flat-square)](#工具能力速查表16-个工具)
+[![内置工具](https://img.shields.io/badge/%E5%86%85%E7%BD%AE%E5%B7%A5%E5%85%B7-17_%E4%B8%AA_EWS_%E8%83%BD%E5%8A%9B-0ea5e9?style=flat-square)](#工具能力速查表17-个工具)
 
 </div>
 
 ---
 
-专为企业日常邮件处理及认证项目管理工作流（如 Widevine、AirPlay2、DTS、Dolby 等）打造：提供目录级隐私权限隔离、邮件精准检索与正文阅读、往来会话线程重建、启发式 Jira 工单与待办事项提取、项目排期进展汇总、可视化 **Agent 操作历史记录**，以及通过 `@mail` 按需触发的 **仅草稿箱起草** 能力。
+专为企业日常邮件处理及认证项目管理工作流（如 Widevine、AirPlay2、DTS、Dolby 等）打造：提供目录级隐私权限隔离、邮件精准检索与正文阅读、往来会话线程重建、启发式 Jira 工单与待办事项提取、项目排期进展汇总、原始 `.eml` 导出与只增不删本地备份、可视化 **Agent 操作历史记录**，以及通过 `@mail` 按需触发的 **仅草稿箱起草** 能力。
 
 ---
 
@@ -33,7 +33,7 @@
 
 | 目标 DSH 版本 | 对应分支 | Node.js 要求 | Tag 与说明 |
 | :--- | :--- | :--- | :--- |
-| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) / [`0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.2-rc3) | `^22.19.0 \|\| >=24` | `v2.2.0` — `main` 为主力开发主干；`0.2.2-rc3` 锁定 `0.2.2-rc.3` 兼容版本（预打包 EWS，零运行时外部依赖） |
+| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) / [`0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.2-rc3) | `^22.19.0 \|\| >=24` | `v2.3.0` — `main` 为主力开发主干；`0.2.2-rc3` 锁定 `0.2.2-rc.3` 兼容版本（预打包 EWS，零运行时外部依赖） |
 | **`0.2.3-alpha.2`** | [`0.2.3-alpha.2`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.3-alpha.2) | `^24.22.3 \|\| >=26.13.1` | `v1.4.1-dsh-0.2.3-alpha.2` — 面向 DSH `0.2.3-alpha.2` 的适配分支（Cordis 4.2 alpha、宿主路由认证、预打包 EWS） |
 
 > **克隆后切换对应分支：**
@@ -50,6 +50,7 @@
 - **左上角全局快捷入口**：在 DeepSeek Harness 左上角全局面板区（`插件`、`自动化任务` 与 `更多` 之间）提供一键直达的 **Mail Assistant** 入口，并支持在设置页、插件详情页或主页面内随时一键隐藏或恢复。
 - **Agent 操作历史面板**：在页面内直接查看 Agent 最近读了哪些邮件（主题、发件人、所在目录）、写了或改了哪些草稿（草稿主题、收件人、字数）、发起过哪些搜索与分析、以及被拦截的敏感访问（`PERM_001`），支持统计概览、分类筛选、关键词搜索与二次确认清空。
 - **架构级防误发与防永久删除**：代码与工具层面均不存在发送邮件能力，所有撰写/回复仅保存至 Exchange 草稿箱，由人工在 Outlook/OWA 复核后发送；删除邮件严格禁止永久删除。
+- **原始 `.eml` 导出与只增不删本地备份**：支持通过 `exchange_save_email` 将指定邮件无损保存为原始 RFC 822 `.eml` 文件（可选附带非内嵌附件）；并在配置页内置紧凑的 **本地备份** 卡片（手动或定时按目录归档 `.eml`，可直接拖入 Outlook 恢复、只增不删、严格复用目录权限与紧急锁定）。
 - **目录级白/黑名单与一键紧急锁定**：文件夹权限策略修改后即时生效无需重启，页面顶部常驻 **紧急访问锁定** 开关，随时一键切断 Agent 的全部邮箱访问权限。
 
 ---
@@ -58,14 +59,15 @@
 
 - **仅草稿箱（架构级防误发）**：插件未注册任何 `exchange_send_email` 工具，源码中不存在任何 EWS `Send` / `SendAndSaveCopy` 调用路径，所有草稿仅保存至 Exchange「草稿箱」，需由用户在 Outlook/OWA 人工确认后发送。
 - **禁止永久删除**：调用 `exchange_delete_email` 并传入 `permanent: true` 时，会在发起任何 EWS 请求前无条件拒绝并返回 `PERM_001`；支持的删除操作仅移至「已删除项目」，保留可恢复性。
-- **`@mail` 会话按需激活**：全部 16 个 `exchange_*` 工具与邮箱系统提示词默认对模型完全隐藏，仅在用户输入独立的 `@mail` 触发词后（严格词边界校验，自动忽略 `@mail2`、`user@mail.company.com` 以及助手/工具消息）才在当前会话激活。
+- **`@mail` 会话按需激活**：全部 17 个 `exchange_*` 工具与邮箱系统提示词默认对模型完全隐藏，仅在用户输入独立的 `@mail` 触发词后（严格词边界校验，自动忽略 `@mail2`、`user@mail.company.com` 以及助手/工具消息）才在当前会话激活。
 - **文件夹级权限隔离**：支持 **白名单**（严格精确匹配目录路径，绝不隐式继承子目录）与 **黑名单**（禁用目录及其全部子目录），搭配顶部常驻 **紧急访问锁定**。每次工具调用均实时读取磁盘 `state.json`（`0600` 原子写入），策略变更立即生效、无需重启 DSH。
 - **凭据严格隔离**：Exchange 密码仅存储于 DSH 宿主凭据服务（`ctx.credentials` → `$DSH_HOME/.credentials.yaml`，权限 `0600`）或通过环境变量 `DSH_EXCHANGE_PASSWORD` 注入，绝不落盘至 `state.json`、配置文件、日志或 HTTP 接口响应。
 - **强制 HTTPS**：保存配置与建立 EWS 连接两处均严格拦截明文 `http://` 地址（返回 `NET_001`）。
 - **双层本地审计与操作历史（`0600` 仅存本机）**：
   - **底层脱敏审计日志（`$DSH_HOME/dsh-exchange/audit.jsonl`，仅追加，`0600`）**：严格遵循元数据白名单，仅记录 `ts`、`action`、`folder`、`emailId`、`outcome`、`code`、`count`、`elapsedMs`——绝不记录邮件主题、正文或密码，且不受前端清空历史操作影响。
   - **Agent 操作历史（`$DSH_HOME/dsh-exchange/activity.jsonl`，滚动保留最新 500 条，`0600`）**：用于页面可视化展示 Agent 看过的邮件主题/发件人、起草的草稿主题/收件人/字数、搜索词、Jira 工单号及附件名等安全摘要，同样**绝不保存密码、邮件正文（`body_text`/`body_html`）或附件二进制内容（`content_base64`）**；被权限拦截（`PERM_001`）的读邮件请求绝不记录受限邮件的主题或发件人。
-- **附件大小上限与路径安全**：附件下载严格限制在 **25 MiB**（`26,214,400` 字节）以内，下载前与落盘前双重校验（超限返回 `ATT_001`），并对文件名进行安全清洗防止路径穿越。
+- **附件/邮件导出大小上限与路径安全（`0600`）**：单附件下载严格限制在 **25 MiB**（`max_attachment_mb`，范围 `1–25`），`.eml` 邮件导出默认限制在 **50 MiB**（`max_email_export_mb`，范围 `1–100`），在获取与落盘前双重校验（超限返回 `ATT_001`）；文件名与目录段经跨平台安全清洗并以 `0600` 原子写入。
+- **本地备份隔离与只增不删保留策略**：本地 `.eml` 备份实时复用目录级白/黑名单与紧急访问锁定（若备份过程中开启紧急锁定或撤销目录权限将立即以 `PERM_001` 终止）；服务器端删除或移动邮件绝不会删除本地 `.eml` 备份；备份运行记录仅写入底层 `audit.jsonl`（`local_backup`）与 `backup-status.json`（`0600`），不混入 **Agent 操作历史**。
 
 ---
 
@@ -80,17 +82,19 @@
 ## 安装方式
 
 > 以下安装步骤适用于 `main` / `0.2.2-rc3` 分支（DSH `>=0.2.2-rc.3 <0.3.0`）。若你使用 DSH `0.2.3-alpha.2`，请先切换到 [`0.2.3-alpha.2`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.3-alpha.2) 分支，并按该分支下的 README 执行安装（需先运行 `npm ci` 构建 EWS 运行包）。
+>
+> 💡 **遇到安装/启用报错（如 `ENOENT`、`unable to read tree`、Windows 提示找不到 `git` 等）？** 请先按 [**安装排障与旧版残留清理指南**](./docs/TROUBLESHOOTING.zh-CN.md) 清理旧版垃圾文件并重新安装（不会丢失个人配置与密码）。
 
 ### 方式一：通过 GitHub Release 插件包安装（推荐）
 
-前往 [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) 下载 `Mail-Assistant-DSH-0.2.2-rc.3-v2.2.0.tgz`（或在本地执行 `npm run pack:release` 生成），然后按以下任一方式安装：
+前往 [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) 下载 `Mail-Assistant-DSH-0.2.2-rc.3-v2.3.0.tgz`（或在本地执行 `npm run pack:release` 生成），然后按以下任一方式安装：
 
 #### 1. 通过 DSH Web 端图形界面安装（推荐）
 
 1. 打开 DSH 左上角 **插件 → 添加插件**。
 2. 在插件包名/路径输入框中填入该 `.tgz` 文件的**完整绝对路径**，例如：
    ```text
-   /Users/<你的用户名>/Downloads/Mail-Assistant-DSH-0.2.2-rc.3-v2.2.0.tgz
+   /Users/<你的用户名>/Downloads/Mail-Assistant-DSH-0.2.2-rc.3-v2.3.0.tgz
    ```
    > **注意**：请勿使用 `~/` 简写（如 `~/Downloads/...`）。Web 端输入框不会自动展开 `~`，以 `~/` 开头会被当成 npm 包名校验并提示 `not a package name the registry accepts`。
 3. 下方的 **安装源** 保持默认（**npm 官方源** 或 **中国大陆镜像源**）即可，**不要切换到「自定义地址」**——本插件已预打包 EWS，运行时外部 npm 依赖为 0，安装时无需从远程源拉取依赖。
@@ -99,7 +103,7 @@
 #### 2. 通过命令行安装
 
 ```bash
-dsh plugin --profile <你的profile名称> add /path/to/Mail-Assistant-DSH-0.2.2-rc.3-v2.2.0.tgz
+dsh plugin --profile <你的profile名称> add /path/to/Mail-Assistant-DSH-0.2.2-rc.3-v2.3.0.tgz
 ```
 
 > 说明：使用 `.tgz` 安装同样会在面板内显示当前版本、检查最新版本并提供可一键复制的锁定 Commit Git 地址及 GitHub Releases 跳转链接；如需开启**面板内原生一键热更新**，请使用下方「方式二」。
@@ -142,6 +146,36 @@ dsh --profile <你的profile名称> --dump-config
 
 在输出中应能看到 `# == @local/dsh-exchange` 配置层及其默认的限流与触发词参数。
 
+### 安装报错与旧版残留清理（先清再重装）
+
+如果遇到 `failed to import: Error: ENOENT: ...\.dsh\plugins\dsh-exchange\index.js`、`unable to read tree` 或激活失败，请先清理旧版残留再重装（**不会丢失个人配置**：切勿删除 `.dsh\dsh-exchange\` 与 `.dsh\.credentials.yaml`）：
+
+1. 在 DSH **插件 → 已安装插件** 卸载 `@local/dsh-exchange`，然后**彻底退出天问 Harness**（Windows 请右键屏幕右下角系统托盘图标退出；macOS 按 `Cmd + Q`）。
+2. 按对应系统执行安全清理脚本（默认 profile 为 `twen-dsh`）：
+   - **Windows PowerShell：**
+     ```powershell
+     $ProfileDir = "$env:USERPROFILE\.dsh\profiles\twen-dsh"
+     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue `
+       "$env:USERPROFILE\.dsh\plugins\dsh-exchange", `
+       "$ProfileDir\node_modules\@local\dsh-exchange", `
+       "$ProfileDir\node_modules\.pnpm\*dsh-exchange*", `
+       "$ProfileDir\pnpm-lock.yaml"
+     $Pkg = "$ProfileDir\package.json"
+     if (Test-Path $Pkg) {
+       $j = Get-Content $Pkg -Raw -Encoding UTF8 | ConvertFrom-Json
+       if ($j.dependencies) { $j.dependencies.PSObject.Properties.Remove("@local/dsh-exchange") }
+       if ($j.dsh.profile.bundles) { $j.dsh.profile.bundles = @($j.dsh.profile.bundles | Where-Object { $_ -ne "@local/dsh-exchange" }) }
+       [IO.File]::WriteAllText($Pkg, ($j | ConvertTo-Json -Depth 10), (New-Object Text.UTF8Encoding($false)))
+     }
+     ```
+   - **macOS 终端：**
+     ```bash
+     PROFILE="twen-dsh"
+     rm -rf "$HOME/.dsh/plugins/dsh-exchange" "$HOME/.dsh/profiles/$PROFILE/node_modules/@local/dsh-exchange" "$HOME/.dsh/profiles/$PROFILE/node_modules/.pnpm/"*dsh-exchange* "$HOME/.dsh/profiles/$PROFILE/pnpm-lock.yaml"
+     node -e 'const fs=require("fs"),p=process.env.HOME+"/.dsh/profiles/twen-dsh/package.json";if(fs.existsSync(p)){const j=JSON.parse(fs.readFileSync(p,"utf8"));if(j.dependencies)delete j.dependencies["@local/dsh-exchange"];if(j.dsh?.profile?.bundles)j.dsh.profile.bundles=j.dsh.profile.bundles.filter(b=>b!=="@local/dsh-exchange");fs.writeFileSync(p,JSON.stringify(j,null,2)+"\n")}'
+     ```
+3. 重新打开天问 Harness 安装最新版；若 Windows 报错 `'git' 不是内部或外部命令`，请先安装 Git for Windows（加入系统 `PATH`）并**彻底重启天问 Harness**，或直接填写离线 `.tgz` 包完整绝对路径（切勿解压）。详见 [完整安装排障与残留清理指南](./docs/TROUBLESHOOTING.zh-CN.md)。
+
 ---
 
 ## 配置指南与操作历史页面
@@ -158,8 +192,12 @@ dsh --profile <你的profile名称> --dump-config
 2. **Exchange 连接配置**：填写 HTTPS **EWS 地址**（如 `https://exchange.company.com/EWS/Exchange.asmx`）、**登录账号（邮箱或 AD 域账号，非显示姓名）**、**域（可选，使用邮箱登录时可留空）** 与 **密码**（也可通过环境变量 `DSH_EXCHANGE_PASSWORD` 提供）。
 3. **连接并加载文件夹**：验证连通性并拉取完整的 Exchange 邮件文件夹目录树。
 4. **文件夹权限控制**：切换 **白名单** 或 **黑名单** 模式并勾选目标文件夹（勾选父目录时界面会自动级联勾选子目录，保证保存的目录路径明确透明）。
-5. **快捷入口开关**：随时开启或隐藏左上角全局面板中的 **Mail Assistant** 快捷入口，跨设置/插件/主页面实时同步。
-6. **保存**：配置原子写入（`0600`），下一次 Agent 工具调用即刻生效。
+5. **本地备份（配置页内紧凑卡片）**：将当前允许访问目录中的邮件以无损原始 `.eml` 格式归档至本机（`0600` 原子写入 `<本地备份目录>/<邮箱目录>/<YYYY-MM>/<日期>_<主题>_<短哈希>.eml`），可直接拖入 Microsoft Outlook 恢复：
+   - **权限复用与只增不删**：复用上方 **文件夹权限控制** 与 **紧急访问锁定**（启动前与分页/下载前实时复核），并采用**只增不删（retention-only）**策略——Exchange 服务器端移动或删除邮件不会删除本地已备份的 `.eml` 文件。
+   - **双键增量去重**：在备份目录下维护 `.mail-assistant-backup-index.jsonl`（`0600`），按 `emailId` 与 `internetMessageId` 双键去重——已在本地的邮件（包括服务器端跨目录移动后的邮件）自动跳过；若本地 `.eml` 被删除则自动补回。
+   - **手动与定时执行**：可设置 **本地备份目录**（默认 `~/Mail-Assistant-Backup`，支持 `~/`，拒绝文件系统根目录）、**备份范围**（`全部历史邮件`、`近 90 天`、`近 365 天`）与 **自动备份频率**（`关闭（仅手动备份）`、`每 6 小时`、`每天`、`每周`，支持本地执行时间与每周执行日）。支持点击 **立即备份** / **停止** 查看实时进度；定时任务在 DSH 运行期间按本地时钟自动执行，若错过计划窗口将在下次启动时自动补跑一次（遇瞬时 `NET_001` 网络错误按 15 分钟间隔自动重试最多 2 次）。
+6. **快捷入口开关**：随时开启或隐藏左上角全局面板中的 **Mail Assistant** 快捷入口，跨设置/插件/主页面实时同步。
+7. **保存**：配置原子写入（`0600`），下一次 Agent 工具调用即刻生效，并同步更新本地备份定时策略。
 
 ### 2.「Agent 操作历史」标签页
 
@@ -180,6 +218,7 @@ dsh --profile <你的profile名称> --dump-config
         limits:
           max_search_results: 100
           max_attachment_mb: 25
+          max_email_export_mb: 50
           max_body_chars: 20000
           request_timeout_seconds: 30
         trigger:
@@ -201,7 +240,7 @@ dsh --profile <你的profile名称> --dump-config
 
 ---
 
-## 工具能力速查表（16 个工具）
+## 工具能力速查表（17 个工具）
 
 | 工具名称 | 优先级 | 功能说明 |
 | --- | --- | --- |
@@ -218,6 +257,7 @@ dsh --profile <你的profile名称> --dump-config
 | `exchange_extract_todos` | P1 | 启发式提取待办事项、截止日期、回复诉求及原文上下文 `context` |
 | `exchange_summarize_project` | P1 | 汇总认证项目时间线、阻塞问题与下一步行动，每条结论均关联可追溯的 `source_email_id` |
 | `exchange_download_attachment` | P1 | 下载 ≤ 25 MiB 附件并清洗文件名（≤ 1 MiB 时同时返回 `content_base64`） |
+| `exchange_save_email` | P1 | 将指定邮件按原始 RFC 822（`.eml`）格式保存至本地磁盘（上限由 `max_email_export_mb` 控制，默认 50 MiB，`0600` 权限），可选通过 `include_attachments: true` 同步保存非内嵌附件 |
 | `exchange_move_email` | P1 | 在两个均有权限的文件夹之间移动邮件 |
 | `exchange_mark_email` | P1 | 标记邮件为已读/未读，或添加/取消星标 |
 | `exchange_delete_email` | P1 | 将邮件移至「已删除项目」（传入 `permanent: true` 永远拒绝并返回 `PERM_001`） |
@@ -233,7 +273,7 @@ dsh --profile <你的profile名称> --dump-config
 | `PERM_001` | 文件夹无权限、已开启紧急锁定、路径存在歧义或尝试永久删除 | 不重试 |
 | `NET_001` | 非 HTTPS 地址、DNS 解析失败、TLS 证书校验失败、连接异常或超时 | 不重试 |
 | `RATE_001` | Exchange 服务器繁忙或触发限流（`429` / `503` / `ErrorServerBusy`） | 指数退避重试 3 次（`1s` / `2s` / `4s`） |
-| `ATT_001` | 附件体积超过 25 MiB 上限 | 不重试 |
+| `ATT_001` | 附件体积超过 25 MiB 上限、`.eml` 邮件导出超过 `max_email_export_mb` 上限（默认 50 MiB），或条目附件缺少可下载 MIME 内容 | 不重试 |
 
 ---
 

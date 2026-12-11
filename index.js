@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { createBackupController } from './src/backup/scheduler.js'
 import { Config, resolveConfig } from './src/config.js'
 import { registerExchangeRoutes } from './src/routes.js'
 import { createSessionScope } from './src/scope.js'
@@ -11,6 +12,7 @@ export { Config }
 export async function apply(ctx, rawConfig = {}) {
   const config = resolveConfig(rawConfig)
   const statePath = join(config.dataDir, 'state.json')
+  const statusPath = join(config.dataDir, 'backup-status.json')
   const auditPath = join(config.dataDir, 'audit.jsonl')
   const activityPath = join(config.dataDir, 'activity.jsonl')
 
@@ -31,12 +33,40 @@ export async function apply(ctx, rawConfig = {}) {
     }, 'dsh-exchange: tools and scope')
   }
 
-  // Optional web carrier routes (skipped cleanly in headless/ACP profiles without webServer).
-  if (typeof ctx.inject === 'function') {
-    ctx.inject(['webServer', 'connection', 'credentials'], (webCtx) => {
-      registerExchangeRoutes(webCtx, { statePath, auditPath, activityPath, config })
+  const mountWebCarrier = (webCtx) => {
+    const backupController = createBackupController({
+      ctx: webCtx,
+      config,
+      statePath,
+      statusPath,
+      auditPath,
     })
+    const stopScheduler = backupController.startScheduler()
+    const disposeRoutes = registerExchangeRoutes(webCtx, {
+      statePath,
+      auditPath,
+      activityPath,
+      config,
+      backupController,
+    })
+    const cleanup = () => {
+      stopScheduler()
+      backupController.dispose()
+      if (typeof disposeRoutes === 'function') {
+        disposeRoutes()
+      }
+    }
+    if (typeof webCtx?.effect === 'function') {
+      webCtx.effect(() => cleanup, 'dsh-exchange: backup scheduler and web routes')
+    } else if (typeof ctx?.effect === 'function') {
+      ctx.effect(() => cleanup, 'dsh-exchange: backup scheduler and web routes')
+    }
+  }
+
+  // Optional web carrier routes & backup scheduler (skipped cleanly in headless/ACP profiles without webServer).
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['webServer', 'connection', 'credentials'], mountWebCarrier)
   } else if (ctx.webServer) {
-    registerExchangeRoutes(ctx, { statePath, auditPath, activityPath, config })
+    mountWebCarrier(ctx)
   }
 }

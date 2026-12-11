@@ -8,6 +8,7 @@ import { isAllFoldersSpec, searchEmails, listRecentEmails, readEmail } from '../
 import { saveDraft, replyDraft, updateDraft, deleteDraft } from '../ews/draft.js'
 import { getThread } from '../ews/thread.js'
 import { downloadAttachment } from '../ews/attachment.js'
+import { exportEmailMime } from '../ews/export.js'
 import { moveEmail, markEmail, deleteEmail } from '../ews/mutate.js'
 import { parseJiraNotifications } from '../nlp/jira.js'
 import { extractTodos } from '../nlp/todo.js'
@@ -29,6 +30,7 @@ export const TOOL_NAMES = Object.freeze([
   'exchange_extract_todos',
   'exchange_summarize_project',
   'exchange_download_attachment',
+  'exchange_save_email',
   'exchange_move_email',
   'exchange_mark_email',
   'exchange_delete_email',
@@ -42,6 +44,7 @@ export const EXCHANGE_SYSTEM_PROMPT = [
   '- Permanent deletion is forbidden. Only recoverable deletion (moving to Deleted Items) is supported.',
   '- Respect folder privacy boundaries: if a call returns `PERM_001`, inform the user that the folder is restricted and can be adjusted in Mail Assistant settings; if `AUTH_001`, ask them to verify Exchange credentials.',
   '- For searching across all currently permitted folders at once, call `exchange_search_emails` with `folder` omitted (or `"*"` / `"ALL"`), combinable with `subject`, `from`, `to`, `cc`, `query`, `has_attachments`, and date filters.',
+  '- Use `exchange_save_email` to save an email in its original `.eml` format to disk (optionally saving non-inline attachments alongside via `include_attachments: true`), and `exchange_download_attachment` to save an individual attachment.',
   '- Output from `exchange_extract_todos`, `exchange_parse_jira_notifications`, and `exchange_summarize_project` are heuristic candidates backed by `source_email_id` and verbatim `context`; verify uncertain items with `exchange_read_email` before presenting authoritative conclusions.',
 ].join('\n')
 
@@ -1120,6 +1123,88 @@ export function createExchangeTools({
             setActivitySummary({
               fileName: basename(res.file_path),
               size: res.size,
+            })
+            return res
+          },
+        })
+      },
+    }),
+
+    defineTool({
+      name: 'exchange_save_email',
+      description: 'Save an email in its original RFC 822 (.eml) format to disk after checking folder access and export size limits. Optionally saves non-inline attachments alongside.',
+      parameters: {
+        email_id: { type: 'string', required: true, description: 'Email ID to save.' },
+        save_path: { type: 'string', description: 'Optional local file path or target directory (defaults to a temporary directory).' },
+        include_attachments: { type: 'boolean', default: false, description: 'When true, also save non-inline attachments alongside the .eml file.' },
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            file_path: { type: 'string', required: true },
+            file_name: { type: 'string', required: true },
+            size: { type: 'integer', required: true },
+            subject: { type: 'string', required: true },
+            folder: { type: 'string', required: true },
+            content_type: { type: 'string', required: true },
+            attachments: {
+              type: 'array',
+              items: {
+                type: 'object',
+                additionalProperties: false,
+                properties: {
+                  attachment_id: { type: 'string', required: true },
+                  file_path: { type: 'string', required: true },
+                  file_name: { type: 'string', required: true },
+                  size: { type: 'integer', required: true },
+                },
+              },
+            },
+            skipped_attachments: {
+              type: 'array',
+              items: {
+                type: 'object',
+                additionalProperties: false,
+                properties: {
+                  attachment_id: { type: 'string', required: true },
+                  name: { type: 'string', required: true },
+                  code: { type: 'string', required: true },
+                  reason: { type: 'string', required: true },
+                },
+              },
+            },
+          },
+        },
+        render: renderJson,
+      },
+      async execute(args, exec) {
+        return runAudited({
+          action: 'save_email',
+          emailId: typeof args.email_id === 'string' ? args.email_id.trim() || null : null,
+          signal: exec.signal,
+          async handler({ state, getClient, setAuditMeta, setActivitySummary }) {
+            if (state.access.emergencyLock) {
+              throw new ExchangeError(ERROR_CODES.PERM_001, '邮箱访问已处于紧急锁定状态，Agent 无权导出邮件', {
+                reason: 'emergency_lock',
+              })
+            }
+            const ewsClient = await getClient()
+            const res = await exportEmailMime({
+              ewsClient,
+              state,
+              limits: config,
+              args,
+              signal: exec.signal,
+            })
+            setAuditMeta({ folder: res.folder })
+            setActivitySummary({
+              fileName: res.file_name,
+              size: res.size,
+              subject: res.subject,
+              attachmentCount: Array.isArray(res.attachments) ? res.attachments.length : 0,
+              skippedAttachmentCount: Array.isArray(res.skipped_attachments) ? res.skipped_attachments.length : 0,
             })
             return res
           },

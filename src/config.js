@@ -4,6 +4,7 @@ import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 export const DEFAULT_LIMITS = Object.freeze({
   max_search_results: 100,
   max_attachment_mb: 25,
+  max_email_export_mb: 50,
   max_body_chars: 20000,
   request_timeout_seconds: 30,
 })
@@ -18,6 +19,8 @@ export const Config = Schema.object({
       .description('Maximum number of emails returned per search query (1-500).'),
     max_attachment_mb: Schema.number().min(1).max(25).default(DEFAULT_LIMITS.max_attachment_mb)
       .description('Maximum downloadable attachment size in MiB (1-25).'),
+    max_email_export_mb: Schema.number().min(1).max(100).default(DEFAULT_LIMITS.max_email_export_mb)
+      .description('Maximum exportable .eml email size in MiB (1-100).'),
     max_body_chars: Schema.number().min(100).max(200000).default(DEFAULT_LIMITS.max_body_chars)
       .description('Maximum body characters returned by exchange_read_email before truncation.'),
     request_timeout_seconds: Schema.number().min(1).max(300).default(DEFAULT_LIMITS.request_timeout_seconds)
@@ -43,6 +46,7 @@ export function resolveConfig(rawConfig = {}) {
 
   const maxSearchResults = clampInt(limitsRaw.max_search_results, DEFAULT_LIMITS.max_search_results, 1, 500)
   const maxAttachmentMb = clampInt(limitsRaw.max_attachment_mb, DEFAULT_LIMITS.max_attachment_mb, 1, 25)
+  const maxEmailExportMb = clampInt(limitsRaw.max_email_export_mb, DEFAULT_LIMITS.max_email_export_mb, 1, 100)
   const maxBodyChars = clampInt(limitsRaw.max_body_chars, DEFAULT_LIMITS.max_body_chars, 100, 200000)
   const requestTimeoutSeconds = clampInt(limitsRaw.request_timeout_seconds, DEFAULT_LIMITS.request_timeout_seconds, 1, 300)
 
@@ -56,6 +60,8 @@ export function resolveConfig(rawConfig = {}) {
     maxSearchResults,
     maxAttachmentMb,
     maxAttachmentBytes: maxAttachmentMb * 1024 * 1024,
+    maxEmailExportMb,
+    maxEmailExportBytes: maxEmailExportMb * 1024 * 1024,
     maxBodyChars,
     requestTimeoutSeconds,
     requestTimeoutMs: requestTimeoutSeconds * 1000,

@@ -363,7 +363,7 @@ export async function readActivityHistory({
   let auditRowIdx = 0
   for (const row of parseJsonlSafe(auditRaw)) {
     auditRowIdx += 1
-    if (typeof row.action !== 'string' || !isValidIsoTimestamp(row.ts)) continue
+    if (typeof row.action !== 'string' || row.action === 'local_backup' || !isValidIsoTimestamp(row.ts)) continue
     const rec = formatActivityRecord({
       ...row,
       id: `audit-${row.ts}-${row.action}-${row.folder ?? ''}-${row.emailId ?? ''}-${auditRowIdx}`,

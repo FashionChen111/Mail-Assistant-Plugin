@@ -401,3 +401,27 @@ test('readActivityHistory prevents audit resurrection past rolling cap, preserve
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+test('readActivityHistory excludes local_backup entries from audit.jsonl while keeping Agent actions (Review Focus #2)', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-ex-act-no-backup-'))
+  try {
+    const activityPath = join(dir, 'activity.jsonl')
+    const auditPath = join(dir, 'audit.jsonl')
+    const audit = createAuditLogger(auditPath)
+
+    await audit.log({ ts: '2026-12-11T01:00:00.000Z', action: 'read_email', folder: '收件箱', emailId: 'e-1', outcome: 'ok', elapsedMs: 15 })
+    await audit.log({ ts: '2026-12-11T02:00:00.000Z', action: 'local_backup', outcome: 'ok', count: 12, elapsedMs: 5000 })
+    await audit.log({ ts: '2026-12-11T03:00:00.000Z', action: 'local_backup', outcome: 'error', code: 'NET_001', count: 0, elapsedMs: 200 })
+
+    const res = await readActivityHistory({ activityPath, auditPath })
+    assert.equal(res.total, 1)
+    assert.equal(res.unfilteredTotal, 1)
+    assert.equal(res.items.length, 1)
+    assert.equal(res.items[0].action, 'read_email')
+    assert.equal(res.items.some((item) => item.action === 'local_backup'), false)
+    assert.equal(res.stats.total, 1)
+    assert.equal(res.stats.error, 0)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})

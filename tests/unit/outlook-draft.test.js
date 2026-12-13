@@ -43,6 +43,8 @@ function createDraftFakeOutlook({
   recipientPushFailAt = 0,
   replyUseDefaultAccount = false,
   replyAccountAssignIgnored = false,
+  replyInitialFolderId = undefined,
+  replyMoveBehavior = 'normal', // 'normal' | 'undefined_keep_id' | 'undefined_stale_new_id' | 'undefined_stale_no_new_draft' | 'undefined_stale_two_matching' | 'undefined_stale_wrong_conversation' | 'undefined_stale_subject_only' | 'undefined_stale_wrong_quote' | 'undefined_stale_wrong_account' | 'undefined_stale_already_sent' | 'undefined_stale_incoming' | 'undefined_stale_plus_unrelated'
   replyMoveFails = false,
   replyMoveLeavesWrongFolder = false,
   replyThrows = null,
@@ -265,8 +267,16 @@ function createDraftFakeOutlook({
   }
 
   function makeRecipientCollection(msgRec, fieldName) {
-    const fn = () => msgRec[fieldName].map((r) => makeRecipientProxy(r, msgRec[fieldName]))
+    const fn = () => {
+      if (msgRec.__staleAfterMove) {
+        throw makeOsaError(`Can't get recipients of outgoing message id ${msgRec.id}.`, -1728)
+      }
+      return msgRec[fieldName].map((r) => makeRecipientProxy(r, msgRec[fieldName]))
+    }
     fn.push = (spec) => {
+      if (msgRec.__staleAfterMove) {
+        throw makeOsaError(`Can't add recipient to outgoing message id ${msgRec.id}.`, -1728)
+      }
       recipientPushCount += 1
       if (recipientPushError && recipientPushCount > recipientPushFailAt) {
         throw recipientPushError
@@ -282,45 +292,55 @@ function createDraftFakeOutlook({
   }
 
   function makeMessageProxy(msgRec) {
+    const assertAlive = () => {
+      if (msgRec.__staleAfterMove) {
+        throw makeOsaError(`Can't get outgoing message id ${msgRec.id}.`, -1728)
+      }
+    }
     const base = {
       __kind: 'message',
       __rec: msgRec,
-      id: () => msgRec.id,
-      class: () => (msgRec.__isNewDraft && reportedDraftClassName !== null ? reportedDraftClassName : msgRec.className),
+      id: () => { assertAlive(); return msgRec.id },
+      class: () => {
+        assertAlive()
+        return msgRec.__isNewDraft && reportedDraftClassName !== null ? reportedDraftClassName : msgRec.className
+      },
       wasSent: () => {
-        if (msgRec.className !== 'outgoing message') {
+        assertAlive()
+        if (msgRec.className !== 'outgoing message' && msgRec.className !== 'outgoingMessage') {
           throw makeOsaError('Can\'t get was sent of incoming message', -1728)
         }
         return Boolean(msgRec.wasSent)
       },
-      account: () => makeAccountProxy(allAccounts.find((a) => a.id === msgRec.accountId)),
+      account: () => { assertAlive(); return makeAccountProxy(allAccounts.find((a) => a.id === msgRec.accountId)) },
       folder: () => {
+        assertAlive()
         const f = foldersById.get(msgRec.folderId)
         return f ? makeFolderProxy(f) : null
       },
-      exchangeId: () => msgRec.exchangeId,
-      isPartiallyDownloaded: () => Boolean(msgRec.isPartiallyDownloaded),
-      isRead: () => Boolean(msgRec.isRead),
-      isReadReceiptRequested: () => false,
-      todoFlag: () => msgRec.todoFlag,
-      priority: () => msgRec.priority,
-      hasHtml: () => Boolean(msgRec.hasHtml),
-      subject: () => msgRec.subject,
-      plainTextContent: () => msgRec.plainTextContent,
-      content: () => msgRec.content,
-      headers: () => msgRec.headers,
-      source: () => msgRec.source,
-      conversationId: () => msgRec.conversationId,
-      threadId: () => msgRec.threadId,
-      localThreadGuid: () => msgRec.localThreadGuid,
-      sender: () => (msgRec.sender ? { ...msgRec.sender } : null),
+      exchangeId: () => { assertAlive(); return msgRec.exchangeId },
+      isPartiallyDownloaded: () => { assertAlive(); return Boolean(msgRec.isPartiallyDownloaded) },
+      isRead: () => { assertAlive(); return Boolean(msgRec.isRead) },
+      isReadReceiptRequested: () => { assertAlive(); return false },
+      todoFlag: () => { assertAlive(); return msgRec.todoFlag },
+      priority: () => { assertAlive(); return msgRec.priority },
+      hasHtml: () => { assertAlive(); return Boolean(msgRec.hasHtml) },
+      subject: () => { assertAlive(); return msgRec.subject },
+      plainTextContent: () => { assertAlive(); return msgRec.plainTextContent },
+      content: () => { assertAlive(); return msgRec.content },
+      headers: () => { assertAlive(); return msgRec.headers },
+      source: () => { assertAlive(); return msgRec.source },
+      conversationId: () => { assertAlive(); return msgRec.conversationId },
+      threadId: () => { assertAlive(); return msgRec.threadId },
+      localThreadGuid: () => { assertAlive(); return msgRec.localThreadGuid },
+      sender: () => { assertAlive(); return msgRec.sender ? { ...msgRec.sender } : null },
       toRecipients: makeRecipientCollection(msgRec, 'toRecipients'),
       ccRecipients: makeRecipientCollection(msgRec, 'ccRecipients'),
       bccRecipients: makeRecipientCollection(msgRec, 'bccRecipients'),
-      attachments: () => [],
-      timeReceived: () => msgRec.timeReceived,
-      timeSent: () => msgRec.timeSent,
-      modificationDate: () => msgRec.modificationDate,
+      attachments: () => { assertAlive(); return [] },
+      timeReceived: () => { assertAlive(); return msgRec.timeReceived },
+      timeSent: () => { assertAlive(); return msgRec.timeSent },
+      modificationDate: () => { assertAlive(); return msgRec.modificationDate },
       save() {
         metrics.saveWithoutFileAttempts += 1
         throw makeOsaError('Missing required file parameter', -1701)
@@ -632,13 +652,17 @@ function createDraftFakeOutlook({
         const draftsId = assignedAcc?.specialFolders?.drafts
         const replyAll = Boolean(opts.replyToAll)
         const subj = /^re:/i.test(origRec.subject) ? origRec.subject : `RE: ${origRec.subject}`
+        const initialFolderId = replyInitialFolderId !== undefined ? replyInitialFolderId : draftsId
         const rec = addMessageRecord({
           accountId: assignedAccId,
-          folderId: draftsId,
+          folderId: initialFolderId,
           className: 'outgoing message',
           wasSent: false,
           subject: subj,
           content: `<html><body><div class="quote">${origRec.content}</div></body></html>`,
+          conversationId: origRec.conversationId ?? null,
+          threadId: origRec.threadId ?? null,
+          localThreadGuid: origRec.localThreadGuid ?? '',
           sender: { name: assignedAcc?.name ?? '', address: assignedAcc?.email ?? '' },
           toRecipients: origRec.sender?.address ? [{ ...origRec.sender }] : [],
           ccRecipients: replyAll
@@ -665,6 +689,88 @@ function createDraftFakeOutlook({
         }
         if (msgRec.__isReplyDraft && replyMoveLeavesWrongFolder) {
           return makeMessageProxy(msgRec)
+        }
+        if (msgRec.__isReplyDraft && replyMoveBehavior === 'undefined_keep_id') {
+          moveMessageRecord(msgRec.id, targetFolderRec.id)
+          return undefined
+        }
+        if (msgRec.__isReplyDraft && replyMoveBehavior.startsWith('undefined_stale_')) {
+          const oldFolder = foldersById.get(msgRec.folderId)
+          if (oldFolder) {
+            const idx = oldFolder.messages.indexOf(msgRec)
+            if (idx >= 0) oldFolder.messages.splice(idx, 1)
+          }
+          messagesById.delete(msgRec.id)
+          msgRec.__staleAfterMove = true
+
+          const createMovedCopy = (overrides = {}) => {
+            const copy = addMessageRecord({
+              accountId: overrides.accountId ?? targetFolderRec.accountId,
+              folderId: overrides.folderId ?? targetFolderRec.id,
+              className: overrides.className ?? 'outgoingMessage',
+              wasSent: overrides.wasSent ?? false,
+              exchangeId: overrides.exchangeId ?? '',
+              subject: overrides.subject ?? msgRec.subject,
+              content: overrides.content ?? msgRec.content,
+              plainTextContent: overrides.plainTextContent ?? msgRec.plainTextContent,
+              conversationId: 'conversationId' in overrides ? overrides.conversationId : msgRec.conversationId,
+              threadId: 'threadId' in overrides ? overrides.threadId : null,
+              localThreadGuid: 'localThreadGuid' in overrides ? overrides.localThreadGuid : '',
+              sender: msgRec.sender ? { ...msgRec.sender } : { name: '', address: '' },
+              toRecipients: overrides.toRecipients ?? msgRec.toRecipients,
+              ccRecipients: overrides.ccRecipients ?? msgRec.ccRecipients,
+              bccRecipients: overrides.bccRecipients ?? msgRec.bccRecipients,
+              __isNewDraft: true,
+            })
+            copy.__isReplyDraft = true
+            return copy
+          }
+
+          switch (replyMoveBehavior) {
+            case 'undefined_stale_new_id':
+              createMovedCopy()
+              break
+            case 'undefined_stale_no_new_draft':
+              break
+            case 'undefined_stale_two_matching':
+              createMovedCopy()
+              createMovedCopy()
+              break
+            case 'undefined_stale_wrong_conversation':
+              createMovedCopy({ conversationId: (msgRec.conversationId ?? 700) + 999 })
+              break
+            case 'undefined_stale_subject_only':
+              createMovedCopy({
+                conversationId: null,
+                content: '<html><body><p>Completely unrelated draft body</p></body></html>',
+                toRecipients: [{ name: 'Other', address: 'other@partner.test' }],
+              })
+              break
+            case 'undefined_stale_wrong_quote':
+              createMovedCopy({ content: '<html><body><p>Different body in same thread</p></body></html>' })
+              break
+            case 'undefined_stale_wrong_account':
+              createMovedCopy({ accountId: 1 })
+              break
+            case 'undefined_stale_already_sent':
+              createMovedCopy({ wasSent: true })
+              break
+            case 'undefined_stale_incoming':
+              createMovedCopy({ className: 'incoming message', wasSent: false })
+              break
+            case 'undefined_stale_plus_unrelated':
+              createMovedCopy({
+                conversationId: (msgRec.conversationId ?? 700) + 123,
+                content: '<html><body><p>Unrelated concurrent draft</p></body></html>',
+                toRecipients: [{ name: 'Unrelated', address: 'unrelated@partner.test' }],
+              })
+              createMovedCopy()
+              break
+            default:
+              createMovedCopy()
+              break
+          }
+          return undefined
         }
         moveMessageRecord(msgRec.id, targetFolderRec.id)
         return makeMessageProxy(msgRec)
@@ -1619,4 +1725,364 @@ test('saveDraft recovers from -10000 when Drafts starts empty, when class() repo
     (err) => err instanceof ExchangeError && err.code === ERROR_CODES.PERM_001 && err.details.reason === 'duplicate_path',
   )
   assert.equal(envDup.metrics.pushCalls, 0)
+})
+
+function buildSelfToSelfAccounts({ conversationId = 777, threadId = 555, bodyHtml = '<html><body><p>Original self-sent body.</p></body></html>' } = {}) {
+  return [
+    {
+      id: 1,
+      name: 'Personal Exchange',
+      email: 'personal@example.test',
+      rootFolderId: 100,
+      specialFolders: { inbox: 101, drafts: 102, sentItems: 103, deletedItems: 104 },
+      folders: [
+        { id: 101, parentId: 100, name: '收件箱' },
+        { id: 102, parentId: 100, name: '草稿箱' },
+        { id: 103, parentId: 100, name: '已发送' },
+        { id: 104, parentId: 100, name: '已删除项目' },
+      ],
+      messages: [],
+    },
+    {
+      id: 2,
+      name: 'Work Exchange',
+      email: 'work@example.test',
+      rootFolderId: 200,
+      specialFolders: { inbox: 201, drafts: 202, sentItems: 203, deletedItems: 204 },
+      folders: [
+        { id: 201, parentId: 200, name: '收件箱' },
+        { id: 202, parentId: 200, name: '草稿箱' },
+        { id: 203, parentId: 200, name: '已发送' },
+        { id: 204, parentId: 200, name: '已删除项目' },
+      ],
+      messages: [
+        {
+          id: 2101,
+          folderId: 201,
+          className: 'incoming message',
+          isRead: true,
+          wasSent: false,
+          exchangeId: 'EX-SELF-2101',
+          conversationId,
+          threadId,
+          subject: 'Self Note Thread',
+          plainTextContent: bodyHtml ? 'Original self-sent body.' : '',
+          content: bodyHtml,
+          hasHtml: Boolean(bodyHtml),
+          sender: { name: 'Work', address: 'work@example.test' },
+          toRecipients: [{ name: 'Work', address: 'work@example.test' }],
+          ccRecipients: [],
+          timeReceived: '2026-12-12T10:00:00.000Z',
+        },
+        {
+          // Pre-existing old reply draft in Drafts with IDENTICAL subject, conversationId, quote, and recipients!
+          id: 2102,
+          folderId: 202,
+          className: 'outgoingMessage',
+          wasSent: false,
+          exchangeId: '',
+          conversationId,
+          subject: 'RE: Self Note Thread',
+          content: `<html><body><div class="quote">${bodyHtml}</div></body></html>`,
+          hasHtml: true,
+          sender: { name: 'Work', address: 'work@example.test' },
+          toRecipients: [{ name: 'Work', address: 'work@example.test' }],
+          ccRecipients: [],
+          bccRecipients: [],
+          modificationDate: '2026-12-12T11:00:00.000Z',
+        },
+      ],
+    },
+  ]
+}
+
+test('createReplyDraft recovers uniquely persisted moved reply when app.move returns undefined and invalidates old proxy (-1728), preserving quote and original-ID paths', async () => {
+  const selfInboxId = encodeMessageId({ accountId: 2, folderLocalId: 201, messageLocalId: 2101, exchangeId: 'EX-SELF-2101' })
+
+  // 1. Exact macOS Outlook repro: self-to-self read Inbox mail, replyTo returns target-account JXA function proxy outside Drafts,
+  //    app.move returns undefined, old proxy throws -1728, new outgoingMessage with different ID & empty exchangeId appears in Drafts.
+  for (const byIdMissesNewDrafts of [false, true]) {
+    for (const initialFolder of [null, 201]) {
+      const env = createDraftFakeOutlook({
+        accounts: buildSelfToSelfAccounts(),
+        useFunctionProxies: true,
+        byIdMissesNewDrafts,
+        replyInitialFolderId: initialFolder,
+        replyMoveBehavior: 'undefined_stale_new_id',
+      })
+      const client = createOutlookClient({
+        email: 'work@example.test',
+        access: { mode: 'whitelist', folders: ['收件箱', '草稿箱'], emergencyLock: false },
+        runner: env.createVmRunner(),
+      })
+
+      const res = await client.createReplyDraft({
+        emailId: selfInboxId,
+        replyAll: false,
+        bodyText: 'Prepended reply body.',
+        cc: ['observer@partner.test'],
+      })
+
+      assert.equal(env.metrics.replyToCalls, 1, 'must NEVER retry replyTo')
+      assert.equal(env.metrics.moveCalls, 1, 'must NEVER retry move')
+      assert.equal(env.metrics.forbiddenSendCalls, 0)
+      assert.equal(env.metrics.defaultAccountAccesses, 0)
+
+      const parsed = parseMessageId(res.draftId)
+      assert.equal(parsed.accountId, 2)
+      assert.equal(parsed.folderLocalId, 202)
+      assert.notEqual(parsed.messageLocalId, 2102, 'must NEVER mutate pre-existing identical draft')
+
+      const newRec = env.messagesById.get(parsed.messageLocalId)
+      assert.ok(newRec)
+      assert.equal(newRec.className, 'outgoingMessage')
+      assert.equal(newRec.wasSent, false)
+      assert.equal(newRec.accountId, 2)
+      assert.equal(newRec.folderId, 202)
+      assert.equal(newRec.conversationId, 777)
+      assert.equal(newRec.exchangeId, '')
+      assert.match(newRec.content, /Prepended reply body\./)
+      assert.match(newRec.content, /Original self-sent body\./)
+      assert.deepEqual(res.to, ['work@example.test'])
+      assert.deepEqual(res.cc, ['observer@partner.test'])
+
+      // Pre-existing identical old draft must remain untouched
+      const oldRec = env.messagesById.get(2102)
+      assert.doesNotMatch(oldRec.content, /Prepended reply body\./)
+      assert.deepEqual(oldRec.ccRecipients, [])
+    }
+  }
+
+  // 2. Concurrent unrelated new draft in Drafts alongside the real moved reply -> selects ONLY the matching reply
+  {
+    const env = createDraftFakeOutlook({
+      accounts: buildSelfToSelfAccounts(),
+      useFunctionProxies: true,
+      replyInitialFolderId: null,
+      replyMoveBehavior: 'undefined_stale_plus_unrelated',
+    })
+    const client = createOutlookClient({
+      email: 'work@example.test',
+      access: { mode: 'whitelist', folders: ['收件箱', '草稿箱'], emergencyLock: false },
+      runner: env.createVmRunner(),
+    })
+    const res = await client.createReplyDraft({
+      emailId: selfInboxId,
+      replyAll: false,
+      bodyText: 'Targeted prepend.',
+    })
+    const parsed = parseMessageId(res.draftId)
+    const matched = env.messagesById.get(parsed.messageLocalId)
+    assert.equal(matched.conversationId, 777)
+    assert.match(matched.content, /Targeted prepend\./)
+    assert.match(matched.content, /Original self-sent body\./)
+
+    const unrelated = [...env.messagesById.values()].find((m) => /Unrelated concurrent draft/.test(m.content))
+    assert.ok(unrelated)
+    assert.doesNotMatch(unrelated.content, /Targeted prepend\./)
+  }
+
+  // 3. Preserves original-ID-still-valid path when app.move returns undefined without invalidating old proxy
+  {
+    const env = createDraftFakeOutlook({
+      accounts: buildSelfToSelfAccounts(),
+      useFunctionProxies: true,
+      replyInitialFolderId: 201,
+      replyMoveBehavior: 'undefined_keep_id',
+    })
+    const client = createOutlookClient({
+      email: 'work@example.test',
+      access: { mode: 'whitelist', folders: ['收件箱', '草稿箱'], emergencyLock: false },
+      runner: env.createVmRunner(),
+    })
+    const res = await client.createReplyDraft({
+      emailId: selfInboxId,
+      replyAll: false,
+      bodyText: 'Same ID still valid.',
+    })
+    assert.equal(env.metrics.replyToCalls, 1)
+    assert.equal(env.metrics.moveCalls, 1)
+    const parsed = parseMessageId(res.draftId)
+    assert.equal(parsed.accountId, 2)
+    assert.equal(parsed.folderLocalId, 202)
+    assert.equal(parsed.messageLocalId, 60001)
+    const rec = env.messagesById.get(60001)
+    assert.match(rec.content, /Same ID still valid\./)
+    assert.match(rec.content, /Original self-sent body\./)
+  }
+})
+
+test('createReplyDraft fails closed on ambiguous, subject-only, or unverified post-move drafts without mutating candidates or retrying', async () => {
+  const selfInboxId = encodeMessageId({ accountId: 2, folderLocalId: 201, messageLocalId: 2101, exchangeId: 'EX-SELF-2101' })
+
+  // 1. Two matching new drafts -> DRAFT_CREATE_AMBIGUOUS (multiple_new_drafts), neither modified
+  {
+    const env = createDraftFakeOutlook({
+      accounts: buildSelfToSelfAccounts(),
+      useFunctionProxies: true,
+      replyInitialFolderId: null,
+      replyMoveBehavior: 'undefined_stale_two_matching',
+    })
+    const client = createOutlookClient({
+      email: 'work@example.test',
+      access: { mode: 'whitelist', folders: ['收件箱', '草稿箱'], emergencyLock: false },
+      runner: env.createVmRunner(),
+    })
+    await assert.rejects(
+      () => client.createReplyDraft({ emailId: selfInboxId, replyAll: false, bodyText: 'SECRET_REPLY_AMBIG' }),
+      (err) => {
+        assert.equal(err instanceof ExchangeError, true)
+        assert.equal(err.code, ERROR_CODES.NET_001)
+        assert.equal(err.details.category, 'draft_create_ambiguous')
+        assert.equal(err.details.reason, 'multiple_new_drafts')
+        assert.match(err.message, /草稿箱/)
+        assert.match(err.message, /切勿直接重试|不要直接重试/)
+        assertNoLeak(err, ['SECRET_REPLY_AMBIG', 'Self Note Thread'])
+        return true
+      },
+    )
+    assert.equal(env.metrics.replyToCalls, 1)
+    assert.equal(env.metrics.moveCalls, 1)
+    assert.equal(env.metrics.forbiddenSendCalls, 0)
+    const newDrafts = [...env.messagesById.values()].filter((m) => m.__isNewDraft)
+    assert.equal(newDrafts.length, 2)
+    assert.doesNotMatch(newDrafts[0].content, /SECRET_REPLY_AMBIG/)
+    assert.doesNotMatch(newDrafts[1].content, /SECRET_REPLY_AMBIG/)
+  }
+
+  // 2. Unverified new records (wrong conv, subject-only, wrong quote, wrong account, already sent, incoming) -> refused & untouched
+  for (const behavior of [
+    'undefined_stale_wrong_conversation',
+    'undefined_stale_subject_only',
+    'undefined_stale_wrong_quote',
+    'undefined_stale_wrong_account',
+    'undefined_stale_already_sent',
+    'undefined_stale_incoming',
+  ]) {
+    const env = createDraftFakeOutlook({
+      accounts: buildSelfToSelfAccounts(),
+      useFunctionProxies: true,
+      replyInitialFolderId: null,
+      replyMoveBehavior: behavior,
+    })
+    const client = createOutlookClient({
+      email: 'work@example.test',
+      access: { mode: 'whitelist', folders: ['收件箱', '草稿箱'], emergencyLock: false },
+      runner: env.createVmRunner(),
+    })
+    await assert.rejects(
+      () => client.createReplyDraft({
+        emailId: selfInboxId,
+        replyAll: false,
+        bodyText: 'SECRET_MUST_NOT_WRITE',
+        to: ['override@partner.test'],
+      }),
+      (err) => {
+        assert.equal(err instanceof ExchangeError, true)
+        assert.equal(err.code, ERROR_CODES.NET_001)
+        assert.equal(err.details.category, 'draft_create_ambiguous', `wrong category for ${behavior}`)
+        assert.equal(err.details.reason, 'unverified_new_draft', `wrong reason for ${behavior}`)
+        assert.match(err.message, /草稿箱/)
+        assert.match(err.message, /切勿直接重试|不要直接重试/)
+        assertNoLeak(err, ['SECRET_MUST_NOT_WRITE', 'override@partner.test', 'Self Note Thread'])
+        return true
+      },
+    )
+    assert.equal(env.metrics.replyToCalls, 1)
+    assert.equal(env.metrics.moveCalls, 1)
+    for (const m of env.messagesById.values()) {
+      assert.doesNotMatch(m.content, /SECRET_MUST_NOT_WRITE/, `${behavior} must not mutate any message`)
+    }
+  }
+
+  // 3. No new draft appeared after move invalidated old ref -> DRAFT_CREATE_PARTIAL (folder_mismatch), old draft untouched
+  {
+    const env = createDraftFakeOutlook({
+      accounts: buildSelfToSelfAccounts(),
+      useFunctionProxies: true,
+      replyInitialFolderId: null,
+      replyMoveBehavior: 'undefined_stale_no_new_draft',
+    })
+    const client = createOutlookClient({
+      email: 'work@example.test',
+      access: { mode: 'whitelist', folders: ['收件箱', '草稿箱'], emergencyLock: false },
+      runner: env.createVmRunner(),
+    })
+    await assert.rejects(
+      () => client.createReplyDraft({ emailId: selfInboxId, replyAll: false, bodyText: 'SECRET_NO_NEW' }),
+      (err) => {
+        assert.equal(err instanceof ExchangeError, true)
+        assert.equal(err.code, ERROR_CODES.NET_001)
+        assert.equal(err.details.category, 'draft_create_partial')
+        assert.equal(err.details.reason, 'folder_mismatch')
+        assert.match(err.message, /草稿箱/)
+        assert.match(err.message, /切勿直接重试|不要直接重试/)
+        assertNoLeak(err, ['SECRET_NO_NEW'])
+        return true
+      },
+    )
+    assert.doesNotMatch(env.messagesById.get(2102).content, /SECRET_NO_NEW/)
+  }
+
+  // 4. Drafts ID snapshot unavailable before move -> DRAFT_CREATE_AMBIGUOUS (snapshot_unavailable), candidate untouched
+  {
+    const env = createDraftFakeOutlook({
+      accounts: buildSelfToSelfAccounts(),
+      useFunctionProxies: true,
+      draftsIdSnapshotThrows: true,
+      replyInitialFolderId: null,
+      replyMoveBehavior: 'undefined_stale_new_id',
+    })
+    const client = createOutlookClient({
+      email: 'work@example.test',
+      access: { mode: 'whitelist', folders: ['收件箱', '草稿箱'], emergencyLock: false },
+      runner: env.createVmRunner(),
+    })
+    await assert.rejects(
+      () => client.createReplyDraft({ emailId: selfInboxId, replyAll: false, bodyText: 'SECRET_NO_SNAP' }),
+      (err) => {
+        assert.equal(err instanceof ExchangeError, true)
+        assert.equal(err.code, ERROR_CODES.NET_001)
+        assert.equal(err.details.category, 'draft_create_ambiguous')
+        assert.equal(err.details.reason, 'snapshot_unavailable')
+        assert.match(err.message, /草稿箱/)
+        assertNoLeak(err, ['SECRET_NO_SNAP'])
+        return true
+      },
+    )
+    for (const m of env.messagesById.values()) {
+      assert.doesNotMatch(m.content, /SECRET_NO_SNAP/)
+    }
+  }
+
+  // 5. Subject-only match MUST still be rejected even when original email lacks conversationId/threadId and body
+  {
+    const noThreadAccounts = buildSelfToSelfAccounts({ conversationId: null, threadId: null, bodyHtml: '' })
+    noThreadAccounts[1].messages[0].sender = { name: '', address: '' }
+    const env = createDraftFakeOutlook({
+      accounts: noThreadAccounts,
+      useFunctionProxies: true,
+      replyInitialFolderId: null,
+      replyMoveBehavior: 'undefined_stale_new_id',
+    })
+    const client = createOutlookClient({
+      email: 'work@example.test',
+      access: { mode: 'whitelist', folders: ['收件箱', '草稿箱'], emergencyLock: false },
+      runner: env.createVmRunner(),
+    })
+    await assert.rejects(
+      () => client.createReplyDraft({ emailId: selfInboxId, replyAll: false, bodyText: 'SECRET_SUBJ_ONLY' }),
+      (err) => {
+        assert.equal(err instanceof ExchangeError, true)
+        assert.equal(err.code, ERROR_CODES.NET_001)
+        assert.equal(err.details.category, 'draft_create_ambiguous')
+        assert.equal(err.details.reason, 'unverified_new_draft')
+        assert.match(err.message, /草稿箱/)
+        return true
+      },
+    )
+    for (const m of env.messagesById.values()) {
+      assert.doesNotMatch(m.content, /SECRET_SUBJ_ONLY/)
+    }
+  }
 })

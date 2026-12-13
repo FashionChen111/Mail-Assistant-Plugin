@@ -180,6 +180,7 @@ function createFakeOutlookEnvironment({
       isPartiallyDownloaded: () => Boolean(msgRec.isPartiallyDownloaded),
       isRead: () => Boolean(msgRec.isRead),
       isReadReceiptRequested: () => Boolean(msgRec.isReadReceiptRequested),
+      sendReadReceipt: () => msgRec.sendReadReceipt,
       todoFlag: () => msgRec.todoFlag,
       priority: () => msgRec.priority,
       hasHtml: () => Boolean(msgRec.hasHtml),

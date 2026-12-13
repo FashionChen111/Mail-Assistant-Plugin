@@ -11,8 +11,8 @@ import { parseFramedResponse } from '../../src/outlook/runner.js'
 const IS_DARWIN = process.platform === 'darwin'
 
 function extractWriteUtf8Helper() {
-  const match = OUTLOOK_BRIDGE_SCRIPT.match(/function writeUtf8ToPrecreatedFile[\s\S]*?\n  \}/)
-  assert.ok(match, 'writeUtf8ToPrecreatedFile must exist in OUTLOOK_BRIDGE_SCRIPT')
+  const match = OUTLOOK_BRIDGE_SCRIPT.match(/function isObjCNil[\s\S]*?function writeUtf8ToPrecreatedFile[\s\S]*?\n  \}/)
+  assert.ok(match, 'isObjCNil and writeUtf8ToPrecreatedFile must exist in OUTLOOK_BRIDGE_SCRIPT')
   return match[0]
 }
 

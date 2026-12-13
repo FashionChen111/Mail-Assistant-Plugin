@@ -240,6 +240,12 @@ export function mapOutlookError(err, context = {}) {
         '无法定位当前 Exchange 账号的「已删除项目」目录，为防止误删已拒绝操作',
         buildDetails(context, { reason: 'deleted_items_missing' }),
       )
+    case 'READ_RECEIPT_GUARD_FAILED':
+      return new ExchangeError(
+        ERROR_CODES.PERM_001,
+        '无法确认已禁用该邮件的已读回执，为避免对外误发送回执已取消操作，邮件未标记为已读',
+        buildDetails(context, { reason: 'read_receipt_guard_failed' }),
+      )
     case 'DRAFTS_MISSING':
       return new ExchangeError(
         ERROR_CODES.EMAIL_001,

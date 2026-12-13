@@ -592,9 +592,48 @@ test('handleMarkItem never marks read when disabling requested read receipt fail
   })
   assert.throws(
     () => runBridgeMapped({ ...baseReq, isRead: true }, stickyReceipt.app),
-    (err) => err instanceof ExchangeError,
+    (err) =>
+      err instanceof ExchangeError &&
+      err.code === ERROR_CODES.PERM_001 &&
+      err.details.reason === 'read_receipt_guard_failed' &&
+      /未标记/.test(err.message) &&
+      /已读/.test(err.message),
   )
   assert.equal(stickyReceipt.state.isRead, false)
+
+  // 2b. Requested read receipt + setter succeeds without throwing, but readback is undefined -> MUST abort without marking read
+  const unreadableReceipt = buildMarkApp({
+    readReceiptRequested: () => true,
+    sendReadReceiptSetter() {
+      return true
+    },
+    // No sendReadReceiptGetter -> propVal reads back as undefined
+  })
+  const rawUnreadable = runBridge({ ...baseReq, isRead: true, isFlagged: true }, unreadableReceipt.app)
+  assert.equal(rawUnreadable.ok, false)
+  assert.equal(rawUnreadable.error.code, 'READ_RECEIPT_GUARD_FAILED')
+  const mappedUnreadable = mapOutlookError(rawUnreadable.error, { op: 'markItem' })
+  assert.equal(mappedUnreadable instanceof ExchangeError, true)
+  assert.equal(mappedUnreadable.code, ERROR_CODES.PERM_001)
+  assert.equal(mappedUnreadable.details.reason, 'read_receipt_guard_failed')
+  assert.match(mappedUnreadable.message, /已读回执/)
+  assert.match(mappedUnreadable.message, /未标记/)
+  assert.equal(unreadableReceipt.state.isRead, false)
+  assert.equal(unreadableReceipt.state.todoFlag, 'not flagged')
+
+  // 2c. Direct mapOutlookError zero-leakage check for READ_RECEIPT_GUARD_FAILED
+  const mappedLeaky = mapOutlookError(
+    {
+      code: 'READ_RECEIPT_GUARD_FAILED',
+      reason: 'QA_SECRET_REASON /Users/secret/mail',
+      message: 'Failed on alice@corp.example QA_SECRET_BODY (-10003)',
+    },
+    { op: 'markItem' },
+  )
+  assert.equal(mappedLeaky.code, ERROR_CODES.PERM_001)
+  assert.equal(mappedLeaky.details.reason, 'read_receipt_guard_failed')
+  assert.match(mappedLeaky.message, /未标记/)
+  assertNoLeak({ ok: false }, mappedLeaky, ['QA_SECRET_REASON', 'QA_SECRET_BODY', '/Users/secret/mail', 'alice@corp.example'])
 
   // 3. Requested read receipt + sendReadReceipt=false succeeds AND readback confirms false -> marks read AFTER disabling
   const confirmedDisable = buildMarkApp({

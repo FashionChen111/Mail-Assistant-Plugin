@@ -704,27 +704,16 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
   }
 
   function writeUtf8ToPrecreatedFile(filePath, text, maxBytes) {
-    function isNilObj(obj) {
-      if (obj === null || obj === undefined) return true;
-      if (typeof obj.isNil === 'function') {
-        try {
-          return Boolean(obj.isNil());
-        } catch (_e) {
-          return false;
-        }
-      }
-      return false;
-    }
     if (!filePath || typeof filePath !== 'string') {
       throw bridgeError('WRITE_FAILED', 'cannot open output file');
     }
     var strText = String(text === undefined || text === null ? '' : text);
     var nsStr = $.NSString.stringWithString(strText);
-    if (isNilObj(nsStr)) {
+    if (isObjCNil(nsStr)) {
       throw bridgeError('WRITE_FAILED', 'cannot encode utf8 payload');
     }
     var data = nsStr.dataUsingEncoding($.NSUTF8StringEncoding);
-    if (isNilObj(data)) {
+    if (isObjCNil(data)) {
       throw bridgeError('WRITE_FAILED', 'cannot encode utf8 payload');
     }
     var byteLength = Number(data.length);
@@ -735,7 +724,7 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
       throw bridgeError('MIME_TOO_LARGE', 'mime exceeds size limit');
     }
     var handle = $.NSFileHandle.fileHandleForWritingAtPath(filePath);
-    if (isNilObj(handle)) {
+    if (isObjCNil(handle)) {
       throw bridgeError('WRITE_FAILED', 'cannot open output file');
     }
     var writeErr = null;
@@ -1702,7 +1691,210 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
     throw draftStageError('DRAFT_CREATE_AMBIGUOUS', 'unverified_new_draft', 'new draft record did not match strict ownership checks', causeErr);
   }
 
-  function ensureDraftBoundToAccountAndFolder(app, draft, bound, draftsFolder, draftsLocalId) {
+  function safePositiveInt(fn) {
+    var n = safeInt(fn);
+    return (n !== null && n > 0) ? n : null;
+  }
+
+  function normalizeComparableText(raw) {
+    var s = String(raw === undefined || raw === null ? '' : raw);
+    if (!s) return '';
+    s = s.replace(/<(head|style|script)\\b[^>]*>[\\s\\S]*?<\\/\\1>/gi, ' ');
+    s = s.replace(/<[^>]+>/g, ' ');
+    s = s
+      .replace(/&nbsp;|&#160;/gi, ' ')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, "'")
+      .replace(/&amp;/gi, '&');
+    return s.replace(/\\s+/g, ' ').trim().toLowerCase();
+  }
+
+  function normalizeRecipientAddressListStrict(rawList) {
+    if (!rawList || typeof rawList.length !== 'number') return null;
+    var out = [];
+    for (var i = 0; i < rawList.length; i++) {
+      var ea = safe(function () { return rawList[i].emailAddress(); }, null);
+      if (!ea) continue;
+      var addr = safeStr(function () { return typeof ea.address === 'function' ? ea.address() : ea.address; }, '').trim().toLowerCase();
+      var name = safeStr(function () { return typeof ea.name === 'function' ? ea.name() : ea.name; }, '').trim().toLowerCase();
+      var key = addr || name;
+      if (key) out.push(key);
+    }
+    out.sort();
+    return out;
+  }
+
+  function readNormalizedRecipientSetsStrict(msg) {
+    try {
+      var to = normalizeRecipientAddressListStrict(msg.toRecipients());
+      var cc = normalizeRecipientAddressListStrict(msg.ccRecipients());
+      var bcc = normalizeRecipientAddressListStrict(msg.bccRecipients());
+      if (to === null || cc === null || bcc === null) return null;
+      return {
+        to: to,
+        cc: cc,
+        bcc: bcc,
+        totalCount: to.length + cc.length + bcc.length
+      };
+    } catch (_e) {
+      return null;
+    }
+  }
+
+  function stringArraysEqual(a, b) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] !== b[i]) return false;
+    }
+    return true;
+  }
+
+  function recipientSetsEqual(a, b) {
+    return stringArraysEqual(a.to, b.to) && stringArraysEqual(a.cc, b.cc) && stringArraysEqual(a.bcc, b.bcc);
+  }
+
+  function toNonNegInt(raw) {
+    if (raw === null || raw === undefined || raw === '') return null;
+    var n = Number(raw);
+    return (typeof n === 'number' && isFinite(n) && Math.floor(n) === n && n >= 0) ? n : null;
+  }
+
+  function probeDraftProxyAlive(msg) {
+    if (!isProxyObject(msg)) {
+      return { alive: false, id: null, folderId: null, accountId: null };
+    }
+    var id = null;
+    var folderId = null;
+    var accountId = null;
+    try {
+      id = toNonNegInt(msg.id());
+      if (id === null) {
+        return { alive: false, id: null, folderId: null, accountId: null };
+      }
+      var f = msg.folder();
+      if (f !== null && f !== undefined) {
+        folderId = toNonNegInt(f.id());
+      }
+      var a = msg.account();
+      if (a !== null && a !== undefined) {
+        accountId = toNonNegInt(a.id());
+      }
+      msg.content();
+    } catch (_probeErr) {
+      return { alive: false, id: null, folderId: null, accountId: null };
+    }
+    return { alive: true, id: id, folderId: folderId, accountId: accountId };
+  }
+
+  function capturePreMoveReplyIdentity(draft, moveRecoveryCtx) {
+    var origMsg = moveRecoveryCtx && moveRecoveryCtx.origMsg ? moveRecoveryCtx.origMsg : null;
+    var draftCid = safePositiveInt(function () { return draft.conversationId(); });
+    var draftTid = safePositiveInt(function () { return draft.threadId(); });
+    var draftGuid = safeStr(function () { return draft.localThreadGuid(); }, '').trim();
+    var origCid = origMsg ? safePositiveInt(function () { return origMsg.conversationId(); }) : null;
+    var origTid = origMsg ? safePositiveInt(function () { return origMsg.threadId(); }) : null;
+    var origGuid = origMsg ? safeStr(function () { return origMsg.localThreadGuid(); }, '').trim() : '';
+    var preContent = safeStr(function () { return draft.content(); }, '');
+    var prePlain = safeStr(function () { return draft.plainTextContent(); }, '');
+    var textNorm = normalizeComparableText(preContent) || normalizeComparableText(prePlain);
+    var origTextNorm = '';
+    if (!textNorm && origMsg) {
+      origTextNorm =
+        normalizeComparableText(safeStr(function () { return origMsg.content(); }, '')) ||
+        normalizeComparableText(safeStr(function () { return origMsg.plainTextContent(); }, ''));
+    }
+    return {
+      subject: safeStr(function () { return draft.subject(); }, ''),
+      expectedConversationId: draftCid !== null ? draftCid : origCid,
+      expectedThreadId: draftTid !== null ? draftTid : origTid,
+      expectedLocalThreadGuid: draftGuid || origGuid,
+      textNorm: textNorm,
+      origTextNorm: origTextNorm,
+      recipients: readNormalizedRecipientSetsStrict(draft)
+    };
+  }
+
+  function recoverUniqueMovedReplyDraft(draftsFolder, draftsLocalId, accountId, preMoveIdentity, beforeSnapshot) {
+    if (!beforeSnapshot) {
+      throw bridgeError('DRAFT_CREATE_AMBIGUOUS', 'cannot verify moved reply draft without pre-move drafts snapshot', 'snapshot_unavailable');
+    }
+    var afterSnapshot = readFolderMessageIdsStrict(draftsFolder);
+    if (!afterSnapshot) {
+      throw bridgeError('DRAFT_CREATE_AMBIGUOUS', 'cannot read drafts folder after reply move', 'snapshot_unavailable');
+    }
+    var newIds = [];
+    for (var i = 0; i < afterSnapshot.list.length; i++) {
+      var cid = afterSnapshot.list[i];
+      if (!beforeSnapshot.map[cid]) {
+        newIds.push(cid);
+      }
+    }
+    if (newIds.length === 0) {
+      throw bridgeError('DRAFT_CREATE_PARTIAL', 'reply draft reference invalidated after move and no new draft found in drafts folder', 'folder_mismatch');
+    }
+
+    var verified = [];
+    for (var n = 0; n < newIds.length; n++) {
+      var candidateId = newIds[n];
+      var cand = findMessageInFolderById(draftsFolder, candidateId);
+      if (!cand) continue;
+      if (safeInt(function () { return cand.id(); }) !== candidateId) continue;
+      if (safeInt(function () { return cand.account().id(); }) !== accountId) continue;
+      if (!isStrictlyUnsentOutgoingDraft(cand, draftsLocalId)) continue;
+      if (safeStr(function () { return cand.subject(); }, '') !== preMoveIdentity.subject) continue;
+
+      var candCid = safePositiveInt(function () { return cand.conversationId(); });
+      var candTid = safePositiveInt(function () { return cand.threadId(); });
+      var candGuid = safeStr(function () { return cand.localThreadGuid(); }, '').trim();
+
+      if (preMoveIdentity.expectedConversationId !== null && candCid !== preMoveIdentity.expectedConversationId) continue;
+      if (preMoveIdentity.expectedThreadId !== null && candTid !== null && candTid !== preMoveIdentity.expectedThreadId) continue;
+      if (preMoveIdentity.expectedLocalThreadGuid && candGuid && candGuid !== preMoveIdentity.expectedLocalThreadGuid) continue;
+
+      var hasThreadEvidence =
+        (preMoveIdentity.expectedConversationId !== null && candCid === preMoveIdentity.expectedConversationId) ||
+        (preMoveIdentity.expectedThreadId !== null && candTid === preMoveIdentity.expectedThreadId) ||
+        (Boolean(preMoveIdentity.expectedLocalThreadGuid) && candGuid === preMoveIdentity.expectedLocalThreadGuid);
+
+      var candContent = safeStr(function () { return cand.content(); }, '');
+      var candPlain = safeStr(function () { return cand.plainTextContent(); }, '');
+      var candTextNorm = normalizeComparableText(candContent) || normalizeComparableText(candPlain);
+
+      var hasContentEvidence = false;
+      if (preMoveIdentity.textNorm) {
+        if (candTextNorm !== preMoveIdentity.textNorm) continue;
+        hasContentEvidence = true;
+      } else if (preMoveIdentity.origTextNorm) {
+        if (!candTextNorm || candTextNorm.indexOf(preMoveIdentity.origTextNorm) === -1) continue;
+        hasContentEvidence = true;
+      }
+
+      var hasRecipientEvidence = false;
+      if (preMoveIdentity.recipients !== null) {
+        var candRecipients = readNormalizedRecipientSetsStrict(cand);
+        if (!candRecipients || !recipientSetsEqual(preMoveIdentity.recipients, candRecipients)) continue;
+        hasRecipientEvidence = preMoveIdentity.recipients.totalCount > 0;
+      }
+
+      // Never match by subject alone: require verified thread identity or both quoted content and recipients.
+      if (!hasThreadEvidence && !(hasContentEvidence && hasRecipientEvidence)) continue;
+      if (hasThreadEvidence && !hasContentEvidence && !hasRecipientEvidence && !preMoveIdentity.subject.trim()) continue;
+
+      verified.push({ draft: cand, id: candidateId });
+    }
+
+    if (verified.length === 1) {
+      return verified[0];
+    }
+    if (verified.length > 1) {
+      throw bridgeError('DRAFT_CREATE_AMBIGUOUS', 'multiple matching moved reply drafts found in drafts folder', 'multiple_new_drafts');
+    }
+    throw bridgeError('DRAFT_CREATE_AMBIGUOUS', 'new draft in drafts folder failed reply identity verification', 'unverified_new_draft');
+  }
+
+  function ensureDraftBoundToAccountAndFolder(app, draft, bound, draftsFolder, draftsLocalId, moveRecoveryCtx) {
     var curDraft = draft;
     var curId = safeInt(function () { return curDraft.id(); });
     var curAccId = safeInt(function () { return curDraft.account().id(); });
@@ -1717,6 +1909,8 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
 
     var curFolderId = safeInt(function () { return curDraft.folder().id(); });
     if (curFolderId !== draftsLocalId) {
+      var preMoveIdentity = moveRecoveryCtx ? capturePreMoveReplyIdentity(curDraft, moveRecoveryCtx) : null;
+      var beforeMoveSnapshot = moveRecoveryCtx ? readFolderMessageIdsStrict(draftsFolder) : null;
       var moved;
       try {
         moved = app.move(curDraft, { to: draftsFolder });
@@ -1725,11 +1919,35 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
         throw draftStageError('DRAFT_CREATE_PARTIAL', 'folder_mismatch', 'failed to move draft to target drafts folder', moveErr);
       }
       var movedProxy = normalizeMessageProxy(moved);
-      if (movedProxy) {
+      var movedProbe = movedProxy ? probeDraftProxyAlive(movedProxy) : null;
+      if (movedProxy && movedProbe && movedProbe.alive) {
         curDraft = movedProxy;
-        curId = safeInt(function () { return curDraft.id(); });
+        curId = movedProbe.id;
+        curFolderId = movedProbe.folderId;
+        curAccId = movedProbe.accountId;
+      } else {
+        var curProbe = probeDraftProxyAlive(curDraft);
+        if (curProbe.alive) {
+          curId = curProbe.id;
+          curFolderId = curProbe.folderId;
+          curAccId = curProbe.accountId;
+        } else if (moveRecoveryCtx) {
+          var recoveredMoved = recoverUniqueMovedReplyDraft(
+            draftsFolder,
+            draftsLocalId,
+            bound.accountId,
+            preMoveIdentity,
+            beforeMoveSnapshot
+          );
+          curDraft = recoveredMoved.draft;
+          curId = recoveredMoved.id;
+          curFolderId = safeInt(function () { return curDraft.folder().id(); });
+          curAccId = safeInt(function () { return curDraft.account().id(); });
+        } else {
+          curId = null;
+          curFolderId = null;
+        }
       }
-      curFolderId = safeInt(function () { return curDraft.folder().id(); });
     }
 
     if (curAccId !== bound.accountId) {
@@ -1933,7 +2151,7 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
       throw bridgeError('DRAFT_CREATE_PARTIAL', 'reply draft is not an unsent outgoing message', 'not_unsent_draft');
     }
 
-    var boundReply = ensureDraftBoundToAccountAndFolder(app, draft, bound, draftsFolder, draftsLocalId);
+    var boundReply = ensureDraftBoundToAccountAndFolder(app, draft, bound, draftsFolder, draftsLocalId, { origMsg: loc.msg });
     draft = boundReply.draft;
     draftLocalId = boundReply.id;
 
@@ -2187,8 +2405,8 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
         if (confirmed !== false) {
           throw bridgeError('READ_RECEIPT_GUARD_FAILED', 'read receipt remained enabled');
         }
-      } else if (propVal !== undefined && propVal !== false) {
-        throw bridgeError('READ_RECEIPT_GUARD_FAILED', 'read receipt remained enabled');
+      } else if (propVal !== false) {
+        throw bridgeError('READ_RECEIPT_GUARD_FAILED', 'cannot confirm read receipt disabled');
       }
     }
 

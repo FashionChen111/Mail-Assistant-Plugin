@@ -78,7 +78,7 @@ test('locale/en.json, locale/zh.json, cordis.patch.yml, and icon.svg satisfy DSH
   assert.doesNotMatch(iconBuf, /<script|<style|<text|<image|foreignObject/i)
 })
 
-test('README.md and README.zh-CN.md cross-link with Shields.io badges, exclude dropped 0.2.0-rc.1, and are packaged in package.json files', async () => {
+test('README.md and README.zh-CN.md cross-link with Shields.io badges, exclude archived legacy lines, and are packaged in package.json files', async () => {
   const pkg = JSON.parse(await readFile(resolve(ROOT, 'package.json'), 'utf8'))
   assert.ok(Array.isArray(pkg.files) && pkg.files.includes('README.md') && pkg.files.includes('README.zh-CN.md'))
 
@@ -88,12 +88,12 @@ test('README.md and README.zh-CN.md cross-link with Shields.io badges, exclude d
   assert.match(enReadme, /img\.shields\.io/)
   assert.match(enReadme, /Activity History/i)
   assert.match(enReadme, /0\.2\.2-rc\.3/)
-  assert.match(enReadme, /0\.2\.3-alpha\.2/)
   assert.doesNotMatch(enReadme, /0\.2\.0-rc\.?1/)
+  assert.doesNotMatch(enReadme, /0\.2\.3-alpha\.2/)
   assert.match(zhReadme, /README\.md/)
   assert.match(zhReadme, /img\.shields\.io/)
   assert.match(zhReadme, /操作历史/)
   assert.match(zhReadme, /0\.2\.2-rc\.3/)
-  assert.match(zhReadme, /0\.2\.3-alpha\.2/)
   assert.doesNotMatch(zhReadme, /0\.2\.0-rc\.?1/)
+  assert.doesNotMatch(zhReadme, /0\.2\.3-alpha\.2/)
 })

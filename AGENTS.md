@@ -20,3 +20,7 @@
 ## 3. Core Plugin Safety Boundaries
 - Strictly draft-only and recoverable-delete-only (`Send`, `SendAndSaveCopy`, `Reply` must never appear in `src/`, and `exchange_delete_email` with `permanent: true` must always fail closed with `PERM_001`).
 - Keep `Mail Assistant` tool access strictly scoped by `@mail` mention activation and folder ACLs (applied consistently across both single-folder and all-permitted-folder searches).
+
+## 4. Branch Maintenance Policy
+- Active branches to maintain: `main` (development trunk) and `0.2.2-rc3` (release parity line), plus CI-managed `dist-0.2.2-rc3` and `market`.
+- Archived / unmaintained branches: `0.2.0-rc1`, `0.2.3-alpha.2`, and `codex` are kept as historical snapshots only — do **not** backport changes to them or re-introduce them into active docs unless explicitly requested by the user.

@@ -29,19 +29,13 @@ Designed for enterprise and certification project management workflows (Widevine
 
 ## DSH Version & Branch Matrix
 
-Select the branch that matches your DeepSeek Harness (DSH) host version:
+Supported DeepSeek Harness (DSH) host version and active branches:
 
 | Target DSH Version | Branch | Node.js | Tag & Notes |
 | :--- | :--- | :--- | :--- |
 | **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) / [`0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.2-rc3) | `^22.19.0 \|\| >=24` | `v2.3.1` — `main` is the active development trunk; `0.2.2-rc3` pins the `0.2.2-rc.3` compatibility line (pre-bundled EWS, zero runtime npm dependencies) |
-| **`0.2.3-alpha.2`** | [`0.2.3-alpha.2`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.3-alpha.2) | `^24.22.3 \|\| >=26.13.1` | `v1.4.1-dsh-0.2.3-alpha.2` — adaptation for DSH `0.2.3-alpha.2` (Cordis 4.2 alpha, host route auth, pre-bundled EWS) |
 
-> **Switching branches after cloning:**
-> ```bash
-> git switch 0.2.2-rc3       # DSH 0.2.2-rc.3 (pinned; npm install builds pre-bundled EWS)
-> git switch 0.2.3-alpha.2   # DSH 0.2.3-alpha.2 (requires npm ci to build bundled EWS)
-> ```
-> For `0.2.3-alpha.2`, please follow the installation instructions in that branch's `README.md`.
+> CI also publishes pre-bundled runtime artifacts to [`dist-0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/dist-0.2.2-rc3) and the DSH plugin market index to [`market`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/market). Earlier legacy host/adapter branches are archived and no longer maintained.
 
 ---
 
@@ -81,8 +75,6 @@ Select the branch that matches your DeepSeek Harness (DSH) host version:
 
 ## Installation
 
-> The instructions below apply to `main` / `0.2.2-rc3` (DSH `>=0.2.2-rc.3 <0.3.0`). If you use DSH `0.2.3-alpha.2`, switch to [`0.2.3-alpha.2`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.3-alpha.2) first and follow that branch's README (`npm ci` + `npm run pack:release` or local directory install).
->
 > 💡 **Hit an install or activation error (`ENOENT`, stale directory links, or missing `git` on Windows)?** Follow the [Installation Troubleshooting & Residual Cleanup Guide (中文)](./docs/TROUBLESHOOTING.zh-CN.md) first—your Exchange settings and credentials remain safe.
 
 ### Option 1: From GitHub Release Tarball (Recommended)

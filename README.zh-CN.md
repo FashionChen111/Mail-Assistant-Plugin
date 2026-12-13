@@ -29,19 +29,13 @@
 
 ## DSH 版本与分支对照
 
-请根据你使用的 DeepSeek Harness (DSH) 宿主版本选择对应分支：
+当前支持的 DeepSeek Harness (DSH) 宿主版本与活跃分支：
 
 | 目标 DSH 版本 | 对应分支 | Node.js 要求 | Tag 与说明 |
 | :--- | :--- | :--- | :--- |
 | **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) / [`0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.2-rc3) | `^22.19.0 \|\| >=24` | `v2.3.1` — `main` 为主力开发主干；`0.2.2-rc3` 锁定 `0.2.2-rc.3` 兼容版本（预打包 EWS，零运行时外部依赖） |
-| **`0.2.3-alpha.2`** | [`0.2.3-alpha.2`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.3-alpha.2) | `^24.22.3 \|\| >=26.13.1` | `v1.4.1-dsh-0.2.3-alpha.2` — 面向 DSH `0.2.3-alpha.2` 的适配分支（Cordis 4.2 alpha、宿主路由认证、预打包 EWS） |
 
-> **克隆后切换对应分支：**
-> ```bash
-> git switch 0.2.2-rc3       # 对应 DSH 0.2.2-rc.3（锁定版本，npm install 自动构建预打包 EWS）
-> git switch 0.2.3-alpha.2   # 对应 DSH 0.2.3-alpha.2（需执行 npm ci 构建预打包 EWS）
-> ```
-> 若使用 `0.2.3-alpha.2`，切到对应分支后请按该分支下的 `README.zh-CN.md` 步骤安装。
+> CI 发版同时自动维护预打包运行时分支 [`dist-0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/dist-0.2.2-rc3) 与插件市场索引分支 [`market`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/market)。其他早期兼容与多端适配分支已归档，不再维护。
 
 ---
 
@@ -81,8 +75,6 @@
 
 ## 安装方式
 
-> 以下安装步骤适用于 `main` / `0.2.2-rc3` 分支（DSH `>=0.2.2-rc.3 <0.3.0`）。若你使用 DSH `0.2.3-alpha.2`，请先切换到 [`0.2.3-alpha.2`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.3-alpha.2) 分支，并按该分支下的 README 执行安装（需先运行 `npm ci` 构建 EWS 运行包）。
->
 > 💡 **遇到安装/启用报错（如 `ENOENT`、`unable to read tree`、Windows 提示找不到 `git` 等）？** 请先按 [**安装排障与旧版残留清理指南**](./docs/TROUBLESHOOTING.zh-CN.md) 清理旧版垃圾文件并重新安装（不会丢失个人配置与密码）。
 
 ### 方式一：通过 GitHub Release 插件包安装（推荐）

@@ -28,6 +28,22 @@ const ALLOWED_THREAD_REASONS = new Set([
   ...Object.keys(UNSAFE_FOLDER_MESSAGES),
 ])
 
+const ALLOWED_DRAFT_CREATE_REASONS = new Set([
+  'push_failed',
+  'no_new_draft',
+  'multiple_new_drafts',
+  'snapshot_unavailable',
+  'unverified_new_draft',
+  'preexisting_id',
+  'invalid_draft_object',
+  'recipients_failed',
+  'account_mismatch',
+  'folder_mismatch',
+  'override_failed',
+  'reply_create_failed',
+  'not_unsent_draft',
+])
+
 export function unsafeFolderMessage(reason) {
   if (typeof reason === 'string' && Object.hasOwn(UNSAFE_FOLDER_MESSAGES, reason)) {
     return UNSAFE_FOLDER_MESSAGES[reason]
@@ -122,6 +138,8 @@ export function mapOutlookError(err, context = {}) {
     typeof err?.message === 'string' ? err.message : '',
     typeof err?.stderr === 'string' ? err.stderr : '',
   ].filter(Boolean).join(' | ')
+  const osaCode = extractOsaErrorCode(err?.stderr, err?.message)
+  const isDraftCreateOp = context?.op === 'saveDraft' || context?.op === 'createReplyDraft'
 
   switch (code) {
     case 'PLATFORM_UNSUPPORTED':
@@ -258,11 +276,49 @@ export function mapOutlookError(err, context = {}) {
         '无法从本地 Outlook 导出该附件，可能为嵌套邮件附件、受保护附件或尚未完整下载',
         buildDetails(context, { reason: 'att_export_failed' }),
       )
+    case 'DRAFT_CREATE_AMBIGUOUS': {
+      const safeReason = ALLOWED_DRAFT_CREATE_REASONS.has(reason) ? reason : undefined
+      return new ExchangeError(
+        ERROR_CODES.NET_001,
+        '创建草稿时本地 Outlook 返回异常，且无法唯一确认草稿箱中新建的草稿。请先检查 Outlook 草稿箱是否已生成草稿，切勿直接重试以免重复创建',
+        buildDetails(context, {
+          category: 'draft_create_ambiguous',
+          reason: safeReason,
+          osaCode: osaCode ?? undefined,
+        }),
+      )
+    }
+    case 'DRAFT_CREATE_PARTIAL': {
+      const safeReason = ALLOWED_DRAFT_CREATE_REASONS.has(reason) ? reason : undefined
+      return new ExchangeError(
+        ERROR_CODES.NET_001,
+        '草稿可能已在本地 Outlook 草稿箱中创建，但补全收件人、内容或账号归属校验中途失败。请先检查草稿箱并手动核对或清理现有草稿，切勿直接重试以免重复创建',
+        buildDetails(context, {
+          category: 'draft_create_partial',
+          reason: safeReason,
+          osaCode: osaCode ?? undefined,
+        }),
+      )
+    }
+    case 'DRAFT_CREATE_FAILED': {
+      const safeReason = ALLOWED_DRAFT_CREATE_REASONS.has(reason) ? reason : undefined
+      return new ExchangeError(
+        ERROR_CODES.NET_001,
+        '本地 Outlook 创建草稿失败且无法确认是否已落盘。请先检查 Outlook 草稿箱确认未生成残余草稿后再决定是否重新创建，切勿直接重试',
+        buildDetails(context, {
+          category: 'draft_create_failed',
+          reason: safeReason,
+          osaCode: osaCode ?? undefined,
+        }),
+      )
+    }
     case 'TIMEOUT':
       return new ExchangeError(
         ERROR_CODES.NET_001,
-        '本地 Microsoft Outlook 响应超时，请确认 Outlook 未卡死或弹出模态对话框后重试',
-        buildDetails(context, { category: 'timeout' }),
+        isDraftCreateOp
+          ? '本地 Microsoft Outlook 创建草稿响应超时，草稿可能已落盘。请先检查 Outlook 草稿箱并确认 Outlook 未卡死或弹出模态对话框，切勿直接重试以免重复创建'
+          : '本地 Microsoft Outlook 响应超时，请确认 Outlook 未卡死或弹出模态对话框后重试',
+        buildDetails(context, { category: 'timeout', osaCode: osaCode ?? undefined }),
       )
     case 'OUTPUT_TOO_LARGE':
       return new ExchangeError(
@@ -279,8 +335,6 @@ export function mapOutlookError(err, context = {}) {
     default:
       break
   }
-
-  const osaCode = extractOsaErrorCode(err?.stderr, err?.message)
 
   if (osaCode === -1743 || /Not authorized to send Apple events/i.test(rawText)) {
     return new ExchangeError(
@@ -306,7 +360,11 @@ export function mapOutlookError(err, context = {}) {
     )
   }
 
-  if (osaCode === -1708 || /AppleEvent handler failed|doesn.?t understand the .* message/i.test(rawText)) {
+  if (
+    osaCode === -1708 ||
+    /doesn.?t understand the .* message/i.test(rawText) ||
+    (osaCode === null && /AppleEvent handler failed/i.test(rawText))
+  ) {
     return new ExchangeError(
       ERROR_CODES.NET_001,
       '本地 Microsoft Outlook 不支持该 AppleScript/JXA 操作，请确认使用的是经典版 Outlook（关闭「新版 Outlook」开关）',
@@ -317,7 +375,9 @@ export function mapOutlookError(err, context = {}) {
   if (osaCode === -1712 || /AppleEvent timed out|timed out|timeout/i.test(rawText)) {
     return new ExchangeError(
       ERROR_CODES.NET_001,
-      '本地 Microsoft Outlook 响应超时，请确认 Outlook 未卡死或弹出模态对话框后重试',
+      isDraftCreateOp
+        ? '本地 Microsoft Outlook 创建草稿响应超时，草稿可能已落盘。请先检查 Outlook 草稿箱并确认 Outlook 未卡死或弹出模态对话框，切勿直接重试以免重复创建'
+        : '本地 Microsoft Outlook 响应超时，请确认 Outlook 未卡死或弹出模态对话框后重试',
       buildDetails(context, { category: 'timeout', osaCode: osaCode ?? undefined }),
     )
   }
@@ -348,7 +408,9 @@ export function mapOutlookError(err, context = {}) {
 
   return new ExchangeError(
     ERROR_CODES.NET_001,
-    '本地 Microsoft Outlook 调用失败，请确认经典版 Microsoft Outlook 正在运行、已登录目标账号且已授予 macOS 自动化权限',
+    isDraftCreateOp
+      ? '本地 Microsoft Outlook 创建草稿失败，草稿可能已落盘。请先检查 Outlook 草稿箱并确认经典版 Outlook 正在运行、已登录目标账号且已授予自动化权限，切勿直接重试'
+      : '本地 Microsoft Outlook 调用失败，请确认经典版 Microsoft Outlook 正在运行、已登录目标账号且已授予 macOS 自动化权限',
     buildDetails(context, {
       category: 'osascript',
       osaCode: osaCode ?? undefined,

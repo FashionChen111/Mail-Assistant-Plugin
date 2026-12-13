@@ -328,6 +328,14 @@ export function createOutlookClient(options = {}) {
     return parsed
   }
 
+  function assertDraftsFolderAuthorized(tree) {
+    const draftsLocalId = tree?.specialFolderIds?.drafts
+    if (draftsLocalId === null || draftsLocalId === undefined) {
+      throw mapOutlookError({ code: 'DRAFTS_MISSING' })
+    }
+    return assertOutlookFolderAccess(tree, draftsLocalId, access)
+  }
+
   async function invokeItemOpWithRelocationCheck(buildPayload, invokeOpts, signal, { enforceAccess = true } = {}) {
     let tree = await getFolderTree(signal)
     let perms = computeFolderPermissionLists(tree, enforceAccess ? access : null)
@@ -619,22 +627,39 @@ export function createOutlookClient(options = {}) {
     async saveDraft(payload = {}, signal) {
       assertNotEmergencyLocked()
       throwIfAborted(signal)
+      const tree = await getFolderTree(signal)
+      assertDraftsFolderAuthorized(tree)
+      const perms = computeFolderPermissionLists(tree, access)
+
+      // Outlook.sdef exposes message.headers as read-only (access="r") with no writable In-Reply-To/References properties;
+      // inReplyToMessageId/referencesHeader degrade cleanly to a standalone draft (use createReplyDraft for native threading).
       const contentHtml = typeof payload.bodyHtml === 'string' && payload.bodyHtml.trim().length > 0
         ? payload.bodyHtml
         : plainTextToHtml(payload.bodyText ?? '')
 
-      const { data } = await runner.invoke(
-        {
-          op: 'saveDraft',
-          accountEmail,
-          subject: String(payload.subject ?? ''),
-          contentHtml,
-          to: Array.isArray(payload.to) ? payload.to.map(parseEmailAddressInput) : [],
-          cc: Array.isArray(payload.cc) ? payload.cc.map(parseEmailAddressInput) : [],
-          bcc: Array.isArray(payload.bcc) ? payload.bcc.map(parseEmailAddressInput) : [],
-        },
-        { signal },
-      )
+      const wire = {
+        op: 'saveDraft',
+        accountEmail,
+        subject: String(payload.subject ?? ''),
+        contentHtml,
+        to: Array.isArray(payload.to) ? payload.to.map(parseEmailAddressInput) : [],
+        cc: Array.isArray(payload.cc) ? payload.cc.map(parseEmailAddressInput) : [],
+        bcc: Array.isArray(payload.bcc) ? payload.bcc.map(parseEmailAddressInput) : [],
+        ...perms,
+      }
+
+      let { data } = await runner.invoke(wire, { signal })
+      if (data && typeof data.relocatedFolderLocalId === 'number') {
+        const freshTree = await getFolderTree(signal, { forceRefresh: true })
+        assertDraftsFolderAuthorized(freshTree)
+        assertOutlookFolderAccess(freshTree, data.relocatedFolderLocalId, access)
+        const freshPerms = computeFolderPermissionLists(freshTree, access)
+        const retryRes = await runner.invoke({ ...wire, ...freshPerms }, { signal })
+        data = retryRes.data
+        if (data && typeof data.relocatedFolderLocalId === 'number') {
+          throw mapOutlookError({ code: 'FOLDER_UNSAFE', reason: 'unknown_folder' })
+        }
+      }
 
       return {
         draftId: encodeMessageId({
@@ -651,6 +676,7 @@ export function createOutlookClient(options = {}) {
       assertNotEmergencyLocked()
       throwIfAborted(signal)
       const tree = await getFolderTree(signal)
+      assertDraftsFolderAuthorized(tree)
       const parsed = parseAndVerifyMessageId(payload.emailId, tree)
       const perms = computeFolderPermissionLists(tree, access)
 
@@ -673,10 +699,11 @@ export function createOutlookClient(options = {}) {
       if (payload.cc !== undefined) wire.cc = payload.cc.map(parseEmailAddressInput)
       if (payload.bcc !== undefined) wire.bcc = payload.bcc.map(parseEmailAddressInput)
 
-      // No automatic retry on write! If original relocated, fail closed via fresh ACL check (only re-invoke if first call did zero mutation).
+      // No automatic retry on write! If original or Drafts relocated, fail closed via fresh ACL check (only re-invoke if first call did zero mutation).
       let { data } = await runner.invoke(wire, { signal })
       if (data && typeof data.relocatedFolderLocalId === 'number') {
         const freshTree = await getFolderTree(signal, { forceRefresh: true })
+        assertDraftsFolderAuthorized(freshTree)
         assertOutlookFolderAccess(freshTree, data.relocatedFolderLocalId, access)
         const freshPerms = computeFolderPermissionLists(freshTree, access)
         const retryRes = await runner.invoke({ ...wire, ...freshPerms }, { signal })
@@ -704,7 +731,9 @@ export function createOutlookClient(options = {}) {
       assertNotEmergencyLocked()
       throwIfAborted(signal)
       const tree = await getFolderTree(signal)
+      assertDraftsFolderAuthorized(tree)
       const parsed = parseAndVerifyMessageId(draftId, tree)
+      const perms = computeFolderPermissionLists(tree, access)
 
       const wirePatch = {}
       if (patch.subject !== undefined) wirePatch.subject = String(patch.subject)
@@ -718,17 +747,28 @@ export function createOutlookClient(options = {}) {
         wirePatch.fallbackHtml = plainTextToHtml(patch.bodyText)
       }
 
-      const { data } = await runner.invoke(
-        {
-          op: 'updateDraft',
-          accountEmail,
-          folderLocalId: parsed.folderLocalId,
-          messageLocalId: parsed.messageLocalId,
-          expectedExchangeIdHash: parsed.exchangeIdHash,
-          patch: wirePatch,
-        },
-        { signal },
-      )
+      const wire = {
+        op: 'updateDraft',
+        accountEmail,
+        folderLocalId: parsed.folderLocalId,
+        messageLocalId: parsed.messageLocalId,
+        expectedExchangeIdHash: parsed.exchangeIdHash,
+        patch: wirePatch,
+        ...perms,
+      }
+
+      let { data } = await runner.invoke(wire, { signal })
+      if (data && typeof data.relocatedFolderLocalId === 'number') {
+        const freshTree = await getFolderTree(signal, { forceRefresh: true })
+        assertDraftsFolderAuthorized(freshTree)
+        assertOutlookFolderAccess(freshTree, data.relocatedFolderLocalId, access)
+        const freshPerms = computeFolderPermissionLists(freshTree, access)
+        const retryRes = await runner.invoke({ ...wire, ...freshPerms }, { signal })
+        data = retryRes.data
+        if (data && typeof data.relocatedFolderLocalId === 'number') {
+          throw mapOutlookError({ code: 'FOLDER_UNSAFE', reason: 'unknown_folder' })
+        }
+      }
 
       return {
         draftId: encodeMessageId({
@@ -745,20 +785,39 @@ export function createOutlookClient(options = {}) {
       assertNotEmergencyLocked()
       throwIfAborted(signal)
       const tree = await getFolderTree(signal)
+      assertDraftsFolderAuthorized(tree)
       const parsed = parseAndVerifyMessageId(draftId, tree)
+      const perms = computeFolderPermissionLists(tree, access)
       const deletedItemsTreeIds = computeDeletedItemsTreeIds(tree)
 
-      await runner.invoke(
-        {
-          op: 'deleteDraft',
-          accountEmail,
-          folderLocalId: parsed.folderLocalId,
-          messageLocalId: parsed.messageLocalId,
-          expectedExchangeIdHash: parsed.exchangeIdHash,
-          deletedItemsTreeIds,
-        },
-        { signal },
-      )
+      const wire = {
+        op: 'deleteDraft',
+        accountEmail,
+        folderLocalId: parsed.folderLocalId,
+        messageLocalId: parsed.messageLocalId,
+        expectedExchangeIdHash: parsed.exchangeIdHash,
+        deletedItemsTreeIds,
+        ...perms,
+      }
+
+      let { data } = await runner.invoke(wire, { signal })
+      if (data && typeof data.relocatedFolderLocalId === 'number') {
+        const freshTree = await getFolderTree(signal, { forceRefresh: true })
+        assertDraftsFolderAuthorized(freshTree)
+        const freshDelTree = computeDeletedItemsTreeIds(freshTree)
+        if (freshDelTree.includes(data.relocatedFolderLocalId)) {
+          throw mapOutlookError({ code: 'ALREADY_IN_DELETED_ITEMS' })
+        }
+        assertOutlookFolderAccess(freshTree, data.relocatedFolderLocalId, access)
+        const freshPerms = computeFolderPermissionLists(freshTree, access)
+        const retryRes = await runner.invoke(
+          { ...wire, deletedItemsTreeIds: freshDelTree, ...freshPerms },
+          { signal },
+        )
+        if (retryRes.data && typeof retryRes.data.relocatedFolderLocalId === 'number') {
+          throw mapOutlookError({ code: 'FOLDER_UNSAFE', reason: 'unknown_folder' })
+        }
+      }
       return { deleted: true }
     },
 

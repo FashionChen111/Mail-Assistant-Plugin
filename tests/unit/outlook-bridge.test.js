@@ -1474,7 +1474,7 @@ test('all 17 exchange_* tools AND runLocalBackup execute end-to-end through crea
     const statePath = join(dir, 'state.json')
     const auditPath = join(dir, 'audit.jsonl')
     const activityPath = join(dir, 'activity.jsonl')
-    const access = { mode: 'whitelist', folders: ['收件箱', '已发送', '认证项目/Widevine'], emergencyLock: false }
+    const access = { mode: 'whitelist', folders: ['收件箱', '草稿箱', '已发送', '认证项目/Widevine'], emergencyLock: false }
 
     await writeState(statePath, {
       version: '1.1.0',

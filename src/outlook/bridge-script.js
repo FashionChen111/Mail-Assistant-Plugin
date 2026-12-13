@@ -310,8 +310,70 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
     return prefix + '<br/>' + existing;
   }
 
+  function toArrayStrict(v) {
+    if (!v) return [];
+    if (Array.isArray(v)) return v;
+    if (typeof v === 'object' && typeof v.length === 'number' && isFinite(v.length) && v.length >= 0) {
+      var out = [];
+      for (var i = 0; i < v.length; i++) out.push(v[i]);
+      return out;
+    }
+    return [];
+  }
+
+  function extractOsaCode(err) {
+    if (!err) return null;
+    if (typeof err.errorNumber === 'number' && isFinite(err.errorNumber) && Math.floor(err.errorNumber) === err.errorNumber && err.errorNumber < 0) {
+      return err.errorNumber;
+    }
+    var raw = String((err && err.message) ? err.message : err);
+    var lines = raw.split(/\\r?\\n/);
+    for (var i = lines.length - 1; i >= 0; i--) {
+      var line = lines[i].trim();
+      if (!line) continue;
+      var mEnd = line.match(/\\((-\\d{3,6})\\)\\.?\\s*$/);
+      if (mEnd) {
+        var nEnd = Number(mEnd[1]);
+        if (isFinite(nEnd) && Math.floor(nEnd) === nEnd && nEnd < 0) return nEnd;
+      }
+      var mHead = line.match(/^Error\\s+(-\\d{3,6})\\b/i);
+      if (mHead) {
+        var nHead = Number(mHead[1]);
+        if (isFinite(nHead) && Math.floor(nHead) === nHead && nHead < 0) return nHead;
+      }
+    }
+    if (/Not authorized to send Apple events/i.test(raw)) return -1743;
+    if (/Application isn.?t running/i.test(raw)) return -600;
+    if (/Application can.?t be found|Can.?t get application/i.test(raw)) return -10814;
+    if (/AppleEvent handler failed|doesn.?t understand the .* message|Message not understood/i.test(raw)) return -1708;
+    if (/AppleEvent timed out/i.test(raw)) return -1712;
+    if (/User canceled/i.test(raw)) return -128;
+    return null;
+  }
+
+  function isFatalOsaError(err) {
+    var code = extractOsaCode(err);
+    return code === -1743 || code === -1708 || code === -600 || code === -1712 || code === -10814 || code === -128;
+  }
+
+  function sanitizedOsaError(err, label) {
+    if (err && err.__bridgeCode) return err;
+    var osa = extractOsaCode(err);
+    var msg = String(label || 'Outlook scripting error');
+    if (osa !== null) msg = msg + ' (' + osa + ')';
+    var wrapped = bridgeError('OSA_ERROR', msg);
+    if (osa !== null) wrapped.errorNumber = osa;
+    return wrapped;
+  }
+
   function bindTargetAccount(app, targetEmail) {
-    if (!safe(function () { return app.running(); }, false)) {
+    var isRunning;
+    try {
+      isRunning = Boolean(app.running());
+    } catch (eRun) {
+      throw sanitizedOsaError(eRun, 'failed to check Outlook state');
+    }
+    if (!isRunning) {
       throw bridgeError('OUTLOOK_NOT_RUNNING', 'Microsoft Outlook is not running');
     }
     var needle = String(targetEmail || '').trim().toLowerCase();
@@ -320,17 +382,23 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
     }
     var accounts;
     try {
-      accounts = safeArray(function () { return app.exchangeAccounts(); });
+      accounts = toArrayStrict(app.exchangeAccounts());
     } catch (e) {
-      if (e && e.errorNumber === -1708) {
-        throw bridgeError('UNSUPPORTED_NEW_OUTLOOK', 'Outlook scripting interface unavailable');
-      }
-      throw e;
+      throw sanitizedOsaError(e, 'failed to list Exchange accounts');
     }
     var matches = [];
     for (var i = 0; i < accounts.length; i++) {
       var acc = accounts[i];
-      var addr = safeStr(function () { return acc.emailAddress(); }, '').trim().toLowerCase();
+      var addrRaw = '';
+      try {
+        addrRaw = acc.emailAddress();
+      } catch (eAddr) {
+        if (isFatalOsaError(eAddr)) {
+          throw sanitizedOsaError(eAddr, 'failed to read Exchange account address');
+        }
+        addrRaw = '';
+      }
+      var addr = (addrRaw === undefined || addrRaw === null) ? '' : String(addrRaw).trim().toLowerCase();
       if (addr === needle) {
         matches.push(acc);
       }
@@ -342,7 +410,16 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
       throw bridgeError('ACCOUNT_AMBIGUOUS', 'multiple Exchange accounts match email');
     }
     var targetAccount = matches[0];
-    var accountId = safeInt(function () { return targetAccount.id(); });
+    var rawAccountId = null;
+    try {
+      rawAccountId = targetAccount.id();
+    } catch (eAccId) {
+      if (isFatalOsaError(eAccId)) {
+        throw sanitizedOsaError(eAccId, 'failed to read Exchange account id');
+      }
+      rawAccountId = null;
+    }
+    var accountId = safeInt(function () { return rawAccountId; });
     if (accountId === null) {
       throw bridgeError('ACCOUNT_NOT_FOUND', 'invalid target account id');
     }
@@ -685,7 +762,10 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
   }
 
   function applyNarrowWhose(folder, filter, skipReceivedDateWhose) {
-    var base = folder.messages;
+    var base = folder && folder.messages;
+    if (!base || typeof base.id !== 'function') {
+      throw bridgeError('OSA_ERROR', 'failed to enumerate folder messages');
+    }
     var fullClauses = { isPartiallyDownloaded: false };
     var hasFull = true;
     var scalarClauses = {};
@@ -724,22 +804,45 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
       }
     }
 
-    if (hasFull) {
+    function probeIdsStrict(ref) {
+      var raw = ref.id();
+      if (Array.isArray(raw)) return raw;
+      if (raw && typeof raw === 'object' && typeof raw.length === 'number' && isFinite(raw.length) && raw.length >= 0) {
+        var out = [];
+        for (var i = 0; i < raw.length; i++) out.push(raw[i]);
+        return out;
+      }
+      throw bridgeError('OSA_ERROR', 'invalid message id enumeration result');
+    }
+
+    if (hasFull && typeof base.whose === 'function') {
       try {
         var r1 = base.whose(fullClauses);
-        // Probe .id() to confirm Outlook accepted the predicate cleanly
-        var ids1 = safeArray(function () { return r1.id(); });
+        // Probe .id() directly so Outlook predicate failures fall back while genuine [] returns cleanly
+        var ids1 = probeIdsStrict(r1);
         return { ref: r1, ids: ids1 };
-      } catch (_e1) {}
+      } catch (e1) {
+        if (isFatalOsaError(e1)) {
+          throw sanitizedOsaError(e1, 'failed to query folder messages');
+        }
+      }
     }
-    if (scalarCount > 0) {
+    if (scalarCount > 0 && typeof base.whose === 'function') {
       try {
         var r2 = base.whose(scalarClauses);
-        var ids2 = safeArray(function () { return r2.id(); });
+        var ids2 = probeIdsStrict(r2);
         return { ref: r2, ids: ids2 };
-      } catch (_e2) {}
+      } catch (e2) {
+        if (isFatalOsaError(e2)) {
+          throw sanitizedOsaError(e2, 'failed to query folder messages');
+        }
+      }
     }
-    return { ref: base, ids: safeArray(function () { return base.id(); }) };
+    try {
+      return { ref: base, ids: probeIdsStrict(base) };
+    } catch (eBase) {
+      throw sanitizedOsaError(eBase, 'failed to enumerate folder messages');
+    }
   }
 
   function handleListFolders(app, req) {
@@ -1390,8 +1493,65 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
     return { items: results };
   }
 
-  function handleSaveDraft(app, req) {
-    var bound = bindTargetAccount(app, req.accountEmail);
+  function isProxyObject(val) {
+    return val !== null && (typeof val === 'object' || typeof val === 'function');
+  }
+
+  function normalizeMessageProxy(val) {
+    if (!isProxyObject(val)) return null;
+    if (safeInt(function () { return val.id(); }) !== null) return val;
+    if (typeof val === 'function') {
+      var unwrapped = safe(function () { return val(); }, null);
+      if (isProxyObject(unwrapped) && safeInt(function () { return unwrapped.id(); }) !== null) {
+        return unwrapped;
+      }
+    }
+    return null;
+  }
+
+  function getOsaErrorNumber(err) {
+    if (!err) return null;
+    if (err.errorNumber !== undefined && err.errorNumber !== null && err.errorNumber !== '') {
+      var en = Number(err.errorNumber);
+      if (typeof en === 'number' && isFinite(en) && Math.floor(en) === en && en < 0) {
+        return en;
+      }
+    }
+    var msg = String((err && err.message) ? err.message : err);
+    var m1 = msg.match(/\\((-\\d{3,6})\\)\\.?\\s*$/);
+    if (m1) return Number(m1[1]);
+    var m2 = msg.match(/\\bError\\s+(-\\d{3,6})\\b/i);
+    if (m2) return Number(m2[1]);
+    return null;
+  }
+
+  function isHardRefusalOsaError(err) {
+    var osaCode = getOsaErrorNumber(err);
+    var msg = String((err && err.message) ? err.message : err);
+    if (osaCode === -1743 || /Not authorized to send Apple events/i.test(msg)) return true;
+    if (osaCode === -600 || /Application isn.?t running/i.test(msg)) return true;
+    if (osaCode === -10814 || /Application can.?t be found|Can.?t get application/i.test(msg)) return true;
+    if (osaCode === -1708 || /doesn.?t understand the .* message/i.test(msg)) return true;
+    if (osaCode === -128 || /User canceled/i.test(msg)) return true;
+    return false;
+  }
+
+  function isTimeoutOsaError(err) {
+    var osaCode = getOsaErrorNumber(err);
+    var msg = String((err && err.message) ? err.message : err);
+    return osaCode === -1712 || /AppleEvent timed out|timed out|timeout/i.test(msg);
+  }
+
+  function draftStageError(code, reason, fallbackMessage, causeErr) {
+    var osaCode = getOsaErrorNumber(causeErr);
+    var msg = String(fallbackMessage || code);
+    if (osaCode !== null) {
+      msg = msg + ' (' + osaCode + ')';
+    }
+    return bridgeError(code, msg, reason);
+  }
+
+  function resolveAccountDraftsFolder(bound) {
     var draftsFolder = safe(function () { return bound.account.drafts(); }, null);
     var draftsLocalId = draftsFolder ? safeInt(function () { return draftsFolder.id(); }) : null;
     if (!draftsFolder || draftsLocalId === null) {
@@ -1400,47 +1560,340 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
     if (safeInt(function () { return draftsFolder.account().id(); }) !== bound.accountId) {
       throw bridgeError('CROSS_ACCOUNT', 'drafts folder account mismatch');
     }
+    return { folder: draftsFolder, localId: draftsLocalId };
+  }
+
+  function readFolderMessageIdsStrict(folder) {
+    var rawIds = null;
+    try {
+      rawIds = folder.messages.id();
+    } catch (e1) {
+      if (isHardRefusalOsaError(e1)) throw e1;
+      try {
+        var msgs = folder.messages();
+        if (!msgs || typeof msgs.length !== 'number') return null;
+        rawIds = [];
+        for (var i = 0; i < msgs.length; i++) {
+          var mid = safeInt(function () { return msgs[i].id(); });
+          if (mid === null) return null;
+          rawIds.push(mid);
+        }
+      } catch (e2) {
+        if (isHardRefusalOsaError(e2)) throw e2;
+        return null;
+      }
+    }
+    if (!rawIds || typeof rawIds.length !== 'number') return null;
+    var map = {};
+    var list = [];
+    for (var j = 0; j < rawIds.length; j++) {
+      var raw = rawIds[j];
+      if (raw === null || raw === undefined || raw === '') return null;
+      var idNum = Number(raw);
+      if (typeof idNum !== 'number' || !isFinite(idNum) || Math.floor(idNum) !== idNum || idNum < 0) {
+        return null;
+      }
+      if (!map[idNum]) {
+        map[idNum] = true;
+        list.push(idNum);
+      }
+    }
+    return { map: map, list: list };
+  }
+
+  function findMessageInFolderById(folder, localId) {
+    var direct = resolveMessageFromCollection(folder.messages, localId);
+    if (direct) return direct;
+    var list = safeArray(function () { return folder.messages(); });
+    for (var i = 0; i < list.length; i++) {
+      var item = normalizeMessageProxy(list[i]);
+      if (!item) continue;
+      if (safeInt(function () { return item.id(); }) === localId) {
+        return item;
+      }
+    }
+    return null;
+  }
+
+  function isOutgoingUnsentProxy(msg) {
+    if (!isProxyObject(msg)) return false;
+    var cls = safeStr(function () { return String(msg.class()); }, '').trim().toLowerCase();
+    if (
+      cls === 'incoming message' ||
+      cls === 'incomingmessage' ||
+      cls === 'meeting message' ||
+      cls === 'meetingmessage' ||
+      cls === 'inm' ||
+      cls === 'mtme'
+    ) {
+      return false;
+    }
+    if (
+      cls &&
+      cls !== 'outgoing message' &&
+      cls !== 'outgoingmessage' &&
+      cls !== 'outm' &&
+      cls !== 'message' &&
+      cls !== 'msg'
+    ) {
+      return false;
+    }
+    // Outlook.sdef defines "was sent" exclusively on "outgoing message" (ASOutgoingMessage); incoming/meeting messages throw -1728.
+    var wasSentVal = safe(function () { return msg.wasSent(); }, null);
+    return wasSentVal === false;
+  }
+
+  function isStrictlyUnsentOutgoingDraft(msg, draftsLocalId) {
+    if (!isOutgoingUnsentProxy(msg)) return false;
+    var folderId = safeInt(function () { return msg.folder().id(); });
+    return folderId === draftsLocalId;
+  }
+
+  function countRecipientsStrict(msg) {
+    try {
+      var toList = msg.toRecipients();
+      var ccList = msg.ccRecipients();
+      var bccList = msg.bccRecipients();
+      if (!toList || typeof toList.length !== 'number') return null;
+      if (!ccList || typeof ccList.length !== 'number') return null;
+      if (!bccList || typeof bccList.length !== 'number') return null;
+      return toList.length + ccList.length + bccList.length;
+    } catch (_e) {
+      return null;
+    }
+  }
+
+  function recoverUniqueNewDraftAfterPush(draftsFolder, draftsLocalId, accountId, expectedSubject, beforeSnapshot, causeErr) {
+    if (!beforeSnapshot) {
+      throw draftStageError('DRAFT_CREATE_AMBIGUOUS', 'snapshot_unavailable', 'cannot verify new draft without pre-push snapshot', causeErr);
+    }
+    var afterSnapshot = readFolderMessageIdsStrict(draftsFolder);
+    if (!afterSnapshot) {
+      throw draftStageError('DRAFT_CREATE_AMBIGUOUS', 'snapshot_unavailable', 'cannot read drafts after push', causeErr);
+    }
+    var newIds = [];
+    for (var i = 0; i < afterSnapshot.list.length; i++) {
+      var cid = afterSnapshot.list[i];
+      if (!beforeSnapshot.map[cid]) {
+        newIds.push(cid);
+      }
+    }
+    if (newIds.length === 0) {
+      throw draftStageError('DRAFT_CREATE_FAILED', 'no_new_draft', 'no new draft found after push', causeErr);
+    }
+    var verified = [];
+    for (var n = 0; n < newIds.length; n++) {
+      var candidateId = newIds[n];
+      var cand = findMessageInFolderById(draftsFolder, candidateId);
+      if (!cand) continue;
+      if (safeInt(function () { return cand.id(); }) !== candidateId) continue;
+      if (safeInt(function () { return cand.account().id(); }) !== accountId) continue;
+      if (!isStrictlyUnsentOutgoingDraft(cand, draftsLocalId)) continue;
+      if (safeStr(function () { return cand.subject(); }, '') !== expectedSubject) continue;
+      if (countRecipientsStrict(cand) !== 0) continue;
+      verified.push({ draft: cand, id: candidateId });
+    }
+    if (verified.length === 1) {
+      return verified[0];
+    }
+    if (verified.length > 1) {
+      throw draftStageError('DRAFT_CREATE_AMBIGUOUS', 'multiple_new_drafts', 'multiple matching new drafts found after push', causeErr);
+    }
+    throw draftStageError('DRAFT_CREATE_AMBIGUOUS', 'unverified_new_draft', 'new draft record did not match strict ownership checks', causeErr);
+  }
+
+  function ensureDraftBoundToAccountAndFolder(app, draft, bound, draftsFolder, draftsLocalId) {
+    var curDraft = draft;
+    var curId = safeInt(function () { return curDraft.id(); });
+    var curAccId = safeInt(function () { return curDraft.account().id(); });
+    if (curAccId !== bound.accountId) {
+      try {
+        curDraft.account = bound.account;
+      } catch (accErr1) {
+        if (isHardRefusalOsaError(accErr1)) throw accErr1;
+      }
+      curAccId = safeInt(function () { return curDraft.account().id(); });
+    }
+
+    var curFolderId = safeInt(function () { return curDraft.folder().id(); });
+    if (curFolderId !== draftsLocalId) {
+      var moved;
+      try {
+        moved = app.move(curDraft, { to: draftsFolder });
+      } catch (moveErr) {
+        if (isHardRefusalOsaError(moveErr)) throw moveErr;
+        throw draftStageError('DRAFT_CREATE_PARTIAL', 'folder_mismatch', 'failed to move draft to target drafts folder', moveErr);
+      }
+      var movedProxy = normalizeMessageProxy(moved);
+      if (movedProxy) {
+        curDraft = movedProxy;
+        curId = safeInt(function () { return curDraft.id(); });
+      }
+      curFolderId = safeInt(function () { return curDraft.folder().id(); });
+    }
+
+    if (curAccId !== bound.accountId) {
+      try {
+        curDraft.account = bound.account;
+      } catch (accErr2) {
+        if (isHardRefusalOsaError(accErr2)) throw accErr2;
+      }
+      curAccId = safeInt(function () { return curDraft.account().id(); });
+    }
+
+    if (curAccId !== bound.accountId) {
+      throw bridgeError('DRAFT_CREATE_PARTIAL', 'draft account does not match bound account', 'account_mismatch');
+    }
+    if (curFolderId !== draftsLocalId || curId === null) {
+      throw bridgeError('DRAFT_CREATE_PARTIAL', 'draft folder does not match target drafts folder', 'folder_mismatch');
+    }
+    return { draft: curDraft, id: curId, folderId: curFolderId };
+  }
+
+  function handleSaveDraft(app, req) {
+    var bound = bindTargetAccount(app, req.accountEmail);
+    var drafts = resolveAccountDraftsFolder(bound);
+    var draftsFolder = drafts.folder;
+    var draftsLocalId = drafts.localId;
+
+    var draftsPerm = checkLiveFolderPermission(draftsLocalId, req);
+    if (draftsPerm.needsFolderRecheck) {
+      return { relocatedFolderLocalId: draftsLocalId };
+    }
+
+    var expectedSubject = String(req.subject || '');
+    var beforeSnapshot = readFolderMessageIdsStrict(draftsFolder);
 
     // Creating an outgoing message with account already saves it in Drafts; never call .save() without file (-1701).
-    var draftSpec = app.OutgoingMessage({
-      account: bound.account,
-      subject: String(req.subject || ''),
-      content: String(req.contentHtml || '')
-    });
-    var pushed = app.outgoingMessages.push(draftSpec);
-    var liveDraft = (pushed && typeof pushed === 'object' && typeof pushed.id === 'function') ? pushed : draftSpec;
-    var draftLocalId = safeInt(function () { return liveDraft.id(); });
-    if (draftLocalId === null) {
-      throw bridgeError('WRITE_FAILED', 'failed to create draft');
-    }
-    if (safeInt(function () { return liveDraft.account().id(); }) !== bound.accountId) {
-      liveDraft.account = bound.account;
+    var draftSpec;
+    try {
+      draftSpec = app.OutgoingMessage({
+        account: bound.account,
+        subject: expectedSubject,
+        content: String(req.contentHtml || '')
+      });
+    } catch (specErr) {
+      if (specErr && specErr.__bridgeCode) throw specErr;
+      if (isHardRefusalOsaError(specErr)) throw specErr;
+      if (isTimeoutOsaError(specErr)) {
+        throw draftStageError('TIMEOUT', '', 'saveDraft timed out creating outgoing message spec', specErr);
+      }
+      throw draftStageError('DRAFT_CREATE_FAILED', 'push_failed', 'failed to construct outgoing message', specErr);
     }
 
-    addRecipients(app, liveDraft, 'to', Array.isArray(req.to) ? req.to : []);
-    addRecipients(app, liveDraft, 'cc', Array.isArray(req.cc) ? req.cc : []);
-    addRecipients(app, liveDraft, 'bcc', Array.isArray(req.bcc) ? req.bcc : []);
+    var liveDraft = null;
+    var draftLocalId = null;
+    var recoveredViaDiff = false;
 
-    var liveFolderId = safeInt(function () { return liveDraft.folder().id(); });
-    if (liveFolderId !== draftsLocalId) {
-      app.move(liveDraft, { to: draftsFolder });
-      liveFolderId = safeInt(function () { return liveDraft.folder().id(); }) || draftsLocalId;
+    try {
+      var pushed = app.outgoingMessages.push(draftSpec);
+      liveDraft = normalizeMessageProxy(pushed) || normalizeMessageProxy(draftSpec);
+      if (liveDraft) {
+        draftLocalId = safeInt(function () { return liveDraft.id(); });
+      }
+      if (!liveDraft || draftLocalId === null) {
+        var diffFound = recoverUniqueNewDraftAfterPush(
+          draftsFolder,
+          draftsLocalId,
+          bound.accountId,
+          expectedSubject,
+          beforeSnapshot,
+          null
+        );
+        liveDraft = diffFound.draft;
+        draftLocalId = diffFound.id;
+        recoveredViaDiff = true;
+      }
+    } catch (pushErr) {
+      if (pushErr && pushErr.__bridgeCode) throw pushErr;
+      if (isHardRefusalOsaError(pushErr)) throw pushErr;
+      if (isTimeoutOsaError(pushErr)) {
+        throw draftStageError('TIMEOUT', '', 'saveDraft timed out during push', pushErr);
+      }
+      if (getOsaErrorNumber(pushErr) === -10000) {
+        var recovered = recoverUniqueNewDraftAfterPush(
+          draftsFolder,
+          draftsLocalId,
+          bound.accountId,
+          expectedSubject,
+          beforeSnapshot,
+          pushErr
+        );
+        liveDraft = recovered.draft;
+        draftLocalId = recovered.id;
+        recoveredViaDiff = true;
+      } else {
+        throw draftStageError('DRAFT_CREATE_FAILED', 'push_failed', 'outgoingMessages.push failed', pushErr);
+      }
+    }
+
+    if (!recoveredViaDiff) {
+      if (beforeSnapshot && beforeSnapshot.map[draftLocalId]) {
+        throw bridgeError('DRAFT_CREATE_AMBIGUOUS', 'returned draft id already existed before push', 'preexisting_id');
+      }
+      if (!isOutgoingUnsentProxy(liveDraft)) {
+        throw bridgeError('DRAFT_CREATE_AMBIGUOUS', 'created object is not an unsent outgoing draft', 'not_unsent_draft');
+      }
+      if (safeStr(function () { return liveDraft.subject(); }, '') !== expectedSubject) {
+        throw bridgeError('DRAFT_CREATE_AMBIGUOUS', 'created draft subject mismatch', 'unverified_new_draft');
+      }
+      var boundDraft = ensureDraftBoundToAccountAndFolder(app, liveDraft, bound, draftsFolder, draftsLocalId);
+      liveDraft = boundDraft.draft;
+      draftLocalId = boundDraft.id;
+    }
+
+    var realDraft = findMessageInFolderById(draftsFolder, draftLocalId);
+    if (!realDraft) {
+      throw bridgeError('DRAFT_CREATE_PARTIAL', 'cannot resolve created draft in target drafts folder', 'invalid_draft_object');
+    }
+    if (
+      safeInt(function () { return realDraft.id(); }) !== draftLocalId ||
+      safeInt(function () { return realDraft.account().id(); }) !== bound.accountId ||
+      !isStrictlyUnsentOutgoingDraft(realDraft, draftsLocalId) ||
+      safeStr(function () { return realDraft.subject(); }, '') !== expectedSubject
+    ) {
+      throw bridgeError('DRAFT_CREATE_PARTIAL', 'resolved draft failed ownership verification', 'invalid_draft_object');
+    }
+
+    try {
+      addRecipients(app, realDraft, 'to', Array.isArray(req.to) ? req.to : []);
+      addRecipients(app, realDraft, 'cc', Array.isArray(req.cc) ? req.cc : []);
+      addRecipients(app, realDraft, 'bcc', Array.isArray(req.bcc) ? req.bcc : []);
+    } catch (recErr) {
+      if (recErr && recErr.__bridgeCode) throw recErr;
+      if (isHardRefusalOsaError(recErr)) throw recErr;
+      throw draftStageError('DRAFT_CREATE_PARTIAL', 'recipients_failed', 'failed while adding recipients to draft', recErr);
+    }
+
+    var finalId = safeInt(function () { return realDraft.id(); });
+    var finalAccountId = safeInt(function () { return realDraft.account().id(); });
+    var finalFolderId = safeInt(function () { return realDraft.folder().id(); });
+    if (
+      finalId !== draftLocalId ||
+      finalAccountId !== bound.accountId ||
+      finalFolderId !== draftsLocalId ||
+      !isStrictlyUnsentOutgoingDraft(realDraft, draftsLocalId)
+    ) {
+      throw bridgeError('DRAFT_CREATE_PARTIAL', 'draft failed final verification after adding recipients', 'invalid_draft_object');
     }
 
     return {
       accountId: bound.accountId,
-      folderLocalId: liveFolderId,
-      messageLocalId: draftLocalId,
-      exchangeId: safeStr(function () { return liveDraft.exchangeId(); }, '')
+      folderLocalId: finalFolderId,
+      messageLocalId: finalId,
+      exchangeId: safeStr(function () { return realDraft.exchangeId(); }, '')
     };
   }
 
   function handleCreateReplyDraft(app, req) {
     var bound = bindTargetAccount(app, req.accountEmail);
-    var draftsFolder = safe(function () { return bound.account.drafts(); }, null);
-    var draftsLocalId = draftsFolder ? safeInt(function () { return draftsFolder.id(); }) : null;
-    if (!draftsFolder || draftsLocalId === null) {
-      throw bridgeError('DRAFTS_MISSING', 'cannot locate account drafts folder');
+    var drafts = resolveAccountDraftsFolder(bound);
+    var draftsFolder = drafts.folder;
+    var draftsLocalId = drafts.localId;
+
+    var draftsPerm = checkLiveFolderPermission(draftsLocalId, req);
+    if (draftsPerm.needsFolderRecheck) {
+      return { relocatedFolderLocalId: draftsLocalId };
     }
 
     var loc = locateMessageStrict(app, bound.account, bound.accountId, req);
@@ -1455,47 +1908,88 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
       throw bridgeError('CANNOT_REPLY_DRAFT', 'cannot create reply for a draft');
     }
 
-    var draft = app.replyTo(loc.msg, {
-      openingWindow: false,
-      replyToAll: Boolean(req.replyAll)
-    });
-    var draftLocalId = safeInt(function () { return draft.id(); });
-    if (draftLocalId === null) {
-      throw bridgeError('WRITE_FAILED', 'failed to create reply draft');
+    // Native Outlook.sdef command "reply to" (OEMamRpl) with openingWindow:false creates a draft only and never transmits.
+    var rawDraft;
+    try {
+      rawDraft = app.replyTo(loc.msg, {
+        openingWindow: false,
+        replyToAll: Boolean(req.replyAll)
+      });
+    } catch (replyErr) {
+      if (replyErr && replyErr.__bridgeCode) throw replyErr;
+      if (isHardRefusalOsaError(replyErr)) throw replyErr;
+      if (isTimeoutOsaError(replyErr)) {
+        throw draftStageError('TIMEOUT', '', 'createReplyDraft timed out', replyErr);
+      }
+      throw draftStageError('DRAFT_CREATE_FAILED', 'reply_create_failed', 'failed to create reply draft', replyErr);
     }
 
-    if (safeInt(function () { return draft.account().id(); }) !== bound.accountId) {
-      draft.account = bound.account;
+    var draft = normalizeMessageProxy(rawDraft);
+    var draftLocalId = draft ? safeInt(function () { return draft.id(); }) : null;
+    if (!draft || draftLocalId === null) {
+      throw bridgeError('DRAFT_CREATE_AMBIGUOUS', 'replyTo did not return a valid draft object', 'invalid_draft_object');
     }
-    var draftFolderId = safeInt(function () { return draft.folder().id(); });
-    if (draftFolderId !== draftsLocalId) {
-      app.move(draft, { to: draftsFolder });
-      draftFolderId = safeInt(function () { return draft.folder().id(); }) || draftsLocalId;
+    if (!isOutgoingUnsentProxy(draft)) {
+      throw bridgeError('DRAFT_CREATE_PARTIAL', 'reply draft is not an unsent outgoing message', 'not_unsent_draft');
     }
 
-    var existingHtml = safeStr(function () { return draft.content(); }, '');
-    draft.content = prependReplyHtml(req.prefixHtml || '', existingHtml);
+    var boundReply = ensureDraftBoundToAccountAndFolder(app, draft, bound, draftsFolder, draftsLocalId);
+    draft = boundReply.draft;
+    draftLocalId = boundReply.id;
 
-    if (req.subject !== undefined) {
-      draft.subject = String(req.subject);
+    var resolvedReply = findMessageInFolderById(draftsFolder, draftLocalId);
+    if (resolvedReply) {
+      draft = resolvedReply;
     }
-    if (req.to !== undefined) {
-      clearRecipients(app, safeArray(function () { return draft.toRecipients(); }));
-      addRecipients(app, draft, 'to', req.to);
+    if (
+      safeInt(function () { return draft.id(); }) !== draftLocalId ||
+      safeInt(function () { return draft.account().id(); }) !== bound.accountId ||
+      !isStrictlyUnsentOutgoingDraft(draft, draftsLocalId)
+    ) {
+      throw bridgeError('DRAFT_CREATE_PARTIAL', 'reply draft failed ownership verification', 'invalid_draft_object');
     }
-    if (req.cc !== undefined) {
-      clearRecipients(app, safeArray(function () { return draft.ccRecipients(); }));
-      addRecipients(app, draft, 'cc', req.cc);
+
+    try {
+      var existingHtml = safeStr(function () { return draft.content(); }, '');
+      draft.content = prependReplyHtml(req.prefixHtml || '', existingHtml);
+
+      if (req.subject !== undefined) {
+        draft.subject = String(req.subject);
+      }
+      if (req.to !== undefined) {
+        clearRecipients(app, safeArray(function () { return draft.toRecipients(); }));
+        addRecipients(app, draft, 'to', req.to);
+      }
+      if (req.cc !== undefined) {
+        clearRecipients(app, safeArray(function () { return draft.ccRecipients(); }));
+        addRecipients(app, draft, 'cc', req.cc);
+      }
+      if (req.bcc !== undefined) {
+        clearRecipients(app, safeArray(function () { return draft.bccRecipients(); }));
+        addRecipients(app, draft, 'bcc', req.bcc);
+      }
+    } catch (ovErr) {
+      if (ovErr && ovErr.__bridgeCode) throw ovErr;
+      if (isHardRefusalOsaError(ovErr)) throw ovErr;
+      throw draftStageError('DRAFT_CREATE_PARTIAL', 'override_failed', 'failed while applying reply draft content/overrides', ovErr);
     }
-    if (req.bcc !== undefined) {
-      clearRecipients(app, safeArray(function () { return draft.bccRecipients(); }));
-      addRecipients(app, draft, 'bcc', req.bcc);
+
+    var finalReplyId = safeInt(function () { return draft.id(); });
+    var finalReplyAccId = safeInt(function () { return draft.account().id(); });
+    var finalReplyFolderId = safeInt(function () { return draft.folder().id(); });
+    if (
+      finalReplyId !== draftLocalId ||
+      finalReplyAccId !== bound.accountId ||
+      finalReplyFolderId !== draftsLocalId ||
+      !isStrictlyUnsentOutgoingDraft(draft, draftsLocalId)
+    ) {
+      throw bridgeError('DRAFT_CREATE_PARTIAL', 'reply draft failed final ownership verification', 'invalid_draft_object');
     }
 
     return {
       accountId: bound.accountId,
-      folderLocalId: draftFolderId,
-      messageLocalId: draftLocalId,
+      folderLocalId: finalReplyFolderId,
+      messageLocalId: finalReplyId,
       exchangeId: safeStr(function () { return draft.exchangeId(); }, ''),
       subject: safeStr(function () { return draft.subject(); }, ''),
       to: extractRecipientEntries(safeArray(function () { return draft.toRecipients(); })).map(function (r) { return r.address; }),
@@ -1505,13 +1999,19 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
 
   function handleUpdateDraft(app, req) {
     var bound = bindTargetAccount(app, req.accountEmail);
-    var draftsFolder = safe(function () { return bound.account.drafts(); }, null);
-    var draftsLocalId = draftsFolder ? safeInt(function () { return draftsFolder.id(); }) : null;
-    if (draftsLocalId === null) {
-      throw bridgeError('DRAFTS_MISSING', 'cannot locate account drafts folder');
+    var drafts = resolveAccountDraftsFolder(bound);
+    var draftsLocalId = drafts.localId;
+
+    var draftsPerm = checkLiveFolderPermission(draftsLocalId, req);
+    if (draftsPerm.needsFolderRecheck) {
+      return { relocatedFolderLocalId: draftsLocalId };
     }
 
     var loc = locateMessageStrict(app, bound.account, bound.accountId, req);
+    var locPerm = checkLiveFolderPermission(loc.liveFolderId, req);
+    if (locPerm.needsFolderRecheck) {
+      return { relocatedFolderLocalId: loc.liveFolderId };
+    }
     if (loc.liveFolderId !== draftsLocalId || !isDraftMessage(loc.msg, loc.liveFolderId, draftsLocalId)) {
       throw bridgeError('NOT_DRAFT', 'target item is not an unsent draft in Drafts');
     }
@@ -1562,8 +2062,14 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
 
   function handleDeleteDraft(app, req) {
     var bound = bindTargetAccount(app, req.accountEmail);
-    var draftsFolder = safe(function () { return bound.account.drafts(); }, null);
-    var draftsLocalId = draftsFolder ? safeInt(function () { return draftsFolder.id(); }) : null;
+    var drafts = resolveAccountDraftsFolder(bound);
+    var draftsLocalId = drafts.localId;
+
+    var draftsPerm = checkLiveFolderPermission(draftsLocalId, req);
+    if (draftsPerm.needsFolderRecheck) {
+      return { relocatedFolderLocalId: draftsLocalId };
+    }
+
     var deletedItemsFolder = safe(function () { return bound.account.deletedItems(); }, null);
     var deletedItemsLocalId = deletedItemsFolder ? safeInt(function () { return deletedItemsFolder.id(); }) : null;
     if (!deletedItemsFolder || deletedItemsLocalId === null) {
@@ -1577,7 +2083,11 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
     if (isInDeletedItemsTree(loc.liveFolderId, deletedItemsLocalId, req.deletedItemsTreeIds)) {
       throw bridgeError('ALREADY_IN_DELETED_ITEMS', 'message is already in Deleted Items');
     }
-    if (draftsLocalId === null || loc.liveFolderId !== draftsLocalId || !isDraftMessage(loc.msg, loc.liveFolderId, draftsLocalId)) {
+    var locPerm = checkLiveFolderPermission(loc.liveFolderId, req);
+    if (locPerm.needsFolderRecheck) {
+      return { relocatedFolderLocalId: loc.liveFolderId };
+    }
+    if (loc.liveFolderId !== draftsLocalId || !isDraftMessage(loc.msg, loc.liveFolderId, draftsLocalId)) {
       throw bridgeError('NOT_DRAFT', 'target item is not an unsent draft');
     }
 
@@ -1607,13 +2117,104 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
     if (perm.needsFolderRecheck) {
       return { relocatedFolderLocalId: loc.liveFolderId };
     }
+    function isVerifiedUnsentDraft() {
+      var cls = '';
+      try {
+        cls = String(loc.msg.class() || '').trim().toLowerCase();
+      } catch (eCls) {
+        if (isFatalOsaError(eCls)) {
+          throw sanitizedOsaError(eCls, 'failed to inspect message class');
+        }
+        return false;
+      }
+      var isOutgoing = cls === 'outgoing message' || cls === 'outgoingmessage' || cls === 'outm';
+      if (!isOutgoing) return false;
+
+      var wasSent = null;
+      try {
+        wasSent = loc.msg.wasSent();
+      } catch (eSent) {
+        if (isFatalOsaError(eSent)) {
+          throw sanitizedOsaError(eSent, 'failed to inspect draft status');
+        }
+        return false;
+      }
+      if (wasSent !== false) return false;
+
+      var draftsLocalId = null;
+      try {
+        var draftsObj = bound.account.drafts();
+        var rawDraftsId = draftsObj ? draftsObj.id() : null;
+        draftsLocalId = safeInt(function () { return rawDraftsId; });
+      } catch (eDrafts) {
+        if (isFatalOsaError(eDrafts)) {
+          throw sanitizedOsaError(eDrafts, 'failed to resolve Drafts folder');
+        }
+        return false;
+      }
+      return draftsLocalId !== null && loc.liveFolderId === draftsLocalId;
+    }
+
+    function disableReadReceiptStrict() {
+      'use strict';
+      try {
+        loc.msg['sendReadReceipt'] = false;
+      } catch (eSet) {
+        if (isFatalOsaError(eSet)) {
+          throw sanitizedOsaError(eSet, 'failed to disable read receipt');
+        }
+        throw bridgeError('READ_RECEIPT_GUARD_FAILED', 'failed to disable read receipt before marking read');
+      }
+      var propVal;
+      try {
+        propVal = loc.msg['sendReadReceipt'];
+      } catch (eProp) {
+        if (isFatalOsaError(eProp)) {
+          throw sanitizedOsaError(eProp, 'failed to confirm read receipt disabled');
+        }
+        throw bridgeError('READ_RECEIPT_GUARD_FAILED', 'failed to confirm read receipt disabled');
+      }
+      if (typeof propVal === 'function') {
+        var confirmed;
+        try {
+          confirmed = loc.msg['sendReadReceipt']();
+        } catch (eVerify) {
+          if (isFatalOsaError(eVerify)) {
+            throw sanitizedOsaError(eVerify, 'failed to confirm read receipt disabled');
+          }
+          throw bridgeError('READ_RECEIPT_GUARD_FAILED', 'failed to confirm read receipt disabled');
+        }
+        if (confirmed !== false) {
+          throw bridgeError('READ_RECEIPT_GUARD_FAILED', 'read receipt remained enabled');
+        }
+      } else if (propVal !== undefined && propVal !== false) {
+        throw bridgeError('READ_RECEIPT_GUARD_FAILED', 'read receipt remained enabled');
+      }
+    }
+
     if (typeof req.isRead === 'boolean') {
       if (req.isRead === true) {
-        try {
-          if (loc.msg.isReadReceiptRequested()) {
-            loc.msg['sendReadReceipt'] = false;
+        var receiptState = 'unknown';
+        if (typeof loc.msg.isReadReceiptRequested === 'function') {
+          try {
+            var requested = loc.msg.isReadReceiptRequested();
+            if (requested === true) {
+              receiptState = 'yes';
+            } else if (requested === false) {
+              receiptState = 'no';
+            }
+          } catch (eReq) {
+            if (isFatalOsaError(eReq)) {
+              throw sanitizedOsaError(eReq, 'failed to inspect read receipt request');
+            }
+            receiptState = 'unknown';
           }
-        } catch (_eReceipt) {}
+        }
+        if (receiptState === 'yes') {
+          disableReadReceiptStrict();
+        } else if (receiptState !== 'no' && !isVerifiedUnsentDraft()) {
+          throw bridgeError('READ_RECEIPT_GUARD_FAILED', 'cannot determine read receipt state before marking read');
+        }
       }
       loc.msg.isRead = req.isRead;
     }

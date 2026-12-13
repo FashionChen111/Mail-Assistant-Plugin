@@ -120,6 +120,43 @@ export function getActiveAccountIdentity(account) {
   }
 }
 
+export function getAccountAccessKey(account) {
+  const acct = account && typeof account === 'object' ? account : {}
+  const source = validateMailSource(acct.source, { allowUndefined: true })
+  if (source === MAIL_SOURCES.OUTLOOK_LOCAL) {
+    const localEmail = typeof acct.localEmail === 'string' ? acct.localEmail.trim().toLowerCase() : ''
+    return localEmail ? `${MAIL_SOURCES.OUTLOOK_LOCAL}:${localEmail}` : ''
+  }
+  const serverUrl = typeof acct.serverUrl === 'string' ? acct.serverUrl.trim().toLowerCase() : ''
+  const domain = typeof acct.domain === 'string' ? acct.domain.trim().toLowerCase() : ''
+  const username = typeof acct.username === 'string' ? acct.username.trim().toLowerCase() : ''
+  const email = typeof acct.email === 'string' ? acct.email.trim().toLowerCase() : ''
+  const principal = username || email
+  if (!serverUrl && !principal) return ''
+  return `${MAIL_SOURCES.EWS}:${serverUrl}|${domain}|${principal}`
+}
+
+export function createDenyAllAccess(emergencyLock = false) {
+  return {
+    mode: 'whitelist',
+    folders: [],
+    emergencyLock: Boolean(emergencyLock),
+  }
+}
+
+export function getRememberedAccessPolicy(state, account) {
+  const key = getAccountAccessKey(account)
+  if (!key) return null
+  const map = state?.accessPolicies
+  if (!map || typeof map !== 'object' || !Object.hasOwn(map, key)) return null
+  const entry = map[key]
+  if (!entry || typeof entry !== 'object') return null
+  return {
+    mode: entry.mode === 'whitelist' ? 'whitelist' : 'blacklist',
+    folders: normalizeFolderList(entry.folders),
+  }
+}
+
 export function getBackupSourceFingerprint(state) {
   if (!state || typeof state !== 'object' || !state.account || typeof state.account !== 'object') {
     return null
@@ -229,6 +266,7 @@ export function defaultState() {
       folders: [],
       emergencyLock: false,
     },
+    accessPolicies: {},
     ui: {
       showSidebarEntry: true,
       lastSeenVersion: '',
@@ -265,7 +303,10 @@ export function validateServerUrl(rawUrl) {
   return trimmed
 }
 
-function normalizeFolderList(rawFolders) {
+const MAX_ACCESS_POLICIES = 100
+const FORBIDDEN_POLICY_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
+export function normalizeFolderList(rawFolders) {
   if (!Array.isArray(rawFolders)) return []
   const seen = new Set()
   const out = []
@@ -283,6 +324,43 @@ function normalizeFolderList(rawFolders) {
   return out
 }
 
+function isValidPolicyKey(key) {
+  if (typeof key !== 'string' || key.length === 0 || key.length > 512) return false
+  if (FORBIDDEN_POLICY_KEYS.has(key)) return false
+  if (key.startsWith(`${MAIL_SOURCES.OUTLOOK_LOCAL}:`)) {
+    return key.length > MAIL_SOURCES.OUTLOOK_LOCAL.length + 1
+  }
+  if (key.startsWith(`${MAIL_SOURCES.EWS}:`)) {
+    return key.length > MAIL_SOURCES.EWS.length + 1
+  }
+  return false
+}
+
+function normalizeAccessPolicies(rawPolicies, activeKey = '', activeAccess = null) {
+  const out = {}
+  let count = 0
+  if (rawPolicies && typeof rawPolicies === 'object' && !Array.isArray(rawPolicies)) {
+    for (const [rawKey, entry] of Object.entries(rawPolicies)) {
+      const key = rawKey.trim().toLowerCase()
+      if (!isValidPolicyKey(key)) continue
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
+      if (count >= MAX_ACCESS_POLICIES && key !== activeKey) continue
+      if (!Object.hasOwn(out, key)) count += 1
+      out[key] = {
+        mode: entry.mode === 'whitelist' ? 'whitelist' : 'blacklist',
+        folders: normalizeFolderList(entry.folders),
+      }
+    }
+  }
+  if (activeKey && isValidPolicyKey(activeKey) && activeAccess && typeof activeAccess === 'object') {
+    out[activeKey] = {
+      mode: activeAccess.mode === 'whitelist' ? 'whitelist' : 'blacklist',
+      folders: normalizeFolderList(activeAccess.folders),
+    }
+  }
+  return out
+}
+
 export function normalizeState(raw = {}, { requireValidHttps = false, requireValidBackupDir = false } = {}) {
   const accountRaw = raw?.account && typeof raw.account === 'object' ? raw.account : {}
   const accessRaw = raw?.access && typeof raw.access === 'object' ? raw.access : {}
@@ -295,22 +373,27 @@ export function normalizeState(raw = {}, { requireValidHttps = false, requireVal
   const localEmail = validateLocalEmail(accountRaw.localEmail, { required: false })
 
   const mode = accessRaw.mode === 'whitelist' ? 'whitelist' : 'blacklist'
+  const account = {
+    source,
+    serverUrl,
+    email: typeof accountRaw.email === 'string' ? accountRaw.email.trim() : '',
+    domain: typeof accountRaw.domain === 'string' ? accountRaw.domain.trim() : '',
+    username: typeof accountRaw.username === 'string' ? accountRaw.username.trim() : '',
+    localEmail,
+  }
+  const access = {
+    mode,
+    folders: normalizeFolderList(accessRaw.folders),
+    emergencyLock: Boolean(accessRaw.emergencyLock),
+  }
+  const activeKey = getAccountAccessKey(account)
+  const accessPolicies = normalizeAccessPolicies(raw?.accessPolicies, activeKey, access)
 
   return {
     version: STATE_VERSION,
-    account: {
-      source,
-      serverUrl,
-      email: typeof accountRaw.email === 'string' ? accountRaw.email.trim() : '',
-      domain: typeof accountRaw.domain === 'string' ? accountRaw.domain.trim() : '',
-      username: typeof accountRaw.username === 'string' ? accountRaw.username.trim() : '',
-      localEmail,
-    },
-    access: {
-      mode,
-      folders: normalizeFolderList(accessRaw.folders),
-      emergencyLock: Boolean(accessRaw.emergencyLock),
-    },
+    account,
+    access,
+    accessPolicies,
     ui: {
       showSidebarEntry: raw?.ui?.showSidebarEntry !== false,
       lastSeenVersion: typeof raw?.ui?.lastSeenVersion === 'string'

@@ -33,7 +33,13 @@ window.__ModuleLoader__.load({
         sourceEwsShort: 'Exchange (EWS)',
         sourceOutlookLocalShort: 'Local Outlook',
         sourceOutlookMacOnlyTag: 'macOS only',
-        sourceSwitchPreservedHint: 'Switching sources preserves EWS server settings, stored credentials, folder policy, and Emergency Lock.',
+        sourceSwitchPreservedHint: 'Each source and mailbox account remembers its own folder permissions while preserving EWS settings, stored credentials, local email, and global Emergency Lock. First-time switches or account changes default to an empty whitelist (all folders blocked) until you load folders and re-authorize.',
+        reauthNoticeUnprobedLocal: 'Switched to an unauthorized mail source or account. Folder permissions defaulted to an empty whitelist (all folders blocked) so the previous account\'s rules are not carried over. Click "Load Local Outlook Folders" above, then select folders to authorize and save.',
+        reauthNoticeUnprobedEws: 'Switched to an unauthorized mail source or account. Folder permissions defaulted to an empty whitelist (all folders blocked) so the previous account\'s rules are not carried over. Click "Connect & Load Folders" above, then select folders to authorize and save.',
+        reauthNoticeProbedEmpty: 'Folders loaded for this account, but no folders are authorized yet (empty whitelist blocks all folders). Check the folders you want to allow (or switch to Blacklist mode) and click Save.',
+        reauthNoticeSavedEmpty: 'No folders are currently authorized for this account (empty whitelist blocks all access). Load folders above, select directories to allow, and click Save.',
+        savedSuccessReauthNeeded: 'Settings saved. This account currently uses an empty whitelist (all folders blocked) — load folders and select directories to authorize access.',
+        errUnverifiedFolders: 'Selected folders do not match the currently probed account. Please reload folders and select again.',
         localEmailLabel: 'Matched Exchange Email Address',
         localEmailPlaceholder: 'user@company.com',
         localEmailHint: 'Enter the uniquely matched Exchange email address in local Microsoft Outlook for Mac. No EWS URL or password is required or accessed.',
@@ -51,7 +57,6 @@ window.__ModuleLoader__.load({
         errInvalidSource: 'Invalid mail source mode. Choose Network Exchange (EWS) or Local Outlook (macOS).',
         errInvalidLocalEmail: 'Enter a valid Exchange email address (e.g. user@company.com).',
         errOutlookUnsupportedPlatform: 'Local Outlook mode is only supported on macOS. Switch to Network Exchange (EWS).',
-        errOutlookUnavailable: 'Local Outlook adapter module is unavailable. Please reinstall or update the plugin.',
         errOutlookGeneric: 'Failed to read from local Microsoft Outlook. Ensure Outlook for Mac is running and Automation permission is granted.',
         errOutlookPerm: 'macOS Automation permission for Microsoft Outlook was denied. Enable it in System Settings → Privacy & Security → Automation.',
         serverUrl: 'EWS URL',
@@ -375,7 +380,13 @@ window.__ModuleLoader__.load({
         sourceEwsShort: '联网 EWS',
         sourceOutlookLocalShort: '本地 Outlook',
         sourceOutlookMacOnlyTag: '仅 macOS',
-        sourceSwitchPreservedHint: '切换模式会保留 EWS 地址、域账号、已存密码、历史文件夹权限与紧急锁定状态。',
+        sourceSwitchPreservedHint: '不同来源与邮箱账号会分别记住各自的目录授权，并保留 EWS 地址、域账号、已存密码、本地邮箱地址与全局紧急锁定。首次切换或更换账号默认为空白名单（拒绝所有目录），需加载目录后重新授权。',
+        reauthNoticeUnprobedLocal: '已切换至未授权的新来源或新邮箱账号，目录权限已默认重置为空白名单（拒绝所有目录），避免沿用上一账号权限。请先点击上方「读取本地 Outlook 文件夹」，再勾选允许访问的文件夹并保存。',
+        reauthNoticeUnprobedEws: '已切换至未授权的新来源或新邮箱账号，目录权限已默认重置为空白名单（拒绝所有目录），避免沿用上一账号权限。请先点击上方「连接并加载文件夹」，再勾选允许访问的文件夹并保存。',
+        reauthNoticeProbedEmpty: '已加载当前账号的目录树，但尚未授权任何文件夹（空白名单会拒绝所有访问）。请明确勾选允许访问的文件夹（或选择黑名单模式）后点击「保存」。',
+        reauthNoticeSavedEmpty: '当前账号尚未授权任何文件夹（空白名单会拒绝所有访问）。请先点击上方加载文件夹并明确勾选要授权的目录后再保存。',
+        savedSuccessReauthNeeded: '配置已保存。当前账号权限为空白名单（拒绝所有目录），请加载文件夹并勾选需要授权的目录后再保存。',
+        errUnverifiedFolders: '所选文件夹不属于当前已探测的邮箱账号，请重新加载文件夹后选择。',
         localEmailLabel: '精确匹配的 Exchange 邮箱地址',
         localEmailPlaceholder: 'user@company.com',
         localEmailHint: '请填写本机 macOS 版 Microsoft Outlook 中唯一匹配的 Exchange 邮箱地址。本模式不要求 EWS 地址或密码，也不访问密码服务。',
@@ -393,7 +404,6 @@ window.__ModuleLoader__.load({
         errInvalidSource: '无效的邮箱读取来源模式，请选择「联网 Exchange (EWS)」或「本地 Outlook (macOS)」。',
         errInvalidLocalEmail: '请输入有效的完整 Exchange 邮箱地址（例如 user@company.com）。',
         errOutlookUnsupportedPlatform: '本地 Outlook 模式仅支持 macOS，请切换到「联网 Exchange (EWS)」。',
-        errOutlookUnavailable: '本地 Outlook 适配器模块不可用，请检查插件安装完整性后重试。',
         errOutlookGeneric: '本地 Microsoft Outlook 读取失败，请确认 macOS 版 Outlook 已运行并已授予自动化权限。',
         errOutlookPerm: 'macOS 未授予 Microsoft Outlook 自动化权限，请前往「系统设置 → 隐私与安全性 → 自动化」开启后重试。',
         serverUrl: 'EWS 地址',
@@ -1969,12 +1979,41 @@ window.__ModuleLoader__.load({
       return '';
     }
 
-    function buildAccountContextKey({ accountSource, serverUrl, domain, username, localEmail }) {
+    function buildAccountContextKey({ accountSource, serverUrl, domain, username, email, localEmail }) {
       const src = accountSource === 'outlook-local' ? 'outlook-local' : 'ews';
       if (src === 'outlook-local') {
-        return `outlook-local:${String(localEmail || '').trim().toLowerCase()}`;
+        const cleanLocal = String(localEmail || '').trim().toLowerCase();
+        return cleanLocal ? `outlook-local:${cleanLocal}` : '';
       }
-      return `ews:${String(serverUrl || '').trim().toLowerCase()}|${String(domain || '').trim().toLowerCase()}|${String(username || '').trim().toLowerCase()}`;
+      const cleanUrl = String(serverUrl || '').trim().toLowerCase();
+      const cleanDomain = String(domain || '').trim().toLowerCase();
+      const cleanUser = String(username || '').trim().toLowerCase();
+      const cleanEmail = String(email || '').trim().toLowerCase();
+      const principal = cleanUser || cleanEmail;
+      if (!cleanUrl && !principal) return '';
+      return `ews:${cleanUrl}|${cleanDomain}|${principal}`;
+    }
+
+    function normalizeClientAccessPolicies(rawMap, activeKey, activeAccess) {
+      const out = {};
+      if (rawMap && typeof rawMap === 'object' && !Array.isArray(rawMap)) {
+        for (const [rawKey, entry] of Object.entries(rawMap)) {
+          const key = String(rawKey || '').trim().toLowerCase();
+          if (!key || key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+          if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+          out[key] = {
+            mode: entry.mode === 'whitelist' ? 'whitelist' : 'blacklist',
+            folders: Array.isArray(entry.folders) ? entry.folders.map(normalizePath).filter(Boolean) : [],
+          };
+        }
+      }
+      if (activeKey && activeAccess && typeof activeAccess === 'object') {
+        out[activeKey] = {
+          mode: activeAccess.mode === 'whitelist' ? 'whitelist' : 'blacklist',
+          folders: Array.isArray(activeAccess.folders) ? activeAccess.folders.map(normalizePath).filter(Boolean) : [],
+        };
+      }
+      return out;
     }
 
     function validateClientBackupDir(rawDir, { requireNonEmpty = false } = {}) {
@@ -2008,8 +2047,8 @@ window.__ModuleLoader__.load({
         msg = t('errOutlookUnsupportedPlatform');
       } else if (reason === 'missing_local_email' || reason === 'invalid_local_email') {
         msg = t('errInvalidLocalEmail');
-      } else if (reason === 'outlook_adapter_unavailable') {
-        msg = t('errOutlookUnavailable');
+      } else if (reason === 'unverified_folders') {
+        msg = t('errUnverifiedFolders');
       } else if (reason === 'outlook_automation_denied') {
         msg = t('errOutlookPerm');
       } else if (isOutlookLocal) {
@@ -2531,6 +2570,11 @@ window.__ModuleLoader__.load({
       const [accountSource, setAccountSource] = useState('ews');
       const [localEmail, setLocalEmail] = useState('');
       const [ewsEmail, setEwsEmail] = useState('');
+      const [savedUsername, setSavedUsername] = useState('');
+      const [savedSource, setSavedSource] = useState('ews');
+      const [savedAccountKey, setSavedAccountKey] = useState('');
+      const [savedAccessPolicies, setSavedAccessPolicies] = useState({});
+      const [probedGrant, setProbedGrant] = useState(null);
       const [passwordChecked, setPasswordChecked] = useState(true);
       const [hostPlatform, setHostPlatform] = useState('darwin');
       const [outlookLocalSupported, setOutlookLocalSupported] = useState(true);
@@ -2540,13 +2584,23 @@ window.__ModuleLoader__.load({
       const passwordSyncReqSeqRef = useRef(0);
       const accountSourceRef = useRef(accountSource);
       accountSourceRef.current = accountSource;
+      const modeRef = useRef(mode);
+      modeRef.current = mode;
       const modeFoldersRef = useRef(modeFolders);
       modeFoldersRef.current = modeFolders;
+      const savedSourceRef = useRef(savedSource);
+      savedSourceRef.current = savedSource;
+      const savedAccountKeyRef = useRef(savedAccountKey);
+      savedAccountKeyRef.current = savedAccountKey;
+      const savedAccessPoliciesRef = useRef(savedAccessPolicies);
+      savedAccessPoliciesRef.current = savedAccessPolicies;
+      const policyDraftsRef = useRef({});
       const accountContextKey = buildAccountContextKey({
         accountSource,
         serverUrl,
         domain,
         username,
+        email: ewsEmail,
         localEmail,
       });
       const accountContextKeyRef = useRef(accountContextKey);
@@ -2583,7 +2637,21 @@ window.__ModuleLoader__.load({
         setModeFolders((prev) => {
           const currentList = prev[targetMode] || [];
           const nextList = typeof updater === 'function' ? updater(currentList) : updater;
-          return { ...prev, [targetMode]: nextList };
+          const nextMap = { ...prev, [targetMode]: nextList };
+          modeFoldersRef.current = nextMap;
+          const key = accountContextKeyRef.current;
+          if (key && Object.hasOwn(savedAccessPoliciesRef.current, key)) {
+            const rem = savedAccessPoliciesRef.current[key];
+            const remIsDenyAll = rem.mode === 'whitelist' && (!Array.isArray(rem.folders) || rem.folders.length === 0);
+            if (!remIsDenyAll) {
+              policyDraftsRef.current[key] = {
+                mode: modeRef.current,
+                whitelist: (nextMap.whitelist || []).slice(),
+                blacklist: (nextMap.blacklist || []).slice(),
+              };
+            }
+          }
+          return nextMap;
         });
       }, []);
 
@@ -2596,12 +2664,79 @@ window.__ModuleLoader__.load({
         });
       }, []);
 
-      const invalidateProbeAndStaleTree = useCallback(() => {
+      const switchToAccountContext = useCallback((nextFields) => {
+        const nextSource = nextFields.accountSource === 'outlook-local' ? 'outlook-local' : 'ews';
+        const nextKey = buildAccountContextKey(nextFields);
+        const prevKey = accountContextKeyRef.current;
+
+        accountSourceRef.current = nextSource;
+        accountContextKeyRef.current = nextKey;
+
         probeReqSeqRef.current += 1;
         setProbing(false);
         setProbedPaths(null);
-        setKnownFolders(buildAclOnlyFolders());
+        setProbedGrant(null);
         setFeedback((prev) => (prev && prev.scope === 'top' ? null : prev));
+
+        const isFreshInitialEws =
+          nextSource === 'ews' &&
+          savedSourceRef.current === 'ews' &&
+          !savedAccountKeyRef.current &&
+          Object.keys(savedAccessPoliciesRef.current).length === 0;
+
+        if (isFreshInitialEws) {
+          setKnownFolders(buildAclOnlyFolders(modeFoldersRef.current));
+          return;
+        }
+
+        if (nextKey && nextKey === prevKey) {
+          setKnownFolders(buildAclOnlyFolders(modeFoldersRef.current));
+          return;
+        }
+
+        const draft = nextKey && Object.hasOwn(policyDraftsRef.current, nextKey)
+          ? policyDraftsRef.current[nextKey]
+          : null;
+        const remembered = nextKey && Object.hasOwn(savedAccessPoliciesRef.current, nextKey)
+          ? savedAccessPoliciesRef.current[nextKey]
+          : null;
+
+        if (draft) {
+          const nextMode = draft.mode === 'whitelist' ? 'whitelist' : 'blacklist';
+          const nextMap = {
+            whitelist: Array.isArray(draft.whitelist) ? draft.whitelist.slice() : [],
+            blacklist: Array.isArray(draft.blacklist) ? draft.blacklist.slice() : [],
+          };
+          modeRef.current = nextMode;
+          modeFoldersRef.current = nextMap;
+          setMode(nextMode);
+          setModeFolders(nextMap);
+          setKnownFolders(buildAclOnlyFolders(nextMap));
+        } else if (remembered) {
+          const nextMode = remembered.mode === 'whitelist' ? 'whitelist' : 'blacklist';
+          const folders = Array.isArray(remembered.folders) ? remembered.folders.slice() : [];
+          const nextMap = {
+            whitelist: nextMode === 'whitelist' ? folders : [],
+            blacklist: nextMode === 'blacklist' ? folders : [],
+          };
+          modeRef.current = nextMode;
+          modeFoldersRef.current = nextMap;
+          setMode(nextMode);
+          setModeFolders(nextMap);
+          setKnownFolders(
+            folders.map((p) => {
+              const segs = p.split('/');
+              return { path: p, name: segs[segs.length - 1] || p };
+            }),
+          );
+        } else {
+          const emptyMap = { whitelist: [], blacklist: [] };
+          modeRef.current = 'whitelist';
+          modeFoldersRef.current = emptyMap;
+          setMode('whitelist');
+          setModeFolders(emptyMap);
+          setKnownFolders([]);
+        }
       }, [buildAclOnlyFolders]);
 
       const syncEwsPasswordStatus = useCallback(async () => {
@@ -2658,20 +2793,36 @@ window.__ModuleLoader__.load({
             : true;
           const nextMode = data.access?.mode === 'whitelist' ? 'whitelist' : 'blacklist';
           const savedFolders = Array.isArray(data.access?.folders) ? data.access.folders : [];
-
-          accountSourceRef.current = nextAccountSource;
-          accountContextKeyRef.current = buildAccountContextKey({
+          const nextKey = buildAccountContextKey({
             accountSource: nextAccountSource,
             serverUrl: nextUrl,
             domain: nextDomain,
             username: nextUser,
+            email: nextEwsEmail,
             localEmail: nextLocalEmail,
           });
+          const nextPolicies = normalizeClientAccessPolicies(
+            data.accessPolicies,
+            nextKey,
+            { mode: nextMode, folders: savedFolders },
+          );
+
+          accountSourceRef.current = nextAccountSource;
+          accountContextKeyRef.current = nextKey;
+          savedSourceRef.current = nextAccountSource;
+          savedAccountKeyRef.current = nextKey;
+          savedAccessPoliciesRef.current = nextPolicies;
+          policyDraftsRef.current = {};
           setAccountSource(nextAccountSource);
+          setSavedSource(nextAccountSource);
+          setSavedAccountKey(nextKey);
+          setSavedAccessPolicies(nextPolicies);
+          setProbedGrant(null);
           setServerUrl(nextUrl);
           setDomain(nextDomain);
           setEwsEmail(nextEwsEmail);
           setUsername(nextUser);
+          setSavedUsername(nextUser);
           setLocalEmail(nextLocalEmail);
           setHostPlatform(nextPlatform);
           setOutlookLocalSupported(nextOutlookSupported);
@@ -2682,6 +2833,7 @@ window.__ModuleLoader__.load({
           setEditingPassword(nextPassChecked && !nextPassSet && nextPassSource !== 'env');
           setPasswordInput('');
           setShowPassword(false);
+          modeRef.current = nextMode;
           setMode(nextMode);
           const nextModeFolders = {
             whitelist: nextMode === 'whitelist' ? savedFolders : [],
@@ -3372,6 +3524,69 @@ window.__ModuleLoader__.load({
           : t('policySummaryBlacklist', { blocked: String(blocked), allowed: String(allowed) });
       }, [emergencyLock, allKnownPaths, mode, selectedSet, t]);
 
+      const rememberedPolicyForCurrent = accountContextKey && Object.hasOwn(savedAccessPolicies, accountContextKey)
+        ? savedAccessPolicies[accountContextKey]
+        : null;
+      const isFreshInitialEwsMode =
+        savedSource === 'ews' &&
+        accountSource === 'ews' &&
+        !savedAccountKey &&
+        Object.keys(savedAccessPolicies).length === 0;
+      const isIdentitySwitch = Boolean(
+        (accountSource !== savedSource || accountContextKey !== savedAccountKey) &&
+        !isFreshInitialEwsMode
+      );
+      const rememberedIsDenyAll = Boolean(
+        rememberedPolicyForCurrent &&
+        rememberedPolicyForCurrent.mode === 'whitelist' &&
+        (!Array.isArray(rememberedPolicyForCurrent.folders) || rememberedPolicyForCurrent.folders.length === 0)
+      );
+      const currentAccountProbed = Boolean(probedGrant && accountContextKey && probedGrant.accountKey === accountContextKey);
+      const requiresProbeBeforeBroadening = Boolean(
+        isIdentitySwitch && (!rememberedPolicyForCurrent || rememberedIsDenyAll) && !currentAccountProbed
+      );
+      const isEmptyWhitelist = mode === 'whitelist' && selectedFolders.length === 0;
+      const reauthNoticeKey = useMemo(() => {
+        if (loading || loadFailed || emergencyLock) return null;
+        if (requiresProbeBeforeBroadening) {
+          return isLocalOutlook ? 'reauthNoticeUnprobedLocal' : 'reauthNoticeUnprobedEws';
+        }
+        if (isEmptyWhitelist) {
+          if (currentAccountProbed) return 'reauthNoticeProbedEmpty';
+          if (isIdentitySwitch || savedAccountKey) return 'reauthNoticeSavedEmpty';
+        }
+        return null;
+      }, [
+        loading,
+        loadFailed,
+        emergencyLock,
+        requiresProbeBeforeBroadening,
+        isLocalOutlook,
+        isEmptyWhitelist,
+        currentAccountProbed,
+        isIdentitySwitch,
+        savedAccountKey,
+      ]);
+
+      const handleModeChange = (nextMode) => {
+        if (controlsDisabled) return;
+        if (nextMode === 'blacklist' && requiresProbeBeforeBroadening) return;
+        modeRef.current = nextMode;
+        setMode(nextMode);
+        const key = accountContextKeyRef.current;
+        if (key && Object.hasOwn(savedAccessPoliciesRef.current, key)) {
+          const rem = savedAccessPoliciesRef.current[key];
+          const remIsDenyAll = rem.mode === 'whitelist' && (!Array.isArray(rem.folders) || rem.folders.length === 0);
+          if (!remIsDenyAll) {
+            policyDraftsRef.current[key] = {
+              mode: nextMode,
+              whitelist: (modeFoldersRef.current.whitelist || []).slice(),
+              blacklist: (modeFoldersRef.current.blacklist || []).slice(),
+            };
+          }
+        }
+      };
+
       const handleToggleSidebarShortcut = async () => {
         if (controlsDisabled || togglingSidebar) return;
         const next = !showSidebarEntry;
@@ -3447,9 +3662,7 @@ window.__ModuleLoader__.load({
         if (controlsDisabled || nextSource === accountSource) return;
         const normalized = nextSource === 'outlook-local' ? 'outlook-local' : 'ews';
         passwordSyncReqSeqRef.current += 1;
-        invalidateProbeAndStaleTree();
         setBackupFeedback(null);
-        accountSourceRef.current = normalized;
 
         let nextLocalEmailVal = localEmail;
         if (normalized === 'outlook-local') {
@@ -3463,11 +3676,12 @@ window.__ModuleLoader__.load({
             }
           }
         }
-        accountContextKeyRef.current = buildAccountContextKey({
+        switchToAccountContext({
           accountSource: normalized,
           serverUrl,
           domain,
           username,
+          email: ewsEmail,
           localEmail: nextLocalEmailVal,
         });
         setAccountSource(normalized);
@@ -3479,56 +3693,59 @@ window.__ModuleLoader__.load({
       const handleServerUrlChange = (nextVal) => {
         setServerUrl(nextVal);
         if (!isLocalOutlook) {
-          accountContextKeyRef.current = buildAccountContextKey({
+          switchToAccountContext({
             accountSource,
             serverUrl: nextVal,
             domain,
             username,
+            email: ewsEmail,
             localEmail,
           });
-          invalidateProbeAndStaleTree();
         }
       };
 
       const handleUsernameChange = (nextVal) => {
         setUsername(nextVal);
         if (!isLocalOutlook) {
-          accountContextKeyRef.current = buildAccountContextKey({
+          const nextEmail = String(nextVal || '').trim().includes('@')
+            ? String(nextVal || '').trim()
+            : (String(nextVal || '').trim() === String(savedUsername || '').trim() ? ewsEmail : '');
+          switchToAccountContext({
             accountSource,
             serverUrl,
             domain,
             username: nextVal,
+            email: nextEmail,
             localEmail,
           });
-          invalidateProbeAndStaleTree();
         }
       };
 
       const handleDomainChange = (nextVal) => {
         setDomain(nextVal);
         if (!isLocalOutlook) {
-          accountContextKeyRef.current = buildAccountContextKey({
+          switchToAccountContext({
             accountSource,
             serverUrl,
             domain: nextVal,
             username,
+            email: ewsEmail,
             localEmail,
           });
-          invalidateProbeAndStaleTree();
         }
       };
 
       const handleLocalEmailChange = (nextVal) => {
         setLocalEmail(nextVal);
         if (isLocalOutlook) {
-          accountContextKeyRef.current = buildAccountContextKey({
+          switchToAccountContext({
             accountSource,
             serverUrl,
             domain,
             username,
+            email: ewsEmail,
             localEmail: nextVal,
           });
-          invalidateProbeAndStaleTree();
         }
       };
 
@@ -3536,11 +3753,16 @@ window.__ModuleLoader__.load({
         if (probeDisabled) return;
         const targetSource = accountSource;
         const reqSeq = ++probeReqSeqRef.current;
+        const cleanUser = String(username || '').trim();
+        const derivedProbeEmail = cleanUser.includes('@')
+          ? cleanUser
+          : (cleanUser && cleanUser === String(savedUsername || '').trim() ? ewsEmail : '');
         const reqContextKey = buildAccountContextKey({
           accountSource: targetSource,
           serverUrl,
           domain,
           username,
+          email: targetSource === 'ews' ? derivedProbeEmail : '',
           localEmail,
         });
         accountContextKeyRef.current = reqContextKey;
@@ -3555,7 +3777,7 @@ window.__ModuleLoader__.load({
           : {
               source: 'ews',
               serverUrl,
-              email: String(username || '').trim().includes('@') ? String(username || '').trim() : '',
+              email: derivedProbeEmail,
               domain,
               username,
               ...(editingPassword && passwordInput ? { password: passwordInput } : {}),
@@ -3584,8 +3806,14 @@ window.__ModuleLoader__.load({
             return;
           }
           const loaded = Array.isArray(data.folders) ? data.folders : [];
+          const loadedSet = new Set(loaded.map((f) => f.path));
           setKnownFolders(loaded);
-          setProbedPaths(new Set(loaded.map((f) => f.path)));
+          setProbedPaths(loadedSet);
+          setProbedGrant({
+            accountKey: reqContextKey,
+            token: typeof data.probeToken === 'string' ? data.probeToken : '',
+            folders: loadedSet,
+          });
           const baseMsg = targetSource === 'outlook-local'
             ? t('probeLocalSuccess', { count: String(loaded.length) })
             : t('probeSuccess', { count: String(loaded.length) });
@@ -3643,11 +3871,23 @@ window.__ModuleLoader__.load({
       const handleSave = async (scope = 'bottom') => {
         if (saveDisabled) return;
         const targetSource = accountSource;
+        const wasIdentitySwitch = isIdentitySwitch;
         setFeedback(null);
         setBackupFeedback(null);
         setConfirmingReset(false);
         setSaving(true);
-        const derivedEmail = String(username || '').trim().includes('@') ? String(username || '').trim() : '';
+        const cleanUser = String(username || '').trim();
+        const derivedEmail = cleanUser.includes('@')
+          ? cleanUser
+          : (cleanUser && cleanUser === String(savedUsername || '').trim() ? ewsEmail : '');
+        const reqAccountKey = buildAccountContextKey({
+          accountSource: targetSource,
+          serverUrl,
+          domain,
+          username,
+          email: targetSource === 'ews' ? derivedEmail : '',
+          localEmail: localEmail.trim(),
+        });
         try {
           const accountPayload = targetSource === 'outlook-local'
             ? {
@@ -3664,6 +3904,10 @@ window.__ModuleLoader__.load({
           const payload = {
             account: accountPayload,
             access: { mode, folders: selectedFolders, emergencyLock },
+            ...(reqAccountKey ? { accessPolicyFor: reqAccountKey } : {}),
+            ...(probedGrant && reqAccountKey && probedGrant.accountKey === reqAccountKey && probedGrant.token
+              ? { probeToken: probedGrant.token }
+              : {}),
             backup: {
               ...(backupDir.trim() ? { dir: backupDir.trim() } : {}),
               range: backupRange,
@@ -3704,20 +3948,66 @@ window.__ModuleLoader__.load({
             ? savedAccount.localEmail
             : localEmail.trim();
 
-          accountSourceRef.current = persistedSource;
-          accountContextKeyRef.current = buildAccountContextKey({
+          const savedAccess = data.state?.access;
+          const persistedMode = savedAccess?.mode === 'whitelist'
+            ? 'whitelist'
+            : (savedAccess?.mode === 'blacklist' ? 'blacklist' : mode);
+          const persistedFolders = Array.isArray(savedAccess?.folders)
+            ? savedAccess.folders.map(normalizePath).filter(Boolean)
+            : selectedFolders;
+          const persistedLock = typeof savedAccess?.emergencyLock === 'boolean'
+            ? savedAccess.emergencyLock
+            : emergencyLock;
+
+          const persistedKey = buildAccountContextKey({
             accountSource: persistedSource,
             serverUrl: persistedUrl,
             domain: persistedDomain,
             username: persistedUser,
+            email: persistedEwsEmail,
             localEmail: persistedLocalEmail,
           });
+          const persistedPolicies = normalizeClientAccessPolicies(
+            data.state?.accessPolicies ?? savedAccessPoliciesRef.current,
+            persistedKey,
+            { mode: persistedMode, folders: persistedFolders },
+          );
+
+          accountSourceRef.current = persistedSource;
+          accountContextKeyRef.current = persistedKey;
+          savedSourceRef.current = persistedSource;
+          savedAccountKeyRef.current = persistedKey;
+          savedAccessPoliciesRef.current = persistedPolicies;
+          policyDraftsRef.current = {};
           setAccountSource(persistedSource);
+          setSavedSource(persistedSource);
+          setSavedAccountKey(persistedKey);
+          setSavedAccessPolicies(persistedPolicies);
+          setProbedGrant(null);
           setServerUrl(persistedUrl);
           setDomain(persistedDomain);
           setEwsEmail(persistedEwsEmail);
           setUsername(persistedUser);
+          setSavedUsername(persistedUser);
           setLocalEmail(persistedLocalEmail);
+
+          modeRef.current = persistedMode;
+          setMode(persistedMode);
+          const nextPersistedModeFolders = {
+            whitelist: persistedMode === 'whitelist' ? persistedFolders : [],
+            blacklist: persistedMode === 'blacklist' ? persistedFolders : [],
+          };
+          modeFoldersRef.current = nextPersistedModeFolders;
+          setModeFolders(nextPersistedModeFolders);
+          setEmergencyLock(persistedLock);
+          if (data.accessReset && !probedPaths) {
+            setKnownFolders(
+              persistedFolders.map((p) => {
+                const segs = p.split('/');
+                return { path: p, name: segs[segs.length - 1] || p };
+              }),
+            );
+          }
 
           const savedBackup = data.state?.backup;
           const persistedBackupDir = typeof savedBackup?.dir === 'string' && savedBackup.dir
@@ -3758,8 +4048,8 @@ window.__ModuleLoader__.load({
               domain: persistedDomain,
               username: persistedUser,
               localEmail: persistedLocalEmail,
-              mode,
-              folders: selectedFolders,
+              mode: persistedMode,
+              folders: persistedFolders,
               backupDir: persistedBackupDir,
               backupRange: persistedBackupRange,
             }),
@@ -3771,8 +4061,8 @@ window.__ModuleLoader__.load({
               domain: persistedDomain,
               username: persistedUser,
               localEmail: persistedLocalEmail,
-              mode,
-              folders: selectedFolders,
+              mode: persistedMode,
+              folders: persistedFolders,
               backupDir: persistedBackupDir,
               backupRange: persistedBackupRange,
               backupSchedule: persistedBackupSchedule,
@@ -3780,7 +4070,14 @@ window.__ModuleLoader__.load({
               backupDayOfWeek: persistedBackupDay,
             }),
           );
-          setFeedback({ scope, tone: 'ok', text: t('savedSuccess') });
+          const showReauthSaved = Boolean(
+            data.accessReset || (wasIdentitySwitch && persistedMode === 'whitelist' && persistedFolders.length === 0)
+          );
+          setFeedback({
+            scope,
+            tone: showReauthSaved ? 'warn' : 'ok',
+            text: showReauthSaved ? t('savedSuccessReauthNeeded') : t('savedSuccess'),
+          });
         } catch (err) {
           setFeedback({ scope, tone: 'err', text: err?.message || String(err) });
         } finally {
@@ -3823,6 +4120,50 @@ window.__ModuleLoader__.load({
           if (data.backupStatus && typeof data.backupStatus === 'object') {
             setBackupStatus(extractBackupSnapshot(data.backupStatus));
           }
+          const resetAccount = data.state?.account;
+          const resetSource = resetAccount?.source === 'outlook-local'
+            ? 'outlook-local'
+            : (resetAccount?.source === 'ews' ? 'ews' : accountSource);
+          const resetUrl = typeof resetAccount?.serverUrl === 'string' ? resetAccount.serverUrl : serverUrl;
+          const resetDomain = typeof resetAccount?.domain === 'string' ? resetAccount.domain : domain;
+          const resetEwsEmail = typeof resetAccount?.email === 'string' ? resetAccount.email : ewsEmail;
+          const resetUser = typeof resetAccount?.username === 'string'
+            ? (resetAccount.username || resetAccount.email || '')
+            : username;
+          const resetLocalEmail = typeof resetAccount?.localEmail === 'string'
+            ? resetAccount.localEmail
+            : localEmail;
+          const resetKey = buildAccountContextKey({
+            accountSource: resetSource,
+            serverUrl: resetUrl,
+            domain: resetDomain,
+            username: resetUser,
+            email: resetEwsEmail,
+            localEmail: resetLocalEmail,
+          });
+          const resetPolicies = normalizeClientAccessPolicies(
+            data.state?.accessPolicies ?? savedAccessPoliciesRef.current,
+            resetKey,
+            { mode: 'blacklist', folders: [] },
+          );
+          accountSourceRef.current = resetSource;
+          accountContextKeyRef.current = resetKey;
+          savedSourceRef.current = resetSource;
+          savedAccountKeyRef.current = resetKey;
+          savedAccessPoliciesRef.current = resetPolicies;
+          policyDraftsRef.current = {};
+          setAccountSource(resetSource);
+          setSavedSource(resetSource);
+          setSavedAccountKey(resetKey);
+          setSavedAccessPolicies(resetPolicies);
+          setServerUrl(resetUrl);
+          setDomain(resetDomain);
+          setEwsEmail(resetEwsEmail);
+          setUsername(resetUser);
+          setSavedUsername(resetUser);
+          setLocalEmail(resetLocalEmail);
+          setProbedGrant(null);
+          modeRef.current = 'blacklist';
           setMode('blacklist');
           modeFoldersRef.current = { whitelist: [], blacklist: [] };
           setModeFolders({ whitelist: [], blacklist: [] });
@@ -3830,11 +4171,11 @@ window.__ModuleLoader__.load({
           setConfirmingReset(false);
           setSavedBackupPreconditionsSnapshot(
             makeBackupPreconditionsSnapshot({
-              accountSource,
-              serverUrl,
-              domain,
-              username,
-              localEmail,
+              accountSource: resetSource,
+              serverUrl: resetUrl,
+              domain: resetDomain,
+              username: resetUser,
+              localEmail: resetLocalEmail,
               mode: 'blacklist',
               folders: [],
               backupDir: preservedBackupDir,
@@ -3843,11 +4184,11 @@ window.__ModuleLoader__.load({
           );
           setSavedSnapshot(
             makeFormSnapshot({
-              accountSource,
-              serverUrl,
-              domain,
-              username,
-              localEmail,
+              accountSource: resetSource,
+              serverUrl: resetUrl,
+              domain: resetDomain,
+              username: resetUser,
+              localEmail: resetLocalEmail,
               mode: 'blacklist',
               folders: [],
               backupDir: preservedBackupDir,
@@ -5225,6 +5566,17 @@ window.__ModuleLoader__.load({
               policySummaryText,
             ),
           ),
+          reauthNoticeKey
+            ? h(
+                'div',
+                {
+                  className: 'dsh-ex-banner dsh-ex-banner-warn',
+                  role: 'status',
+                  'data-testid': 'dsh-ex-reauth-notice',
+                },
+                t(reauthNoticeKey),
+              )
+            : null,
           h(
             'div',
             { className: 'dsh-ex-field' },
@@ -5241,7 +5593,7 @@ window.__ModuleLoader__.load({
                   value: 'whitelist',
                   disabled: controlsDisabled,
                   checked: mode === 'whitelist',
-                  onChange: () => setMode('whitelist'),
+                  onChange: () => handleModeChange('whitelist'),
                 }),
                 t('modeWhitelist'),
               ),
@@ -5252,9 +5604,9 @@ window.__ModuleLoader__.load({
                   type: 'radio',
                   name: 'dsh-ex-mode',
                   value: 'blacklist',
-                  disabled: controlsDisabled,
+                  disabled: controlsDisabled || requiresProbeBeforeBroadening,
                   checked: mode === 'blacklist',
-                  onChange: () => setMode('blacklist'),
+                  onChange: () => handleModeChange('blacklist'),
                 }),
                 t('modeBlacklist'),
               ),

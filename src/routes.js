@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { createActivityLogger, readActivityHistory } from './activity.js'
 import { createBackupHistoryLogger, readBackupHistory } from './backup/history.js'
@@ -14,11 +15,15 @@ import {
 import {
   MAIL_SOURCES,
   clearPassword,
+  createDenyAllAccess,
   defaultBackupDir,
   defaultState,
   describePassword,
+  getAccountAccessKey,
   getBackupSourceFingerprint,
+  getRememberedAccessPolicy,
   normalizeBackupState,
+  normalizeFolderList,
   readState,
   setPassword,
   validateBackupDir,
@@ -46,6 +51,8 @@ export const ROUTE_PATHS = Object.freeze({
 })
 
 const MAX_BODY_BYTES = 64 * 1024
+const PROBE_GRANT_TTL_MS = 30 * 60 * 1000
+const MAX_PROBE_GRANTS = 64
 
 function sendJson(res, statusCode, payload) {
   res.statusCode = statusCode
@@ -213,6 +220,52 @@ export function registerExchangeRoutes(
     nowFn,
   })
   const disposers = []
+  const probeGrants = new Map()
+
+  const getNowMs = () => {
+    const raw = nowFn()
+    const d = raw instanceof Date ? raw : new Date(raw)
+    const ms = d.getTime()
+    return Number.isFinite(ms) ? ms : Date.now()
+  }
+
+  const pruneProbeGrants = (nowMs) => {
+    for (const [token, grant] of probeGrants.entries()) {
+      if (nowMs - grant.createdAtMs > PROBE_GRANT_TTL_MS) {
+        probeGrants.delete(token)
+      }
+    }
+    while (probeGrants.size >= MAX_PROBE_GRANTS) {
+      const oldestKey = probeGrants.keys().next().value
+      if (oldestKey === undefined) break
+      probeGrants.delete(oldestKey)
+    }
+  }
+
+  const recordProbeGrant = (accountKey, folderPaths) => {
+    if (!accountKey) return ''
+    const nowMs = getNowMs()
+    pruneProbeGrants(nowMs)
+    const token = randomBytes(16).toString('hex')
+    probeGrants.set(token, {
+      accountKey,
+      folders: new Set(folderPaths),
+      createdAtMs: nowMs,
+    })
+    return token
+  }
+
+  const lookupProbeGrant = (token) => {
+    if (typeof token !== 'string' || !token) return null
+    const entry = probeGrants.get(token)
+    if (!entry) return null
+    const nowMs = getNowMs()
+    if (nowMs - entry.createdAtMs > PROBE_GRANT_TTL_MS) {
+      probeGrants.delete(token)
+      return null
+    }
+    return entry
+  }
 
   const registerRoute = (label, route) => {
     const register = () => webServer.register(route)
@@ -265,6 +318,8 @@ export function registerExchangeRoutes(
           outlookLocalSupported: isLocalOutlookSupported(platform),
           account: state.account,
           access: state.access,
+          accessPolicies: state.accessPolicies,
+          activeAccountKey: getAccountAccessKey(state.account),
           ui: state.ui,
           backup: state.backup,
           defaultBackupDir: defaultBackupDir(),
@@ -344,11 +399,17 @@ export function registerExchangeRoutes(
           }
         }
 
+        const probedAccountKey = getAccountAccessKey(probeAccount)
+        const rememberedForProbe = getRememberedAccessPolicy(current, probeAccount)
+        const probeAccess = rememberedForProbe
+          ? { ...rememberedForProbe, emergencyLock: current.access.emergencyLock }
+          : createDenyAllAccess(current.access.emergencyLock)
+
         const { client, email: resolvedEmail } = await createMailClient({
           ctx,
           env,
           account: probeAccount,
-          access: current.access,
+          access: probeAccess,
           submittedPassword,
           timeoutMs: config.requestTimeoutMs,
           ewsClientFactory: clientFactory,
@@ -358,10 +419,14 @@ export function registerExchangeRoutes(
           missingPasswordMessage: '请输入 Exchange 密码或先保存密码后再连接',
         })
         const tree = await fetchMailFolders(client)
+        const probeToken = probedAccountKey
+          ? recordProbeGrant(probedAccountKey, tree.map((f) => f.path))
+          : ''
         sendJson(res, 200, {
           ok: true,
           source,
           ...(source === MAIL_SOURCES.OUTLOOK_LOCAL ? { email: resolvedEmail } : {}),
+          ...(probeToken ? { probeToken, accountKey: probedAccountKey } : {}),
           folders: tree.map((f) => ({ path: f.path, name: f.name })),
         })
       } catch (err) {
@@ -394,12 +459,20 @@ export function registerExchangeRoutes(
         const current = await readState(statePath)
         effectiveSource = current.account.source
         let nextState
+        let accessReset = false
+        let consumedProbeToken = ''
         if (body.reset === true) {
           const def = defaultState()
+          const activeKey = getAccountAccessKey(current.account)
+          const nextPolicies = { ...(current.accessPolicies || {}) }
+          if (activeKey) {
+            nextPolicies[activeKey] = { mode: def.access.mode, folders: [] }
+          }
           nextState = {
             version: def.version,
             account: current.account,
             access: def.access,
+            accessPolicies: nextPolicies,
             ui: current.ui,
             backup: current.backup,
           }
@@ -412,45 +485,164 @@ export function registerExchangeRoutes(
             : current.account.source
           effectiveSource = nextSource
 
-          const nextAccount = {
-            source: nextSource,
-            serverUrl: typeof body.account?.serverUrl === 'string'
-              ? body.account.serverUrl.trim()
-              : current.account.serverUrl,
-            email: typeof body.account?.email === 'string'
-              ? body.account.email.trim()
-              : current.account.email,
-            domain: typeof body.account?.domain === 'string'
-              ? body.account.domain.trim()
-              : current.account.domain,
-            username: typeof body.account?.username === 'string'
-              ? body.account.username.trim()
-              : current.account.username,
-            localEmail: typeof body.account?.localEmail === 'string'
-              ? body.account.localEmail.trim()
-              : current.account.localEmail,
-          }
-          if (nextAccount.serverUrl) {
-            validateServerUrl(nextAccount.serverUrl)
-          }
-          if (nextAccount.localEmail) {
-            nextAccount.localEmail = validateLocalEmail(nextAccount.localEmail, { required: false })
-          }
-          if (hasAccountPatch && nextAccount.source === MAIL_SOURCES.OUTLOOK_LOCAL) {
+          let nextAccount
+          if (!hasAccountPatch) {
+            nextAccount = { ...current.account }
+          } else if (nextSource === MAIL_SOURCES.OUTLOOK_LOCAL) {
             assertLocalOutlookSupported(platform)
-            nextAccount.localEmail = validateLocalEmail(nextAccount.localEmail, { required: true })
+            const rawLocalEmail = Object.hasOwn(body.account, 'localEmail')
+              ? body.account.localEmail
+              : current.account.localEmail
+            const nextLocalEmail = validateLocalEmail(rawLocalEmail, { required: true })
+            // Local Outlook save never reads or writes EWS fields or credentials.
+            nextAccount = {
+              source: MAIL_SOURCES.OUTLOOK_LOCAL,
+              serverUrl: current.account.serverUrl,
+              email: current.account.email,
+              domain: current.account.domain,
+              username: current.account.username,
+              localEmail: nextLocalEmail,
+            }
+          } else {
+            // EWS save always preserves localEmail so switching back retains the local address.
+            nextAccount = {
+              source: MAIL_SOURCES.EWS,
+              serverUrl: typeof body.account.serverUrl === 'string'
+                ? body.account.serverUrl.trim()
+                : current.account.serverUrl,
+              email: typeof body.account.email === 'string'
+                ? body.account.email.trim()
+                : current.account.email,
+              domain: typeof body.account.domain === 'string'
+                ? body.account.domain.trim()
+                : current.account.domain,
+              username: typeof body.account.username === 'string'
+                ? body.account.username.trim()
+                : current.account.username,
+              localEmail: current.account.localEmail,
+            }
+            if (nextAccount.serverUrl) {
+              validateServerUrl(nextAccount.serverUrl)
+            }
           }
 
-          const nextAccess = {
-            mode: body.access?.mode === 'whitelist' || body.access?.mode === 'blacklist'
-              ? body.access.mode
-              : current.access.mode,
-            folders: Array.isArray(body.access?.folders)
-              ? body.access.folders
-              : current.access.folders,
-            emergencyLock: typeof body.access?.emergencyLock === 'boolean'
-              ? body.access.emergencyLock
-              : current.access.emergencyLock,
+          const prevKey = getAccountAccessKey(current.account)
+          const nextKey = getAccountAccessKey(nextAccount)
+          const nextPolicies = { ...(current.accessPolicies || {}) }
+          if (prevKey) {
+            nextPolicies[prevKey] = {
+              mode: current.access.mode,
+              folders: [...current.access.folders],
+            }
+          }
+
+          const nextEmergencyLock = typeof body.access?.emergencyLock === 'boolean'
+            ? body.access.emergencyLock
+            : current.access.emergencyLock
+          const hasAccessPolicyPatch = Boolean(
+            body.access &&
+            typeof body.access === 'object' &&
+            !Array.isArray(body.access) &&
+            (Object.hasOwn(body.access, 'mode') || Object.hasOwn(body.access, 'folders')),
+          )
+
+          const sourceChanged = nextAccount.source !== current.account.source
+          const keyChanged = nextKey !== prevKey
+          const isInitialEwsSetup =
+            current.account.source === MAIL_SOURCES.EWS &&
+            nextAccount.source === MAIL_SOURCES.EWS &&
+            prevKey === ''
+          const identityChanged = (sourceChanged || keyChanged) && !isInitialEwsSetup
+
+          let nextAccess
+          if (!identityChanged) {
+            nextAccess = {
+              mode: body.access?.mode === 'whitelist' || body.access?.mode === 'blacklist'
+                ? body.access.mode
+                : current.access.mode,
+              folders: Array.isArray(body.access?.folders)
+                ? normalizeFolderList(body.access.folders)
+                : [...current.access.folders],
+              emergencyLock: nextEmergencyLock,
+            }
+          } else {
+            const remembered = nextKey && Object.hasOwn(nextPolicies, nextKey) ? nextPolicies[nextKey] : null
+            const rawProbeToken = typeof body.probeToken === 'string' ? body.probeToken.trim() : ''
+            const probeGrant = rawProbeToken ? lookupProbeGrant(rawProbeToken) : null
+            const probeMatchesTarget = Boolean(probeGrant && nextKey && probeGrant.accountKey === nextKey)
+
+            if (probeMatchesTarget && hasAccessPolicyPatch) {
+              const candidateMode = body.access.mode === 'whitelist' || body.access.mode === 'blacklist'
+                ? body.access.mode
+                : 'whitelist'
+              const candidateFolders = Array.isArray(body.access.folders)
+                ? normalizeFolderList(body.access.folders)
+                : []
+              const rememberedSet = new Set(remembered?.folders ?? [])
+              const unverified = candidateFolders.filter(
+                (p) => !probeGrant.folders.has(p) && !rememberedSet.has(p),
+              )
+              if (unverified.length > 0) {
+                throw new ExchangeError(
+                  ERROR_CODES.PERM_001,
+                  '所选文件夹不属于当前已探测的邮箱账号，请重新加载文件夹后选择',
+                  {
+                    source: nextAccount.source,
+                    reason: 'unverified_folders',
+                    folders: unverified.slice(0, 10),
+                  },
+                )
+              }
+              nextAccess = {
+                mode: candidateMode,
+                folders: candidateFolders,
+                emergencyLock: nextEmergencyLock,
+              }
+              consumedProbeToken = rawProbeToken
+            } else if (remembered) {
+              const rememberedIsDenyAll = remembered.mode === 'whitelist' && remembered.folders.length === 0
+              const explicitSameTargetEdit =
+                hasAccessPolicyPatch &&
+                !rememberedIsDenyAll &&
+                typeof body.accessPolicyFor === 'string' &&
+                body.accessPolicyFor.trim().toLowerCase() === nextKey
+              if (explicitSameTargetEdit) {
+                nextAccess = {
+                  mode: body.access.mode === 'whitelist' || body.access.mode === 'blacklist'
+                    ? body.access.mode
+                    : remembered.mode,
+                  folders: Array.isArray(body.access.folders)
+                    ? normalizeFolderList(body.access.folders)
+                    : [...remembered.folders],
+                  emergencyLock: nextEmergencyLock,
+                }
+              } else {
+                nextAccess = {
+                  mode: remembered.mode,
+                  folders: [...remembered.folders],
+                  emergencyLock: nextEmergencyLock,
+                }
+                if (rememberedIsDenyAll && hasAccessPolicyPatch) {
+                  const triedToGrant =
+                    body.access.mode === 'blacklist' ||
+                    (Array.isArray(body.access.folders) && normalizeFolderList(body.access.folders).length > 0)
+                  if (triedToGrant) {
+                    accessReset = true
+                  }
+                }
+              }
+            } else {
+              // First switch to an unseen source or mailbox identity always defaults to empty whitelist (deny all).
+              nextAccess = createDenyAllAccess(nextEmergencyLock)
+              accessReset = true
+            }
+          }
+
+          if (nextKey) {
+            nextPolicies[nextKey] = {
+              mode: nextAccess.mode,
+              folders: [...nextAccess.folders],
+            }
           }
 
           const nextUi = {
@@ -492,6 +684,7 @@ export function registerExchangeRoutes(
             version: current.version,
             account: nextAccount,
             access: nextAccess,
+            accessPolicies: nextPolicies,
             ui: nextUi,
             backup: nextBackup,
           }
@@ -507,6 +700,9 @@ export function registerExchangeRoutes(
         }
 
         const saved = await writeState(statePath, nextState)
+        if (consumedProbeToken) {
+          probeGrants.delete(consumedProbeToken)
+        }
         if (getBackupSourceFingerprint(current) !== getBackupSourceFingerprint(saved)) {
           controller.stop()
         }
@@ -520,6 +716,8 @@ export function registerExchangeRoutes(
         sendJson(res, 200, {
           ok: true,
           state: saved,
+          accessReset,
+          reauthRequired: saved.access.mode === 'whitelist' && saved.access.folders.length === 0,
           backupStatus,
           passwordSet: passDesc.configured,
           passwordSource: passDesc.source,

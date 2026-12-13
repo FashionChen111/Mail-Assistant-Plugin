@@ -1,5 +1,6 @@
 import { ERROR_CODES, ExchangeError, isAbortError } from './errors.js'
 import { createEwsClient, mapEwsError } from './ews/connection.js'
+import { createOutlookClient } from './outlook/client.js'
 import {
   MAIL_SOURCES,
   getPassword,
@@ -11,7 +12,6 @@ import {
 export const NON_RETRYABLE_NET_REASONS = Object.freeze(new Set([
   'invalid_source',
   'unsupported_platform',
-  'outlook_adapter_unavailable',
   'source_changed',
   'missing_local_email',
   'invalid_local_email',
@@ -88,32 +88,6 @@ export function mapMailError(err, { source = MAIL_SOURCES.EWS, context = {} } = 
   )
 }
 
-async function loadDefaultOutlookClientFactory() {
-  let mod
-  try {
-    mod = await import('./outlook/client.js')
-  } catch (err) {
-    if (err?.code === 'ERR_MODULE_NOT_FOUND' || /Cannot find module/i.test(String(err?.message ?? ''))) {
-      throw new ExchangeError(
-        ERROR_CODES.NET_001,
-        '本地 Outlook 适配器模块尚未安装或不可用，请确认插件完整性后重试',
-        { source: MAIL_SOURCES.OUTLOOK_LOCAL, reason: 'outlook_adapter_unavailable' },
-        { cause: err },
-      )
-    }
-    throw mapMailError(err, { source: MAIL_SOURCES.OUTLOOK_LOCAL })
-  }
-
-  if (typeof mod?.createOutlookClient !== 'function') {
-    throw new ExchangeError(
-      ERROR_CODES.NET_001,
-      '本地 Outlook 适配器模块缺少 createOutlookClient 导出，请检查插件安装完整性',
-      { source: MAIL_SOURCES.OUTLOOK_LOCAL, reason: 'outlook_adapter_unavailable' },
-    )
-  }
-  return mod.createOutlookClient
-}
-
 /**
  * Validate source-specific connection prerequisites without touching credentials in local Outlook mode.
  */
@@ -183,7 +157,7 @@ export async function createMailClient({
   submittedPassword,
   timeoutMs = 30000,
   ewsClientFactory = createEwsClient,
-  outlookClientFactory,
+  outlookClientFactory = createOutlookClient,
   getPasswordFn = getPassword,
   platform = process.platform,
   requireEwsHttpsValidation = false,
@@ -206,7 +180,7 @@ export async function createMailClient({
   if (resolved.source === MAIL_SOURCES.OUTLOOK_LOCAL) {
     const factory = typeof outlookClientFactory === 'function'
       ? outlookClientFactory
-      : await loadDefaultOutlookClientFactory()
+      : createOutlookClient
     try {
       const client = factory({
         email: resolved.email,

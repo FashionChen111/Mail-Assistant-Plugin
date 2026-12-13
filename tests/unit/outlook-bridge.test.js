@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import vm from 'node:vm'
 import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import { readFileSync, writeFileSync, truncateSync } from 'node:fs'
+import { accessSync, constants as fsConstants, readFileSync, writeFileSync, truncateSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -45,6 +45,8 @@ function createFakeOutlookEnvironment({
     forbiddenSendCalls: 0,
     forbiddenPermanentDeleteCalls: 0,
     defaultAccountAccesses: 0,
+    fileHandleOpens: 0,
+    fileHandleCloses: 0,
   }
 
   const allAccounts = accounts.map((acc) => ({ ...acc }))
@@ -590,7 +592,56 @@ function createFakeOutlookEnvironment({
     }
   }
 
-  function createVmRunner({ maxOutputFileBytes = 105 * 1024 * 1024 } = {}) {
+  function hasLoneSurrogate(str) {
+    for (let i = 0; i < str.length; i += 1) {
+      const code = str.charCodeAt(i)
+      if (code >= 0xd800 && code <= 0xdbff) {
+        const next = i + 1 < str.length ? str.charCodeAt(i + 1) : 0
+        if (next < 0xdc00 || next > 0xdfff) return true
+        i += 1
+      } else if (code >= 0xdc00 && code <= 0xdfff) {
+        return true
+      }
+    }
+    return false
+  }
+
+  function makeObjCNil() {
+    // In real macOS JXA, ObjC nil bridges as a truthy callable object whose .isNil() is true
+    // and ObjC.unwrap(nilObj) is undefined.
+    const nilObj = function objcNil() {}
+    nilObj.__objcNil = true
+    nilObj.isNil = () => true
+    return nilObj
+  }
+
+  function makeObjCString(str) {
+    const raw = String(str)
+    return {
+      __objcValue: raw,
+      isNil: () => false,
+      dataUsingEncoding(encoding) {
+        assert.equal(encoding, 4)
+        if (hasLoneSurrogate(raw)) return makeObjCNil()
+        const buf = Buffer.from(raw, 'utf8')
+        return {
+          isNil: () => false,
+          get length() {
+            return String(buf.byteLength)
+          },
+          __buf: buf,
+        }
+      },
+    }
+  }
+
+  function createVmRunner({
+    maxOutputFileBytes = 105 * 1024 * 1024,
+    failOpenFileHandle = false,
+    failTruncateError = null,
+    failWriteError = null,
+    failCloseError = null,
+  } = {}) {
     return {
       async invoke(payload, opts = {}) {
         const signal = opts.signal
@@ -620,38 +671,76 @@ function createFakeOutlookEnvironment({
             },
             ObjC: {
               import() {},
-              unwrap(v) { return v },
+              unwrap(v) {
+                if (!v) return v
+                if (v.__objcNil) return undefined
+                if (Object.hasOwn(v, '__objcValue')) return v.__objcValue
+                return v
+              },
             },
             $: {
               NSUTF8StringEncoding: 4,
               NSProcessInfo: {
-                processInfo: {
-                  environment: {
-                    objectForKey(k) { return envMap[k] ?? null },
-                  },
+                get processInfo() {
+                  return {
+                    isNil: () => false,
+                    get environment() {
+                      return {
+                        isNil: () => false,
+                        objectForKey(k) {
+                          return Object.hasOwn(envMap, k) ? makeObjCString(envMap[k]) : makeObjCNil()
+                        },
+                      }
+                    },
+                  }
                 },
               },
               NSString: {
                 stringWithContentsOfFileEncodingError(p) {
-                  return readFileSync(p, 'utf8')
+                  try {
+                    return makeObjCString(readFileSync(String(p), 'utf8'))
+                  } catch {
+                    return makeObjCNil()
+                  }
                 },
-                alloc: {
-                  initWithUTF8String(str) {
-                    const buf = Buffer.from(String(str), 'utf8')
-                    return {
-                      dataUsingEncoding() {
-                        return { length: buf.byteLength, __buf: buf }
-                      },
-                    }
-                  },
+                stringWithString(str) {
+                  return makeObjCString(str)
                 },
               },
               NSFileHandle: {
                 fileHandleForWritingAtPath(p) {
+                  if (failOpenFileHandle || typeof p !== 'string' || !p) {
+                    return makeObjCNil()
+                  }
+                  try {
+                    accessSync(p, fsConstants.W_OK)
+                  } catch {
+                    return makeObjCNil()
+                  }
+                  metrics.fileHandleOpens += 1
+                  let closed = false
                   return {
-                    truncateFileAtOffset(offset) { truncateSync(p, offset) },
-                    writeData(data) { writeFileSync(p, data.__buf) },
-                    closeFile() {},
+                    isNil: () => false,
+                    truncateFileAtOffset(offset) {
+                      if (closed) throw new Error('NSFileHandleOperationException: closed')
+                      if (failTruncateError) throw new Error(failTruncateError)
+                      truncateSync(p, offset)
+                    },
+                    writeData(data) {
+                      if (closed) throw new Error('NSFileHandleOperationException: closed')
+                      if (failWriteError) throw new Error(failWriteError)
+                      writeFileSync(p, data.__buf)
+                    },
+                    // Faithful JXA Foundation bridge: 0-arg ObjC -[NSFileHandle closeFile]
+                    // triggers on property access and evaluates to undefined (NOT a function).
+                    get closeFile() {
+                      if (!closed) {
+                        closed = true
+                        metrics.fileHandleCloses += 1
+                      }
+                      if (failCloseError) throw new Error(failCloseError)
+                      return undefined
+                    },
                   }
                 },
               },
@@ -1591,6 +1680,8 @@ test('all 17 exchange_* tools AND runLocalBackup execute end-to-end through crea
     assert.equal(env.metrics.forbiddenPermanentDeleteCalls, 0)
     assert.equal(env.metrics.saveWithoutFileAttempts, 0)
     assert.equal(env.metrics.defaultAccountAccesses, 0)
+    assert.ok(env.metrics.fileHandleOpens >= 3, 'save_email and backup must open precreated NSFileHandle')
+    assert.equal(env.metrics.fileHandleCloses, env.metrics.fileHandleOpens)
 
     // Audit/activity files must never leak body text
     const auditRaw = await readFile(auditPath, 'utf8')
@@ -1749,4 +1840,80 @@ test('covers fallback body query (whose unsupported), unsafe/partial thread memb
     () => attClient.downloadAttachment(itemWithAtts.id, lyingAtt.id),
     (err) => err instanceof ExchangeError && err.code === ERROR_CODES.ATT_001,
   )
+})
+
+test('getItemMime closes NSFileHandle via property access on truncate/write/close errors and handles ObjC nil / size limits cleanly', async () => {
+  const emailId = encodeMessageId({ accountId: 2, folderLocalId: 201, messageLocalId: 1001, exchangeId: 'EX-1001' })
+  const access = { mode: 'whitelist', folders: ['收件箱'], emergencyLock: false }
+
+  // 1. truncateFileAtOffset throws -> handle still closed in finally
+  const envTrunc = makeRichWorkFixture()
+  const truncClient = createOutlookClient({
+    email: 'alice@company.com',
+    access,
+    runner: envTrunc.createVmRunner({ failTruncateError: 'simulated truncate failure' }),
+  })
+  await assert.rejects(
+    () => truncClient.getItemMime(emailId),
+    (err) => err instanceof ExchangeError && err.code === ERROR_CODES.NET_001,
+  )
+  assert.equal(envTrunc.metrics.fileHandleOpens, 1)
+  assert.equal(envTrunc.metrics.fileHandleCloses, 1)
+
+  // 2. writeData throws -> handle still closed in finally
+  const envWrite = makeRichWorkFixture()
+  const writeClient = createOutlookClient({
+    email: 'alice@company.com',
+    access,
+    runner: envWrite.createVmRunner({ failWriteError: 'simulated disk full' }),
+  })
+  await assert.rejects(
+    () => writeClient.getItemMime(emailId),
+    (err) => err instanceof ExchangeError && err.code === ERROR_CODES.NET_001,
+  )
+  assert.equal(envWrite.metrics.fileHandleOpens, 1)
+  assert.equal(envWrite.metrics.fileHandleCloses, 1)
+
+  // 3. closeFile getter throws after writeData succeeds -> surfaces error cleanly
+  const envClose = makeRichWorkFixture()
+  const closeClient = createOutlookClient({
+    email: 'alice@company.com',
+    access,
+    runner: envClose.createVmRunner({ failCloseError: 'simulated close failure' }),
+  })
+  await assert.rejects(
+    () => closeClient.getItemMime(emailId),
+    (err) => err instanceof ExchangeError && err.code === ERROR_CODES.NET_001,
+  )
+  assert.equal(envClose.metrics.fileHandleOpens, 1)
+  assert.equal(envClose.metrics.fileHandleCloses, 1)
+
+  // 4. ObjC nil returned by fileHandleForWritingAtPath -> fails closed without opening a handle
+  const envNil = makeRichWorkFixture()
+  const nilClient = createOutlookClient({
+    email: 'alice@company.com',
+    access,
+    runner: envNil.createVmRunner({ failOpenFileHandle: true }),
+  })
+  await assert.rejects(
+    () => nilClient.getItemMime(emailId),
+    (err) => err instanceof ExchangeError && err.code === ERROR_CODES.NET_001,
+  )
+  assert.equal(envNil.metrics.fileHandleOpens, 0)
+  assert.equal(envNil.metrics.fileHandleCloses, 0)
+
+  // 5. MIME exceeding maxMimeBytes -> ATT_001 before opening file handle
+  const envLimit = makeRichWorkFixture()
+  const limitClient = createOutlookClient({
+    email: 'alice@company.com',
+    access,
+    maxMimeBytes: 16,
+    runner: envLimit.createVmRunner(),
+  })
+  await assert.rejects(
+    () => limitClient.getItemMime(emailId),
+    (err) => err instanceof ExchangeError && err.code === ERROR_CODES.ATT_001 && err.details.reason === 'mime_too_large',
+  )
+  assert.equal(envLimit.metrics.fileHandleOpens, 0)
+  assert.equal(envLimit.metrics.fileHandleCloses, 0)
 })

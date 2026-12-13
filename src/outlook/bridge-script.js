@@ -614,20 +614,73 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
     }
   }
 
+  function isObjCNil(obj) {
+    if (obj === null || obj === undefined) return true;
+    if (typeof obj.isNil === 'function') {
+      try {
+        return Boolean(obj.isNil());
+      } catch (_e) {
+        return false;
+      }
+    }
+    return false;
+  }
+
   function writeUtf8ToPrecreatedFile(filePath, text, maxBytes) {
-    var nsStr = $.NSString.alloc.initWithUTF8String(text);
+    function isNilObj(obj) {
+      if (obj === null || obj === undefined) return true;
+      if (typeof obj.isNil === 'function') {
+        try {
+          return Boolean(obj.isNil());
+        } catch (_e) {
+          return false;
+        }
+      }
+      return false;
+    }
+    if (!filePath || typeof filePath !== 'string') {
+      throw bridgeError('WRITE_FAILED', 'cannot open output file');
+    }
+    var strText = String(text === undefined || text === null ? '' : text);
+    var nsStr = $.NSString.stringWithString(strText);
+    if (isNilObj(nsStr)) {
+      throw bridgeError('WRITE_FAILED', 'cannot encode utf8 payload');
+    }
     var data = nsStr.dataUsingEncoding($.NSUTF8StringEncoding);
+    if (isNilObj(data)) {
+      throw bridgeError('WRITE_FAILED', 'cannot encode utf8 payload');
+    }
     var byteLength = Number(data.length);
+    if (!isFinite(byteLength) || byteLength < 0) {
+      throw bridgeError('WRITE_FAILED', 'invalid utf8 payload length');
+    }
     if (typeof maxBytes === 'number' && maxBytes > 0 && byteLength > maxBytes) {
       throw bridgeError('MIME_TOO_LARGE', 'mime exceeds size limit');
     }
     var handle = $.NSFileHandle.fileHandleForWritingAtPath(filePath);
-    if (!handle) {
+    if (isNilObj(handle)) {
       throw bridgeError('WRITE_FAILED', 'cannot open output file');
     }
-    handle.truncateFileAtOffset(0);
-    handle.writeData(data);
-    handle.closeFile();
+    var writeErr = null;
+    try {
+      handle.truncateFileAtOffset(0);
+      handle.writeData(data);
+    } catch (err) {
+      writeErr = err;
+    } finally {
+      try {
+        // JXA invokes 0-arg ObjC -[NSFileHandle closeFile] via property access (not a function call).
+        void handle.closeFile;
+      } catch (closeErr) {
+        if (!writeErr) {
+          writeErr = closeErr;
+        }
+      }
+    }
+    if (writeErr) {
+      if (writeErr.__bridgeCode) throw writeErr;
+      throw bridgeError('WRITE_FAILED', 'failed to write output file');
+    }
     return byteLength;
   }
 
@@ -1598,16 +1651,21 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
   try {
     ObjC.import('Foundation');
     var env = $.NSProcessInfo.processInfo.environment;
-    var reqPathObj = env.objectForKey('DSH_OUTLOOK_REQ_FILE');
-    var reqPath = reqPathObj ? String(ObjC.unwrap(reqPathObj)) : '';
+    var reqPathObj = isObjCNil(env) ? null : env.objectForKey('DSH_OUTLOOK_REQ_FILE');
+    var reqPathVal = isObjCNil(reqPathObj) ? null : ObjC.unwrap(reqPathObj);
+    var reqPath = (reqPathVal === null || reqPathVal === undefined) ? '' : String(reqPathVal);
     if (!reqPath) {
       throw bridgeError('INTERNAL_ERROR', 'missing DSH_OUTLOOK_REQ_FILE');
     }
     var nsReq = $.NSString.stringWithContentsOfFileEncodingError(reqPath, $.NSUTF8StringEncoding, null);
-    if (!nsReq) {
+    if (isObjCNil(nsReq)) {
       throw bridgeError('INTERNAL_ERROR', 'cannot read request payload');
     }
-    var req = JSON.parse(String(ObjC.unwrap(nsReq)));
+    var reqText = ObjC.unwrap(nsReq);
+    if (reqText === null || reqText === undefined) {
+      throw bridgeError('INTERNAL_ERROR', 'cannot read request payload');
+    }
+    var req = JSON.parse(String(reqText));
     var app = Application('Microsoft Outlook');
     var data;
 

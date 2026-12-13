@@ -729,59 +729,145 @@ test('startScheduler runs startup/interval ticks, NET_001 recovery clears retry 
       }),
     })
 
-    // schedule: off -> tickScheduled returns schedule_off
-    assert.deepEqual(await controller.tickScheduled(), { triggered: false, reason: 'schedule_off' })
+    let stopSched = null
+    let runningTick = null
+    try {
+      // schedule: off -> tickScheduled returns schedule_off
+      assert.deepEqual(await controller.tickScheduled(), { triggered: false, reason: 'schedule_off' })
 
-    // Enable every_6h with scheduleUpdatedAt at 05:00 -> 06:00 slot is due; startup timer fires and fails NET_001
-    await writeState(statePath, {
-      account: {
-        serverUrl: 'https://exchange.company.com/EWS/Exchange.asmx',
-        email: 'me@company.com',
-      },
-      access: { mode: 'whitelist', folders: ['收件箱'], emergencyLock: false },
-      backup: {
-        dir: backupDir,
-        schedule: 'every_6h',
-        scheduleUpdatedAt: localDate(2026, 12, 10, 5, 0).toISOString(),
-      },
-    })
+      // Enable every_6h with scheduleUpdatedAt at 05:00 -> 06:00 slot is due; startup timer fires and fails NET_001
+      await writeState(statePath, {
+        account: {
+          serverUrl: 'https://exchange.company.com/EWS/Exchange.asmx',
+          email: 'me@company.com',
+        },
+        access: { mode: 'whitelist', folders: ['收件箱'], emergencyLock: false },
+        backup: {
+          dir: backupDir,
+          schedule: 'every_6h',
+          scheduleUpdatedAt: localDate(2026, 12, 10, 5, 0).toISOString(),
+        },
+      })
 
-    const stopSched = controller.startScheduler()
-    await waitUntil(async () => (await readBackupStatus(statusPath)).retryCount === 1)
-    let st = await readBackupStatus(statusPath)
-    assert.equal(st.retrySlot, '2026-12-10-H06')
-    assert.equal(st.retryCount, 1)
+      stopSched = controller.startScheduler()
+      await waitUntil(async () => (await readBackupStatus(statusPath)).retryCount === 1)
+      let st = await readBackupStatus(statusPath)
+      assert.equal(st.retrySlot, '2026-12-10-H06')
+      assert.equal(st.retryCount, 1)
 
-    // Advance virtual clock +15min and let network recover -> interval timer picks up retry #1 and clears retry state
-    now = localDate(2026, 12, 10, 8, 15)
-    shouldFailNet = false
-    await waitUntil(async () => (await readBackupStatus(statusPath)).lastScheduledSlot === '2026-12-10-H06')
-    st = await readBackupStatus(statusPath)
-    assert.equal(st.lastOutcome, 'ok')
-    assert.equal(st.retryCount, 0)
-    assert.equal(st.retrySlot, '')
-    assert.equal(st.nextRetryAt, '')
-    stopSched()
+      // Advance virtual clock +15min and let network recover -> interval timer picks up retry #1 and clears retry state
+      now = localDate(2026, 12, 10, 8, 15)
+      shouldFailNet = false
+      await waitUntil(async () => {
+        const status = await readBackupStatus(statusPath)
+        if (status.lastScheduledSlot !== '2026-12-10-H06') return false
+        return !(await controller.getSnapshot()).running
+      })
+      stopSched()
+      stopSched = null
 
-    // Next slot opens (12:00) -> scheduled run blocks on EWS, startManual() returns 409, dispose() aborts it cleanly
-    now = localDate(2026, 12, 10, 12, 1)
-    blockFindFolders = true
-    const runningTick = controller.tickScheduled()
-    await findBlockedEntered
+      st = await readBackupStatus(statusPath)
+      assert.equal(st.lastOutcome, 'ok')
+      assert.equal(st.retryCount, 0)
+      assert.equal(st.retrySlot, '')
+      assert.equal(st.nextRetryAt, '')
 
-    const manualDuringScheduled = await controller.startManual()
-    assert.equal(manualDuringScheduled.accepted, false)
-    assert.equal(manualDuringScheduled.statusCode, 409)
+      // Next slot opens (12:00) -> scheduled run blocks on EWS, startManual() returns 409, dispose() aborts it cleanly
+      now = localDate(2026, 12, 10, 12, 1)
+      blockFindFolders = true
 
-    controller.dispose()
-    await runningTick
-    await waitUntil(async () => !(await controller.getSnapshot()).running)
+      const h12TimeoutMs = 2000
+      const h12Deadline = Date.now() + h12TimeoutMs
+      const maxAlreadyRunningRetries = 200
+      let alreadyRunningRetries = 0
+      while (true) {
+        const remainingMs = h12Deadline - Date.now()
+        if (remainingMs <= 0) {
+          assert.fail(`Timed out after ${h12TimeoutMs}ms waiting for H12 scheduled tick to enter findFolders`)
+        }
 
-    st = await readBackupStatus(statusPath)
-    assert.equal(st.lastOutcome, 'stopped')
-    assert.equal(st.lastScheduledSlot, '2026-12-10-H12')
-    assert.equal((await controller.startManual()).statusCode, 409)
-    assert.deepEqual(await controller.tickScheduled(), { triggered: false, reason: 'disposed' })
+        const tickPromise = controller.tickScheduled()
+        let raceTimer = null
+        const raceResult = await Promise.race([
+          findBlockedEntered.then(() => ({ kind: 'entered' })),
+          tickPromise.then(
+            (value) => ({ kind: 'settled', value }),
+            (error) => ({ kind: 'rejected', error }),
+          ),
+          new Promise((resolve) => {
+            raceTimer = setTimeout(() => resolve({ kind: 'timeout' }), remainingMs)
+            raceTimer.unref?.()
+          }),
+        ]).finally(() => {
+          if (raceTimer !== null) clearTimeout(raceTimer)
+        })
+
+        if (raceResult.kind === 'entered') {
+          runningTick = tickPromise
+          break
+        }
+        if (raceResult.kind === 'rejected') {
+          throw raceResult.error
+        }
+        if (raceResult.kind === 'timeout') {
+          runningTick = tickPromise
+          assert.fail(`Timed out after ${h12TimeoutMs}ms waiting for H12 scheduled tick to enter findFolders`)
+        }
+        if (raceResult.value?.triggered === false && raceResult.value?.reason === 'already_running') {
+          alreadyRunningRetries += 1
+          const waitMs = Math.min(10, h12Deadline - Date.now())
+          if (alreadyRunningRetries > maxAlreadyRunningRetries || waitMs <= 0) {
+            assert.fail(`H12 scheduled tick remained already_running after ${alreadyRunningRetries} retries`)
+          }
+          await new Promise((r) => setTimeout(r, waitMs))
+          continue
+        }
+        assert.fail(`H12 scheduled tick settled before entering findFolders: ${JSON.stringify(raceResult.value)}`)
+      }
+
+      const manualDuringScheduled = await controller.startManual()
+      assert.equal(manualDuringScheduled.accepted, false)
+      assert.equal(manualDuringScheduled.statusCode, 409)
+
+      controller.dispose()
+      let settleTimer = null
+      const tickSettled = await Promise.race([
+        runningTick.then(() => true),
+        new Promise((resolve) => {
+          settleTimer = setTimeout(() => resolve(false), 2000)
+          settleTimer.unref?.()
+        }),
+      ]).finally(() => {
+        if (settleTimer !== null) clearTimeout(settleTimer)
+      })
+      assert.equal(tickSettled, true, 'expected disposed scheduled tick to settle')
+      runningTick = null
+      await waitUntil(async () => !(await controller.getSnapshot()).running)
+
+      st = await readBackupStatus(statusPath)
+      assert.equal(st.lastOutcome, 'stopped')
+      assert.equal(st.lastScheduledSlot, '2026-12-10-H12')
+      assert.equal((await controller.startManual()).statusCode, 409)
+      assert.deepEqual(await controller.tickScheduled(), { triggered: false, reason: 'disposed' })
+    } finally {
+      stopSched?.()
+      controller.dispose()
+      if (runningTick) {
+        let cleanupTimer = null
+        try {
+          await Promise.race([
+            runningTick.catch(() => {}),
+            new Promise((resolve) => {
+              cleanupTimer = setTimeout(resolve, 1000)
+              cleanupTimer.unref?.()
+            }),
+          ])
+        } finally {
+          if (cleanupTimer !== null) clearTimeout(cleanupTimer)
+        }
+      }
+      await waitUntil(async () => !(await controller.getSnapshot()).running, { timeoutMs: 1000 }).catch(() => {})
+    }
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

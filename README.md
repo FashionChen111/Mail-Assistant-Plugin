@@ -33,7 +33,7 @@ Select the branch that matches your DeepSeek Harness (DSH) host version:
 
 | Target DSH Version | Branch | Node.js | Tag & Notes |
 | :--- | :--- | :--- | :--- |
-| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) / [`0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.2-rc3) | `^22.19.0 \|\| >=24` | `v2.3.0` — `main` is the active development trunk; `0.2.2-rc3` pins the `0.2.2-rc.3` compatibility line (pre-bundled EWS, zero runtime npm dependencies) |
+| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) / [`0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.2-rc3) | `^22.19.0 \|\| >=24` | `v2.3.1` — `main` is the active development trunk; `0.2.2-rc3` pins the `0.2.2-rc.3` compatibility line (pre-bundled EWS, zero runtime npm dependencies) |
 | **`0.2.3-alpha.2`** | [`0.2.3-alpha.2`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.3-alpha.2) | `^24.22.3 \|\| >=26.13.1` | `v1.4.1-dsh-0.2.3-alpha.2` — adaptation for DSH `0.2.3-alpha.2` (Cordis 4.2 alpha, host route auth, pre-bundled EWS) |
 
 > **Switching branches after cloning:**
@@ -67,7 +67,7 @@ Select the branch that matches your DeepSeek Harness (DSH) host version:
   - **Security Audit Log (`$DSH_HOME/dsh-exchange/audit.jsonl`, append-only, `0600`):** Strictly metadata-only (`ts`, `action`, `folder`, `emailId`, `outcome`, `code`, `count`, `elapsedMs`)—never subjects, bodies, or credentials, and never modified when clearing UI history.
   - **Agent Activity History (`$DSH_HOME/dsh-exchange/activity.jsonl`, rolling cap 500, `0600`):** Stores human-readable safe summaries (email/draft subjects, senders/recipients, search queries, Jira keys, attachment filenames) for the in-app **Activity History** tab, while strictly stripping passwords, email bodies (`body_text`/`body_html`), and raw attachment payloads (`content_base64`). Denied `read_email` calls never record forbidden email subjects or senders.
 - **Attachment/export cap & path safety (`0600`):** Individual attachments are strictly capped at **25 MiB** (`max_attachment_mb`, range `1–25`) and `.eml` email exports at **50 MiB** by default (`max_email_export_mb`, range `1–100`), checked before download/export and before disk write (`ATT_001`). Filenames and folder segments are sanitized and written atomically with mode `0600`.
-- **Retention-only local backup isolation:** Local `.eml` backup reuses live folder ACLs and Emergency Lock (stopping immediately with `PERM_001` if locked or revoked mid-run), never deletes local `.eml` files when server emails are deleted or moved, and writes status/audit (`local_backup`) to `backup-status.json` (`0600`) and `audit.jsonl` without polluting **Agent Activity History**.
+- **Retention-only local backup isolation:** Local `.eml` backup reuses live folder ACLs and Emergency Lock (stopping immediately with `PERM_001` if locked or revoked mid-run), never deletes local `.eml` files when server emails are deleted or moved, and writes status/history/audit (`local_backup`) to `backup-status.json`, `backup-history.jsonl` (`0600`, rolling cap 200), and `audit.jsonl` without polluting **Agent Activity History**.
 
 ---
 
@@ -87,14 +87,14 @@ Select the branch that matches your DeepSeek Harness (DSH) host version:
 
 ### Option 1: From GitHub Release Tarball (Recommended)
 
-Download `Mail-Assistant-DSH-0.2.2-rc.3-v2.3.0.tgz` from the [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) page (or build it locally via `npm run pack:release`), then install using either method below:
+Download `Mail-Assistant-DSH-0.2.2-rc.3-v2.3.1.tgz` from the [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) page (or build it locally via `npm run pack:release`), then install using either method below:
 
 #### 1. Via DSH Web UI (Recommended)
 
 1. Open **Plugins → Add plugin** in the DSH Web UI.
 2. Enter the **full absolute path** to the downloaded `.tgz` file, for example:
    ```text
-   /Users/<your-username>/Downloads/Mail-Assistant-DSH-0.2.2-rc.3-v2.3.0.tgz
+   /Users/<your-username>/Downloads/Mail-Assistant-DSH-0.2.2-rc.3-v2.3.1.tgz
    ```
    > **Note:** Do **not** use a tilde prefix (`~/Downloads/...`). The Web UI input does not expand `~` like a shell and will treat it as an npm package name (`not a package name the registry accepts`).
 3. Leave the **Registry / Install source** on its default option (**npm official registry** or **China mirror**) — do **not** switch to **Custom URL**. Because EWS is pre-bundled with zero runtime npm dependencies, installation does not fetch external packages from any registry.
@@ -103,7 +103,7 @@ Download `Mail-Assistant-DSH-0.2.2-rc.3-v2.3.0.tgz` from the [GitHub Releases](h
 #### 2. Via CLI
 
 ```bash
-dsh plugin --profile <your-profile> add /path/to/Mail-Assistant-DSH-0.2.2-rc.3-v2.3.0.tgz
+dsh plugin --profile <your-profile> add /path/to/Mail-Assistant-DSH-0.2.2-rc.3-v2.3.1.tgz
 ```
 
 > Note: `.tgz` installs display current/latest versions and update status in the panel, and provide a one-click copy of the pinned Git spec plus a direct link to GitHub Releases. To enable **in-panel one-click hot-updates** natively, use Option 2 below.
@@ -202,10 +202,19 @@ Switch to the **Activity History** tab on any Mail Assistant entry point to insp
 
 - **KPI Summary Strip:** Total actions, Emails Read, Drafts saved/updated, and Blocked/Failed attempts.
 - **Filters & Search:** Filter by category (`All`, `Read`, `Drafts`, `Search`, `Analysis`, `Organize`, `Blocked`) or search by subject, sender, folder, project keyword, or Jira key.
-- **Legacy Compatibility:** Automatically displays pre-existing `audit.jsonl` entries alongside rich `activity.jsonl` summaries.
+- **Legacy Compatibility:** Automatically displays pre-existing `audit.jsonl` entries alongside rich `activity.jsonl` summaries (local backup runs are isolated in the dedicated **Backup History** tab).
 - **2-Step Clear History:** Clears visible UI history cleanly using a `clearedAt` watermark while keeping the underlying `audit.jsonl` security audit log completely intact on disk.
 
-### 3. Tunable Limits (`~/.dsh/profiles/<profile>/cordis.patch.yml`)
+### 3. Local Backup History Tab (`Backup History`)
+
+Switch to the **Backup History** tab (or click **View History** inside the **Local Backup** card) to review every manual and scheduled local `.eml` backup run:
+
+- **KPI Summary Strip:** Total Runs, Emails Backed Up, Total Size, and Issue Runs (`Partial` / `Failed` / `Blocked`).
+- **Filters, Search & Failure Details:** Filter by `All`, `Manual`, `Scheduled`, `Succeeded`, `Partial`, or `Failed / Stopped`; search by backup directory, range, error code, or failure folder/reason; expand **Failure details** on partial runs to inspect skipped items (`folder`, `[code]`, message) without storing email bodies or subjects.
+- **Legacy Compatibility & Storage:** Stored locally in `$DSH_HOME/dsh-exchange/backup-history.jsonl` (`0600`, rolling cap 200 runs), smoothly merging historical `local_backup` records from `audit.jsonl` (badged `Audit log`).
+- **Non-Destructive 2-Step Clear History:** Clearing hides visible backup history via a `clearedAt` watermark only—backed-up `.eml` files, `.mail-assistant-backup-index.jsonl`, `backup-status.json` schedule slots, and `audit.jsonl` stay completely untouched.
+
+### 4. Tunable Limits (`~/.dsh/profiles/<profile>/cordis.patch.yml`)
 
 ```yaml
 - insert:

@@ -6,6 +6,7 @@ import { createEwsClient, mapEwsError } from '../ews/connection.js'
 import { createAuditLogger } from '../security/audit.js'
 import { defaultBackupDir, getPassword, readState, validateBackupDir } from '../state.js'
 import { runLocalBackup } from './engine.js'
+import { createBackupHistoryLogger } from './history.js'
 
 const DEFAULT_STARTUP_DELAY_MS = 15000
 const DEFAULT_TICK_INTERVAL_MS = 60000
@@ -19,7 +20,7 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000
 
 const VALID_SCHEDULES = new Set(['off', 'every_6h', 'daily', 'weekly'])
 const VALID_TRIGGERS = new Set(['manual', 'scheduled'])
-const VALID_OUTCOMES = new Set(['ok', 'partial', 'stopped', 'error'])
+const VALID_OUTCOMES = new Set(['ok', 'partial', 'stopped', 'error', 'denied'])
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/
 
 const statusPathQueues = new Map()
@@ -358,6 +359,7 @@ export function createBackupController({
   statePath,
   statusPath = join(dirname(statePath), 'backup-status.json'),
   auditPath = join(dirname(statePath), 'audit.jsonl'),
+  backupHistoryPath = join(dirname(statusPath), 'backup-history.jsonl'),
   env = process.env,
   clientFactory = createEwsClient,
   readStateFn = readState,
@@ -376,6 +378,8 @@ export function createBackupController({
   const safeTickIntervalMs = resolveDelayMs(tickIntervalMs, DEFAULT_TICK_INTERVAL_MS, 1)
 
   const auditLogger = createAuditLogger(auditPath)
+  const resolvedBackupHistoryPath = backupHistoryPath || join(dirname(statusPath), 'backup-history.jsonl')
+  const backupHistoryLogger = createBackupHistoryLogger(resolvedBackupHistoryPath, { auditPath })
 
   let activeRun = null
   let tickInFlight = null
@@ -420,6 +424,7 @@ export function createBackupController({
       skippedCount: 0,
       failedCount: 0,
       totalBytes: 0,
+      foldersScanned: 0,
       stopping: false,
     }
     activeRun = runState
@@ -459,6 +464,7 @@ export function createBackupController({
             runState.skippedCount = nonNegInt(evt.skippedCount)
             runState.failedCount = nonNegInt(evt.failedCount)
             runState.totalBytes = nonNegInt(evt.totalBytes)
+            runState.foldersScanned = nonNegInt(evt.foldersScanned)
           },
         })
 
@@ -467,6 +473,7 @@ export function createBackupController({
         runState.skippedCount = nonNegInt(result?.skippedCount)
         runState.failedCount = nonNegInt(result?.failedCount)
         runState.totalBytes = nonNegInt(result?.totalBytes)
+        runState.foldersScanned = nonNegInt(result?.foldersScanned)
         runState.processedCount = runState.savedCount + runState.skippedCount + runState.failedCount
         failures = sanitizeFailures(result?.failures)
         auditOutcome = 'ok'
@@ -480,10 +487,10 @@ export function createBackupController({
           auditCode = 'ABORTED'
         } else {
           const mapped = err instanceof ExchangeError ? err : mapEwsError(err)
-          lastOutcome = 'error'
           lastErrorCode = typeof mapped?.code === 'string' && mapped.code.trim()
             ? mapped.code.trim().slice(0, 64)
             : 'INTERNAL_ERROR'
+          lastOutcome = lastErrorCode === ERROR_CODES.PERM_001 ? 'denied' : 'error'
           lastErrorMessage = sanitizeSingleLine(mapped?.message || err?.message || '本地备份失败')
           auditOutcome = lastErrorCode === ERROR_CODES.PERM_001 ? 'denied' : 'error'
           auditCode = lastErrorCode
@@ -574,6 +581,28 @@ export function createBackupController({
           })
         } catch {
           // Keep background runner resilient on audit write errors.
+        }
+
+        try {
+          await backupHistoryLogger.log({
+            ts: finishDate.toISOString(),
+            startedAt: runState.startedAt,
+            elapsedMs,
+            trigger,
+            outcome: lastOutcome,
+            errorCode: lastErrorCode,
+            errorMessage: lastErrorMessage,
+            range,
+            backupDir,
+            savedCount: runState.savedCount,
+            skippedCount: runState.skippedCount,
+            failedCount: runState.failedCount,
+            totalBytes: runState.totalBytes,
+            foldersScanned: runState.foldersScanned,
+            failures,
+          })
+        } catch {
+          // Keep background runner resilient on backup history write errors.
         }
 
         if (activeRun === runState) {

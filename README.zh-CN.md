@@ -33,7 +33,7 @@
 
 | 目标 DSH 版本 | 对应分支 | Node.js 要求 | Tag 与说明 |
 | :--- | :--- | :--- | :--- |
-| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) / [`0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.2-rc3) | `^22.19.0 \|\| >=24` | `v2.3.0` — `main` 为主力开发主干；`0.2.2-rc3` 锁定 `0.2.2-rc.3` 兼容版本（预打包 EWS，零运行时外部依赖） |
+| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) / [`0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.2-rc3) | `^22.19.0 \|\| >=24` | `v2.3.1` — `main` 为主力开发主干；`0.2.2-rc3` 锁定 `0.2.2-rc.3` 兼容版本（预打包 EWS，零运行时外部依赖） |
 | **`0.2.3-alpha.2`** | [`0.2.3-alpha.2`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.3-alpha.2) | `^24.22.3 \|\| >=26.13.1` | `v1.4.1-dsh-0.2.3-alpha.2` — 面向 DSH `0.2.3-alpha.2` 的适配分支（Cordis 4.2 alpha、宿主路由认证、预打包 EWS） |
 
 > **克隆后切换对应分支：**
@@ -67,7 +67,7 @@
   - **底层脱敏审计日志（`$DSH_HOME/dsh-exchange/audit.jsonl`，仅追加，`0600`）**：严格遵循元数据白名单，仅记录 `ts`、`action`、`folder`、`emailId`、`outcome`、`code`、`count`、`elapsedMs`——绝不记录邮件主题、正文或密码，且不受前端清空历史操作影响。
   - **Agent 操作历史（`$DSH_HOME/dsh-exchange/activity.jsonl`，滚动保留最新 500 条，`0600`）**：用于页面可视化展示 Agent 看过的邮件主题/发件人、起草的草稿主题/收件人/字数、搜索词、Jira 工单号及附件名等安全摘要，同样**绝不保存密码、邮件正文（`body_text`/`body_html`）或附件二进制内容（`content_base64`）**；被权限拦截（`PERM_001`）的读邮件请求绝不记录受限邮件的主题或发件人。
 - **附件/邮件导出大小上限与路径安全（`0600`）**：单附件下载严格限制在 **25 MiB**（`max_attachment_mb`，范围 `1–25`），`.eml` 邮件导出默认限制在 **50 MiB**（`max_email_export_mb`，范围 `1–100`），在获取与落盘前双重校验（超限返回 `ATT_001`）；文件名与目录段经跨平台安全清洗并以 `0600` 原子写入。
-- **本地备份隔离与只增不删保留策略**：本地 `.eml` 备份实时复用目录级白/黑名单与紧急访问锁定（若备份过程中开启紧急锁定或撤销目录权限将立即以 `PERM_001` 终止）；服务器端删除或移动邮件绝不会删除本地 `.eml` 备份；备份运行记录仅写入底层 `audit.jsonl`（`local_backup`）与 `backup-status.json`（`0600`），不混入 **Agent 操作历史**。
+- **本地备份隔离与只增不删保留策略**：本地 `.eml` 备份实时复用目录级白/黑名单与紧急访问锁定（若备份过程中开启紧急锁定或撤销目录权限将立即以 `PERM_001` 终止）；服务器端删除或移动邮件绝不会删除本地 `.eml` 备份；备份运行记录写入 `backup-status.json`、`backup-history.jsonl`（`0600`，滚动保留最新 200 条）与底层 `audit.jsonl`（`local_backup`），不混入 **Agent 操作历史**。
 
 ---
 
@@ -87,14 +87,14 @@
 
 ### 方式一：通过 GitHub Release 插件包安装（推荐）
 
-前往 [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) 下载 `Mail-Assistant-DSH-0.2.2-rc.3-v2.3.0.tgz`（或在本地执行 `npm run pack:release` 生成），然后按以下任一方式安装：
+前往 [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) 下载 `Mail-Assistant-DSH-0.2.2-rc.3-v2.3.1.tgz`（或在本地执行 `npm run pack:release` 生成），然后按以下任一方式安装：
 
 #### 1. 通过 DSH Web 端图形界面安装（推荐）
 
 1. 打开 DSH 左上角 **插件 → 添加插件**。
 2. 在插件包名/路径输入框中填入该 `.tgz` 文件的**完整绝对路径**，例如：
    ```text
-   /Users/<你的用户名>/Downloads/Mail-Assistant-DSH-0.2.2-rc.3-v2.3.0.tgz
+   /Users/<你的用户名>/Downloads/Mail-Assistant-DSH-0.2.2-rc.3-v2.3.1.tgz
    ```
    > **注意**：请勿使用 `~/` 简写（如 `~/Downloads/...`）。Web 端输入框不会自动展开 `~`，以 `~/` 开头会被当成 npm 包名校验并提示 `not a package name the registry accepts`。
 3. 下方的 **安装源** 保持默认（**npm 官方源** 或 **中国大陆镜像源**）即可，**不要切换到「自定义地址」**——本插件已预打包 EWS，运行时外部 npm 依赖为 0，安装时无需从远程源拉取依赖。
@@ -103,7 +103,7 @@
 #### 2. 通过命令行安装
 
 ```bash
-dsh plugin --profile <你的profile名称> add /path/to/Mail-Assistant-DSH-0.2.2-rc.3-v2.3.0.tgz
+dsh plugin --profile <你的profile名称> add /path/to/Mail-Assistant-DSH-0.2.2-rc.3-v2.3.1.tgz
 ```
 
 > 说明：使用 `.tgz` 安装同样会在面板内显示当前版本、检查最新版本并提供可一键复制的锁定 Commit Git 地址及 GitHub Releases 跳转链接；如需开启**面板内原生一键热更新**，请使用下方「方式二」。
@@ -205,10 +205,19 @@ dsh --profile <你的profile名称> --dump-config
 
 - **概览指标卡**：一目了然展示总操作数、阅读邮件次数、草稿操作次数及拦截/失败次数。
 - **分类筛选与搜索**：支持按 `全部`、`阅读邮件`、`草稿箱`、`搜索浏览`、`智能分析`、`整理操作`、`拦截 / 失败` 一键过滤，并支持按主题、发件人、文件夹、项目名或工单号搜索。
-- **平滑兼容旧版审计记录**：升级后自动合并展示历史 `audit.jsonl` 中的既有记录（标注 `基础审计`），新产生的操作展示完整可读摘要。
+- **平滑兼容旧版审计记录**：升级后自动合并展示历史 `audit.jsonl` 中的既有记录（标注 `基础审计`），本地备份记录已独立归入「备份历史」标签页，互不混杂。
 - **二次确认清空历史**：点击 **清空历史** 仅通过 `clearedAt` 水位线隐藏界面展示记录，底层 `audit.jsonl` 安全审计日志保持完好无损。
 
-### 3. 运行时上限配置（`~/.dsh/profiles/<profile>/cordis.patch.yml`）
+### 3.「备份历史」标签页
+
+切换到 **备份历史** 标签页（或在配置页 **本地备份** 卡片中点击 **查看历史**），即可回溯每一次手动与定时本地 `.eml` 备份的执行记录：
+
+- **概览指标卡**：展示总次数、累计新增封数、累计体积与异常次数（`部分成功` / `失败` / `已拦截`）。
+- **筛选、搜索与失败明细**：支持按 `全部`、`手动`、`定时`、`成功`、`部分成功`、`失败 / 停止` 筛选，按备份目录、范围、错误码或失败目录搜索；部分成功记录支持展开 **失败明细** 查看具体目录与原因（如 `ATT_001` 超限），绝不记录邮件正文、主题或密码。
+- **独立存储与旧版兼容**：记录保存在 `$DSH_HOME/dsh-exchange/backup-history.jsonl`（`0600` 权限，滚动保留最新 200 条），并平滑合并显示历史 `audit.jsonl` 中既有的 `local_backup` 记录（标注 `基础审计`）。
+- **非破坏性二次确认清空**：点击 **清空历史** 仅写入 `clearedAt` 展示水位线，绝不删除已备份的 `.eml` 文件、`.mail-assistant-backup-index.jsonl` 去重索引、`backup-status.json` 定时计划槽位或底层 `audit.jsonl`。
+
+### 4. 运行时上限配置（`~/.dsh/profiles/<profile>/cordis.patch.yml`）
 
 ```yaml
 - insert:

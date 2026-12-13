@@ -4,7 +4,7 @@
 
 # Mail Assistant 邮箱助理（`@local/dsh-exchange`）
 
-**面向 DeepSeek Harness（`>=0.2.2-rc.3 <0.3.0`）的隐私优先、仅保存草稿的企业自建 Microsoft Exchange（EWS + NTLM）邮箱插件**
+**面向 DeepSeek Harness（`>=0.2.2-rc.3 <0.3.0`）的隐私优先、仅保存草稿的 Microsoft Exchange 插件（支持联网 EWS + NTLM 或本地 macOS Outlook 读取）**
 
 [English](./README.md) | **简体中文**
 
@@ -41,6 +41,8 @@
 
 ## 核心特性
 
+- **双来源互斥切换（联网 EWS / 本地 macOS Outlook）**：设置页支持在「联网 Exchange (EWS)」与「本地 Outlook (macOS)」间互斥切换，覆盖全部 17 个工具及手动/定时本地备份。本地模式仅需填写唯一匹配的 Exchange 邮箱地址（独立存储，首次切换可复用 EWS 邮箱），不要求 EWS 地址与密码、不访问密码服务、不连 EWS；切换模式完整保留 EWS 配置、凭据、历史目录权限与全局紧急锁定。
+
 - **左上角全局快捷入口**：在 DeepSeek Harness 左上角全局面板区（`插件`、`自动化任务` 与 `更多` 之间）提供一键直达的 **Mail Assistant** 入口，并支持在设置页、插件详情页或主页面内随时一键隐藏或恢复。
 - **Agent 操作历史面板**：在页面内直接查看 Agent 最近读了哪些邮件（主题、发件人、所在目录）、写了或改了哪些草稿（草稿主题、收件人、字数）、发起过哪些搜索与分析、以及被拦截的敏感访问（`PERM_001`），支持统计概览、分类筛选、关键词搜索与二次确认清空。
 - **架构级防误发与防永久删除**：代码与工具层面均不存在发送邮件能力，所有撰写/回复仅保存至 Exchange 草稿箱，由人工在 Outlook/OWA 复核后发送；删除邮件严格禁止永久删除。
@@ -55,13 +57,13 @@
 - **禁止永久删除**：调用 `exchange_delete_email` 并传入 `permanent: true` 时，会在发起任何 EWS 请求前无条件拒绝并返回 `PERM_001`；支持的删除操作仅移至「已删除项目」，保留可恢复性。
 - **`@mail` 会话按需激活**：全部 17 个 `exchange_*` 工具与邮箱系统提示词默认对模型完全隐藏，仅在用户输入独立的 `@mail` 触发词后（严格词边界校验，自动忽略 `@mail2`、`user@mail.company.com` 以及助手/工具消息）才在当前会话激活。
 - **文件夹级权限隔离**：支持 **白名单**（严格精确匹配目录路径，绝不隐式继承子目录）与 **黑名单**（禁用目录及其全部子目录），搭配顶部常驻 **紧急访问锁定**。每次工具调用均实时读取磁盘 `state.json`（`0600` 原子写入），策略变更立即生效、无需重启 DSH。
-- **凭据严格隔离**：Exchange 密码仅存储于 DSH 宿主凭据服务（`ctx.credentials` → `$DSH_HOME/.credentials.yaml`，权限 `0600`）或通过环境变量 `DSH_EXCHANGE_PASSWORD` 注入，绝不落盘至 `state.json`、配置文件、日志或 HTTP 接口响应。
-- **强制 HTTPS**：保存配置与建立 EWS 连接两处均严格拦截明文 `http://` 地址（返回 `NET_001`）。
+- **凭据严格隔离**：在 EWS 模式下，Exchange 密码仅存储于 DSH 宿主凭据服务（`ctx.credentials` → `$DSH_HOME/.credentials.yaml`，权限 `0600`）或通过环境变量 `DSH_EXCHANGE_PASSWORD` 注入，绝不落盘至 `state.json`、配置文件、日志或 HTTP 接口响应。在 **本地 Outlook（macOS）** 模式下不要求 EWS 地址或密码，全程不访问密码服务，切换模式绝不覆盖或清除已有 EWS 配置与凭据。
+- **严格来源校验与强制 HTTPS**：历史配置默认兼容走 EWS，无效来源值将严格报错而绝不静默走网；保存配置与建立 EWS 连接两处均严格拦截明文 `http://` 地址（返回 `NET_001`）；非 macOS 环境选择本地 Outlook 模式会明确报错。
 - **双层本地审计与操作历史（`0600` 仅存本机）**：
   - **底层脱敏审计日志（`$DSH_HOME/dsh-exchange/audit.jsonl`，仅追加，`0600`）**：严格遵循元数据白名单，仅记录 `ts`、`action`、`folder`、`emailId`、`outcome`、`code`、`count`、`elapsedMs`——绝不记录邮件主题、正文或密码，且不受前端清空历史操作影响。
   - **Agent 操作历史（`$DSH_HOME/dsh-exchange/activity.jsonl`，滚动保留最新 500 条，`0600`）**：用于页面可视化展示 Agent 看过的邮件主题/发件人、起草的草稿主题/收件人/字数、搜索词、Jira 工单号及附件名等安全摘要，同样**绝不保存密码、邮件正文（`body_text`/`body_html`）或附件二进制内容（`content_base64`）**；被权限拦截（`PERM_001`）的读邮件请求绝不记录受限邮件的主题或发件人。
 - **附件/邮件导出大小上限与路径安全（`0600`）**：单附件下载严格限制在 **25 MiB**（`max_attachment_mb`，范围 `1–25`），`.eml` 邮件导出默认限制在 **50 MiB**（`max_email_export_mb`，范围 `1–100`），在获取与落盘前双重校验（超限返回 `ATT_001`）；文件名与目录段经跨平台安全清洗并以 `0600` 原子写入。
-- **本地备份隔离与只增不删保留策略**：本地 `.eml` 备份实时复用目录级白/黑名单与紧急访问锁定（若备份过程中开启紧急锁定或撤销目录权限将立即以 `PERM_001` 终止）；服务器端删除或移动邮件绝不会删除本地 `.eml` 备份；备份运行记录写入 `backup-status.json`、`backup-history.jsonl`（`0600`，滚动保留最新 200 条）与底层 `audit.jsonl`（`local_backup`），不混入 **Agent 操作历史**。
+- **本地备份隔离与只增不删保留策略**：本地 `.eml` 备份严格遵循当前所选来源（EWS 或本地 Outlook），实时复用目录级白/黑名单与紧急访问锁定（若备份过程中开启紧急锁定、撤销目录权限或切换来源/账号，将立即中止而绝不让旧任务以新账号/ACL 继续）；服务器端或客户端删除/移动邮件绝不会删除本地 `.eml` 备份；备份运行记录写入 `backup-status.json`、`backup-history.jsonl`（`0600`，滚动保留最新 200 条）与底层 `audit.jsonl`（`local_backup`），不混入 **Agent 操作历史**。
 
 ---
 
@@ -69,7 +71,8 @@
 
 - **DeepSeek Harness (DSH)**：`>=0.2.2-rc.3 <0.3.0`
 - **Node.js**：`^22.19.0 || >=24`
-- **Exchange 服务器**：企业自建 Microsoft Exchange Server，开启 HTTPS EWS 与 NTLM 认证（已实测通过 Exchange Server SE 15.2.2562.49；EWS 协议协商版本为 Exchange 2013，兼容 2013/2016/2019/SE）。不包含 Microsoft 365 / OAuth2。
+- **联网 Exchange (EWS) 模式**：企业自建 Microsoft Exchange Server，开启 HTTPS EWS 与 NTLM 认证（已实测通过 Exchange Server SE 15.2.2562.49；EWS 协议协商版本为 Exchange 2013，兼容 2013/2016/2019/SE）。不包含 Microsoft 365 / OAuth2。
+- **本地 Outlook (macOS) 模式**：macOS（`darwin`）系统且已安装并同步目标 Exchange 账号的 Microsoft Outlook for Mac，并授予 macOS 自动化权限（仅读取已同步内容，由 Outlook 客户端自行同步，Windows / Linux 不支持）。
 
 ---
 
@@ -180,9 +183,11 @@ dsh --profile <你的profile名称> --dump-config
 ### 1.「配置与权限」标签页
 
 1. **顶部版本与检查更新栏**：显示当前运行版本（`v2.x.y`）并可点击 **更新内容** 回看当前版本变更说明；自动从 GitHub 市场索引（`market-index.json`）检查最新可用版本并支持手动点击 **检查更新**；通过 Git/源安装时支持二次确认后 **一键更新**（升级重载完成后会自动弹出更新说明弹窗），`.tgz` 本地包安装时提供可复制的锁定 Git 安装地址与 GitHub Releases 下载入口。
-2. **顶部紧急访问锁定栏（跨标签页常驻）**：点击 **立即紧急锁定** 后立即阻断 Agent 所有邮箱工具调用（返回 `PERM_001`），随时可解除。
-2. **Exchange 连接配置**：填写 HTTPS **EWS 地址**（如 `https://exchange.company.com/EWS/Exchange.asmx`）、**登录账号（邮箱或 AD 域账号，非显示姓名）**、**域（可选，使用邮箱登录时可留空）** 与 **密码**（也可通过环境变量 `DSH_EXCHANGE_PASSWORD` 提供）。
-3. **连接并加载文件夹**：验证连通性并拉取完整的 Exchange 邮件文件夹目录树。
+2. **顶部紧急访问锁定栏（跨标签页与双来源常驻）**：点击 **立即紧急锁定** 后立即阻断 Agent 所有邮箱工具调用（返回 `PERM_001`），随时可解除。
+3. **邮箱读取来源与连接**：互斥切换两种来源：
+   - **联网 Exchange (EWS)**：填写 HTTPS **EWS 地址**（如 `https://exchange.company.com/EWS/Exchange.asmx`）、**登录账号（邮箱或 AD 域账号，非显示姓名）**、**域（可选，使用邮箱登录时可留空）** 与 **密码**（也可通过环境变量 `DSH_EXCHANGE_PASSWORD` 提供）。
+   - **本地 Outlook (macOS)**：仅需填写本机 macOS 版 Microsoft Outlook 中唯一匹配的 Exchange 邮箱地址（独立存储，首次切换可复用 EWS 邮箱），不要求 EWS 地址与密码、不访问密码服务；首次使用需授予 macOS 自动化权限，仅读取已同步内容，由 Outlook 客户端自行同步。
+4. **连接并加载文件夹 / 读取本地 Outlook 文件夹**：校验当前来源并拉取完整邮件文件夹目录树（切换来源或账号会自动清理旧目录树并丢弃迟到的响应）。
 4. **文件夹权限控制**：切换 **白名单** 或 **黑名单** 模式并勾选目标文件夹（勾选父目录时界面会自动级联勾选子目录，保证保存的目录路径明确透明）。
 5. **本地备份（配置页内紧凑卡片）**：将当前允许访问目录中的邮件以无损原始 `.eml` 格式归档至本机（`0600` 原子写入 `<本地备份目录>/<邮箱目录>/<YYYY-MM>/<日期>_<主题>_<短哈希>.eml`），可直接拖入 Microsoft Outlook 恢复：
    - **权限复用与只增不删**：复用上方 **文件夹权限控制** 与 **紧急访问锁定**（启动前与分页/下载前实时复核），并采用**只增不删（retention-only）**策略——Exchange 服务器端移动或删除邮件不会删除本地已备份的 `.eml` 文件。

@@ -3,7 +3,7 @@ import { ERROR_CODES, ExchangeError, isAbortError, throwIfAborted } from '../err
 import { buildReadableEmlFilename, sanitizeFolderSegments, writeBufferAtomic0600 } from '../ews/export.js'
 import { fetchMailFolders } from '../ews/folders.js'
 import { isFolderAllowed } from '../security/permissions.js'
-import { validateBackupDir } from '../state.js'
+import { getBackupSourceFingerprint, validateBackupDir } from '../state.js'
 import { loadBackupIndex, normalizeInternetMessageId } from './index-store.js'
 
 const DEFAULT_MAX_EMAIL_EXPORT_BYTES = 50 * 1024 * 1024
@@ -46,10 +46,12 @@ function sanitizeFailureMessage(err) {
 function isFatalBackupError(err, signal) {
   if (isAbortError(err) || signal?.aborted) return true
   const code = err?.code
-  return code === ERROR_CODES.AUTH_001 || code === ERROR_CODES.PERM_001
+  if (code === ERROR_CODES.AUTH_001 || code === ERROR_CODES.PERM_001) return true
+  const reason = err?.details?.reason
+  return reason === 'invalid_source' || reason === 'unsupported_platform' || reason === 'source_changed'
 }
 
-async function assertLiveAccessPermitted(readLiveState, signal) {
+async function assertLiveAccessPermitted(readLiveState, signal, expectedSourceFingerprint = null) {
   throwIfAborted(signal)
   if (typeof readLiveState !== 'function') {
     throw new ExchangeError(ERROR_CODES.PERM_001, '缺少实时权限读取函数，已拒绝执行本地备份', {
@@ -67,6 +69,12 @@ async function assertLiveAccessPermitted(readLiveState, signal) {
       reason: 'emergency_lock',
     })
   }
+  const liveFingerprint = getBackupSourceFingerprint(liveState)
+  if (expectedSourceFingerprint !== null && liveFingerprint !== expectedSourceFingerprint) {
+    throw new ExchangeError(ERROR_CODES.PERM_001, '检测到邮箱来源或账号配置已变更，已中止当前备份任务，请在新配置下重新备份', {
+      reason: 'source_changed',
+    })
+  }
   return liveState
 }
 
@@ -78,6 +86,7 @@ async function backupSingleItem({
   index,
   ewsClient,
   readLiveState,
+  expectedSourceFingerprint = null,
   maxExportBytes,
   signal,
   onDownloading,
@@ -92,8 +101,8 @@ async function backupSingleItem({
     return { status: 'skipped', bytes: 0 }
   }
 
-  // Re-check live emergencyLock and folder ACL before downloading unindexed MIME.
-  const liveState = await assertLiveAccessPermitted(readLiveState, signal)
+  // Re-check live emergencyLock, active source/account identity, and folder ACL before downloading unindexed MIME.
+  const liveState = await assertLiveAccessPermitted(readLiveState, signal, expectedSourceFingerprint)
   if (!isFolderAllowed(folderPath, liveState.access).allowed) {
     return { status: 'revoked', bytes: 0 }
   }
@@ -175,6 +184,7 @@ export function rangeToSinceIso(range = 'all', now = new Date()) {
 export async function runLocalBackup({
   ewsClient,
   readLiveState,
+  expectedSourceFingerprint = null,
   limits,
   backupDir,
   range = 'all',
@@ -190,11 +200,12 @@ export async function runLocalBackup({
     typeof ewsClient.listFolderItemsPage !== 'function' ||
     typeof ewsClient.getItemMime !== 'function'
   ) {
-    throw new ExchangeError(ERROR_CODES.NET_001, 'EWS 客户端不可用，无法执行本地备份')
+    throw new ExchangeError(ERROR_CODES.NET_001, '邮箱客户端不可用，无法执行本地备份')
   }
 
   const resolvedBackupDir = validateBackupDir(backupDir)
-  let liveState = await assertLiveAccessPermitted(readLiveState, signal)
+  let liveState = await assertLiveAccessPermitted(readLiveState, signal, expectedSourceFingerprint)
+  const lockedSourceFingerprint = expectedSourceFingerprint ?? getBackupSourceFingerprint(liveState)
 
   const index = await loadBackupIndex(resolvedBackupDir)
   const sinceIso = rangeToSinceIso(range, now)
@@ -241,7 +252,7 @@ export async function runLocalBackup({
   const folders = await fetchMailFolders(ewsClient, signal)
 
   for (const folder of folders) {
-    liveState = await assertLiveAccessPermitted(readLiveState, signal)
+    liveState = await assertLiveAccessPermitted(readLiveState, signal, lockedSourceFingerprint)
     if (!isFolderAllowed(folder.path, liveState.access).allowed) {
       continue
     }
@@ -255,7 +266,7 @@ export async function runLocalBackup({
     let offset = 0
     while (true) {
       if (offset > 0) {
-        liveState = await assertLiveAccessPermitted(readLiveState, signal)
+        liveState = await assertLiveAccessPermitted(readLiveState, signal, lockedSourceFingerprint)
         if (!isFolderAllowed(folder.path, liveState.access).allowed) {
           break
         }
@@ -295,6 +306,7 @@ export async function runLocalBackup({
             index,
             ewsClient,
             readLiveState,
+            expectedSourceFingerprint: lockedSourceFingerprint,
             maxExportBytes,
             signal,
             onDownloading: () => emitProgress('downloading', folder.path),

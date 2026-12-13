@@ -13,7 +13,7 @@ window.__ModuleLoader__.load({
       en: {
         nav: 'Mail Assistant',
         title: 'Mail Assistant',
-        subtitle: 'Configure on-premises Exchange (EWS + NTLM) access and folder-level privacy boundaries. Draft-only; never sends email.',
+        subtitle: 'Configure Network Exchange (EWS + NTLM) or Local Outlook (macOS) access and folder-level privacy boundaries. Draft-only; never sends email.',
         loadingText: 'Loading Mail Assistant status...',
         retryBtn: 'Retry',
         emergencyTitle: 'Emergency Access Lock',
@@ -26,7 +26,34 @@ window.__ModuleLoader__.load({
         emergencyLockingBtn: 'Updating...',
         emergencyLockedOk: 'Emergency Lock enabled. All Exchange access is blocked immediately.',
         emergencyUnlockedOk: 'Emergency Lock disabled. Folder policy is active again.',
-        sectionAccount: 'Exchange Connection',
+        sectionAccount: 'Mail Source & Connection',
+        sourceLabel: 'Mail Source',
+        sourceEws: 'Network Exchange (EWS)',
+        sourceOutlookLocal: 'Local Outlook (macOS)',
+        sourceEwsShort: 'Exchange (EWS)',
+        sourceOutlookLocalShort: 'Local Outlook',
+        sourceOutlookMacOnlyTag: 'macOS only',
+        sourceSwitchPreservedHint: 'Switching sources preserves EWS server settings, stored credentials, folder policy, and Emergency Lock.',
+        localEmailLabel: 'Matched Exchange Email Address',
+        localEmailPlaceholder: 'user@company.com',
+        localEmailHint: 'Enter the uniquely matched Exchange email address in local Microsoft Outlook for Mac. No EWS URL or password is required or accessed.',
+        outlookNoticeTitle: 'Local Outlook (macOS) Notes',
+        outlookNoticePerm: 'Automation permission: First access prompts for macOS Automation permission (System Settings → Privacy & Security → Automation → Microsoft Outlook).',
+        outlookNoticeSynced: 'Synced content only: Reads only folders and emails already synced locally in Microsoft Outlook for Mac.',
+        outlookNoticeSelfSync: 'Client self-sync: Mail Assistant never connects to EWS in this mode; Microsoft Outlook handles synchronization on its own.',
+        outlookUnsupportedBanner: 'Local Outlook mode is only supported on macOS (current environment: {platform}). Please switch back to Network Exchange (EWS).',
+        probeLocalBtn: 'Load Local Outlook Folders',
+        probingLocalBtn: 'Loading...',
+        probeLocalSuccess: 'Loaded {count} mail folder(s) from local Microsoft Outlook.',
+        folderEmptyLocal: 'Click "Load Local Outlook Folders" above to load your synced Outlook folder tree.',
+        backupBlockedLocalConfig: 'Enter and save a valid matched Exchange email address for local Outlook first.',
+        backupBlockedUnsupportedPlatform: 'Local Outlook mode is only supported on macOS.',
+        errInvalidSource: 'Invalid mail source mode. Choose Network Exchange (EWS) or Local Outlook (macOS).',
+        errInvalidLocalEmail: 'Enter a valid Exchange email address (e.g. user@company.com).',
+        errOutlookUnsupportedPlatform: 'Local Outlook mode is only supported on macOS. Switch to Network Exchange (EWS).',
+        errOutlookUnavailable: 'Local Outlook adapter module is unavailable. Please reinstall or update the plugin.',
+        errOutlookGeneric: 'Failed to read from local Microsoft Outlook. Ensure Outlook for Mac is running and Automation permission is granted.',
+        errOutlookPerm: 'macOS Automation permission for Microsoft Outlook was denied. Enable it in System Settings → Privacy & Security → Automation.',
         serverUrl: 'EWS URL',
         serverUrlPlaceholder: 'https://exchange.company.com/EWS/Exchange.asmx',
         httpsHint: 'HTTPS is strictly required. Plain http:// endpoints are rejected.',
@@ -328,7 +355,7 @@ window.__ModuleLoader__.load({
       zh: {
         nav: 'Mail Assistant',
         title: 'Mail Assistant 邮箱助理',
-        subtitle: '配置自建 Microsoft Exchange（EWS + NTLM）连接与文件夹级隐私边界。仅保存草稿、不直接发送、不永久删除。',
+        subtitle: '配置联网 Exchange（EWS + NTLM）或本地 Outlook（macOS）读取来源与文件夹级隐私边界。仅保存草稿、不直接发送、不永久删除。',
         loadingText: '正在加载 Mail Assistant 状态...',
         retryBtn: '重试',
         emergencyTitle: '紧急访问锁定',
@@ -341,7 +368,34 @@ window.__ModuleLoader__.load({
         emergencyLockingBtn: '更新中...',
         emergencyLockedOk: '已启用紧急锁定，所有邮箱访问已立即阻断。',
         emergencyUnlockedOk: '已解除紧急锁定，当前目录权限策略已恢复生效。',
-        sectionAccount: 'Exchange 连接配置',
+        sectionAccount: '邮箱读取来源与连接',
+        sourceLabel: '读取来源',
+        sourceEws: '联网 Exchange (EWS)',
+        sourceOutlookLocal: '本地 Outlook (macOS)',
+        sourceEwsShort: '联网 EWS',
+        sourceOutlookLocalShort: '本地 Outlook',
+        sourceOutlookMacOnlyTag: '仅 macOS',
+        sourceSwitchPreservedHint: '切换模式会保留 EWS 地址、域账号、已存密码、历史文件夹权限与紧急锁定状态。',
+        localEmailLabel: '精确匹配的 Exchange 邮箱地址',
+        localEmailPlaceholder: 'user@company.com',
+        localEmailHint: '请填写本机 macOS 版 Microsoft Outlook 中唯一匹配的 Exchange 邮箱地址。本模式不要求 EWS 地址或密码，也不访问密码服务。',
+        outlookNoticeTitle: '本地 Outlook (macOS) 使用说明',
+        outlookNoticePerm: '自动化授权：首次读取需在 macOS 授予自动化权限（系统设置 → 隐私与安全性 → 自动化 → 允许控制 Microsoft Outlook）。',
+        outlookNoticeSynced: '仅已同步内容：仅读取本机 Microsoft Outlook 中已同步到本地的目录与邮件。',
+        outlookNoticeSelfSync: '客户端自行同步：本模式不连 EWS 服务器，由 Microsoft Outlook 客户端自行完成与服务器的同步。',
+        outlookUnsupportedBanner: '本地 Outlook 模式仅支持 macOS（当前运行环境：{platform}），请切换回「联网 Exchange (EWS)」。',
+        probeLocalBtn: '读取本地 Outlook 文件夹',
+        probingLocalBtn: '读取中...',
+        probeLocalSuccess: '已从本地 Microsoft Outlook 加载 {count} 个邮件文件夹。',
+        folderEmptyLocal: '点击上方「读取本地 Outlook 文件夹」加载本机 Outlook 已同步的目录树。',
+        backupBlockedLocalConfig: '请先填写并保存有效的本地 Outlook 匹配邮箱地址。',
+        backupBlockedUnsupportedPlatform: '当前操作系统不支持本地 Outlook 模式（仅支持 macOS）。',
+        errInvalidSource: '无效的邮箱读取来源模式，请选择「联网 Exchange (EWS)」或「本地 Outlook (macOS)」。',
+        errInvalidLocalEmail: '请输入有效的完整 Exchange 邮箱地址（例如 user@company.com）。',
+        errOutlookUnsupportedPlatform: '本地 Outlook 模式仅支持 macOS，请切换到「联网 Exchange (EWS)」。',
+        errOutlookUnavailable: '本地 Outlook 适配器模块不可用，请检查插件安装完整性后重试。',
+        errOutlookGeneric: '本地 Microsoft Outlook 读取失败，请确认 macOS 版 Outlook 已运行并已授予自动化权限。',
+        errOutlookPerm: 'macOS 未授予 Microsoft Outlook 自动化权限，请前往「系统设置 → 隐私与安全性 → 自动化」开启后重试。',
         serverUrl: 'EWS 地址',
         serverUrlPlaceholder: 'https://exchange.company.com/EWS/Exchange.asmx',
         httpsHint: '强制使用 HTTPS，保存与连接两处均拒绝 http:// 端点。',
@@ -1119,6 +1173,73 @@ window.__ModuleLoader__.load({
         background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #4176e6) 14%, transparent);
         color: var(--dsw-alias-state-business-primary, #4176e6);
       }
+      .dsh-ex-source-switch {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+        padding: 4px;
+        border-radius: 9px;
+        border: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,0.22));
+        background: var(--dsw-alias-bg-layer-1, rgba(128,128,128,0.06));
+      }
+      .dsh-ex-source-opt {
+        appearance: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 8px 10px;
+        border-radius: 6px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--dsw-alias-label-secondary, #6b7280);
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+      }
+      .dsh-ex-source-opt:hover:not(:disabled):not(.dsh-ex-source-opt-active) {
+        color: var(--dsw-alias-label-primary, #111827);
+        background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,0.08));
+      }
+      .dsh-ex-source-opt:focus-visible {
+        outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-alias-state-business-primary, #4176e6);
+        outline-offset: 1px;
+      }
+      .dsh-ex-source-opt:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+      .dsh-ex-source-opt-active {
+        background: var(--dsw-alias-button-floating-fill, var(--dsw-alias-bg-base, #ffffff));
+        color: var(--dsw-alias-label-primary, #111827);
+        border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary, #4176e6) 45%, transparent);
+        font-weight: 600;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+      }
+      .dsh-ex-info-box {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 10px 12px;
+        border-radius: 8px;
+        border: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,0.2));
+        background: var(--dsw-alias-bg-layer-1, rgba(128,128,128,0.05));
+      }
+      .dsh-ex-info-title {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--dsw-alias-label-primary, #111827);
+      }
+      .dsh-ex-info-list {
+        margin: 0;
+        padding-left: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        font-size: 11px;
+        color: var(--dsw-alias-label-secondary, #4b5563);
+      }
       .dsh-ex-stat-grid {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
@@ -1813,6 +1934,49 @@ window.__ModuleLoader__.load({
       return null;
     }
 
+    function validateClientLocalEmail(raw, { requireNonEmpty = false } = {}) {
+      const str = String(raw ?? '');
+      if (/[\x00-\x1f\x7f]/.test(str)) return 'errInvalidLocalEmail';
+      const trimmed = str.trim();
+      if (!trimmed) {
+        return requireNonEmpty ? 'errInvalidLocalEmail' : null;
+      }
+      if (!/^[^\s@<>",;:\x00-\x1f\x7f]+@[^\s@<>",;:\x00-\x1f\x7f]+\.[^\s@<>",;:\x00-\x1f\x7f]+$/.test(trimmed)) {
+        return 'errInvalidLocalEmail';
+      }
+      const atIdx = trimmed.indexOf('@');
+      const domainPart = trimmed.slice(atIdx + 1);
+      if (
+        atIdx <= 0 ||
+        trimmed.indexOf('@', atIdx + 1) !== -1 ||
+        domainPart.startsWith('.') ||
+        domainPart.endsWith('.') ||
+        domainPart.includes('..')
+      ) {
+        return 'errInvalidLocalEmail';
+      }
+      return null;
+    }
+
+    function suggestInitialLocalEmail({ email, username } = {}) {
+      const candidates = [email, username];
+      for (const candidate of candidates) {
+        const trimmed = String(candidate || '').trim();
+        if (trimmed && validateClientLocalEmail(trimmed) === null) {
+          return trimmed;
+        }
+      }
+      return '';
+    }
+
+    function buildAccountContextKey({ accountSource, serverUrl, domain, username, localEmail }) {
+      const src = accountSource === 'outlook-local' ? 'outlook-local' : 'ews';
+      if (src === 'outlook-local') {
+        return `outlook-local:${String(localEmail || '').trim().toLowerCase()}`;
+      }
+      return `ews:${String(serverUrl || '').trim().toLowerCase()}|${String(domain || '').trim().toLowerCase()}|${String(username || '').trim().toLowerCase()}`;
+    }
+
     function validateClientBackupDir(rawDir, { requireNonEmpty = false } = {}) {
       const str = String(rawDir ?? '');
       if (str.includes('\0')) return 'errInvalidBackupDir';
@@ -1826,14 +1990,42 @@ window.__ModuleLoader__.load({
       return null;
     }
 
-    function formatApiError(data, status, t) {
+    function formatApiError(data, status, t, opts) {
       const code = data && typeof data.error === 'string' ? data.error : '';
       const details = data && data.details && typeof data.details === 'object' ? data.details : {};
       if (status === 401 && !code) return t('errUnauthorized', { status: String(status) });
       if (status === 403 && !code) return t('errUnauthorized', { status: String(status) });
 
+      const reason = typeof details.reason === 'string' ? details.reason : '';
+      const isOutlookLocal =
+        details.source === 'outlook-local' ||
+        Boolean(opts && opts.source === 'outlook-local');
+
       let msg = '';
-      if (code === 'AUTH_001') {
+      if (reason === 'invalid_source') {
+        msg = t('errInvalidSource');
+      } else if (reason === 'unsupported_platform') {
+        msg = t('errOutlookUnsupportedPlatform');
+      } else if (reason === 'missing_local_email' || reason === 'invalid_local_email') {
+        msg = t('errInvalidLocalEmail');
+      } else if (reason === 'outlook_adapter_unavailable') {
+        msg = t('errOutlookUnavailable');
+      } else if (reason === 'outlook_automation_denied') {
+        msg = t('errOutlookPerm');
+      } else if (isOutlookLocal) {
+        if (
+          code === 'PERM_001' &&
+          (reason === 'emergency_lock' || reason === 'in_blacklist' || reason === 'not_in_whitelist')
+        ) {
+          msg = t('errPerm');
+        } else if (data && typeof data.message === 'string' && data.message.trim()) {
+          msg = data.message.trim();
+        } else if (code === 'PERM_001') {
+          msg = t('errOutlookPerm');
+        } else {
+          msg = t('errOutlookGeneric');
+        }
+      } else if (code === 'AUTH_001') {
         msg = t('errAuth');
       } else if (code === 'RATE_001') {
         msg = t('errRate');
@@ -1913,9 +2105,11 @@ window.__ModuleLoader__.load({
     }
 
     function makeFormSnapshot({
+      accountSource,
       serverUrl,
       domain,
       username,
+      localEmail,
       mode,
       folders,
       backupDir,
@@ -1924,10 +2118,16 @@ window.__ModuleLoader__.load({
       backupTime,
       backupDayOfWeek,
     }) {
+      const src = accountSource === 'outlook-local' ? 'outlook-local' : 'ews';
       return JSON.stringify({
-        serverUrl: String(serverUrl || '').trim(),
-        domain: String(domain || '').trim(),
-        username: String(username || '').trim(),
+        accountSource: src,
+        ...(src === 'outlook-local'
+          ? { localEmail: String(localEmail || '').trim() }
+          : {
+              serverUrl: String(serverUrl || '').trim(),
+              domain: String(domain || '').trim(),
+              username: String(username || '').trim(),
+            }),
         mode,
         folders: sortFolderPaths(folders || []),
         backupDir: String(backupDir || '').trim(),
@@ -1939,18 +2139,26 @@ window.__ModuleLoader__.load({
     }
 
     function makeBackupPreconditionsSnapshot({
+      accountSource,
       serverUrl,
       domain,
       username,
+      localEmail,
       mode,
       folders,
       backupDir,
       backupRange,
     }) {
+      const src = accountSource === 'outlook-local' ? 'outlook-local' : 'ews';
       return JSON.stringify({
-        serverUrl: String(serverUrl || '').trim(),
-        domain: String(domain || '').trim(),
-        username: String(username || '').trim(),
+        accountSource: src,
+        ...(src === 'outlook-local'
+          ? { localEmail: String(localEmail || '').trim() }
+          : {
+              serverUrl: String(serverUrl || '').trim(),
+              domain: String(domain || '').trim(),
+              username: String(username || '').trim(),
+            }),
         mode: mode === 'whitelist' ? 'whitelist' : 'blacklist',
         folders: sortFolderPaths(folders || []),
         backupDir: String(backupDir || '').trim(),
@@ -2320,7 +2528,29 @@ window.__ModuleLoader__.load({
       const [backupHistoryFeedback, setBackupHistoryFeedback] = useState(null);
       const [confirmingClearBackupHistory, setConfirmingClearBackupHistory] = useState(false);
       const [clearingBackupHistory, setClearingBackupHistory] = useState(false);
+      const [accountSource, setAccountSource] = useState('ews');
+      const [localEmail, setLocalEmail] = useState('');
+      const [ewsEmail, setEwsEmail] = useState('');
+      const [passwordChecked, setPasswordChecked] = useState(true);
+      const [hostPlatform, setHostPlatform] = useState('darwin');
+      const [outlookLocalSupported, setOutlookLocalSupported] = useState(true);
       const updatePollTimerRef = useRef(null);
+      const statusReqSeqRef = useRef(0);
+      const probeReqSeqRef = useRef(0);
+      const passwordSyncReqSeqRef = useRef(0);
+      const accountSourceRef = useRef(accountSource);
+      accountSourceRef.current = accountSource;
+      const modeFoldersRef = useRef(modeFolders);
+      modeFoldersRef.current = modeFolders;
+      const accountContextKey = buildAccountContextKey({
+        accountSource,
+        serverUrl,
+        domain,
+        username,
+        localEmail,
+      });
+      const accountContextKeyRef = useRef(accountContextKey);
+      accountContextKeyRef.current = accountContextKey;
       const historyReqSeqRef = useRef(0);
       const historyDebounceRef = useRef(null);
       const historyCategoryRef = useRef(historyCategory);
@@ -2357,47 +2587,115 @@ window.__ModuleLoader__.load({
         });
       }, []);
 
+      const buildAclOnlyFolders = useCallback((foldersMap) => {
+        const src = foldersMap || modeFoldersRef.current || { whitelist: [], blacklist: [] };
+        const paths = new Set([...(src.whitelist || []), ...(src.blacklist || [])]);
+        return Array.from(paths).map((p) => {
+          const segs = p.split('/');
+          return { path: p, name: segs[segs.length - 1] || p };
+        });
+      }, []);
+
+      const invalidateProbeAndStaleTree = useCallback(() => {
+        probeReqSeqRef.current += 1;
+        setProbing(false);
+        setProbedPaths(null);
+        setKnownFolders(buildAclOnlyFolders());
+        setFeedback((prev) => (prev && prev.scope === 'top' ? null : prev));
+      }, [buildAclOnlyFolders]);
+
+      const syncEwsPasswordStatus = useCallback(async () => {
+        const reqSeq = ++passwordSyncReqSeqRef.current;
+        try {
+          const resp = await fetch('dsh-exchange/api/status?source=ews', { method: 'GET', cache: 'no-store' });
+          const data = await readJsonSafely(resp);
+          if (
+            !mountedRef.current ||
+            reqSeq !== passwordSyncReqSeqRef.current ||
+            accountSourceRef.current !== 'ews'
+          ) {
+            return;
+          }
+          if (!resp.ok || !data.ok) return;
+          const nextPassSet = Boolean(data.passwordSet);
+          const nextPassSource = data.passwordSource || 'none';
+          setPasswordSet(nextPassSet);
+          setPasswordSource(nextPassSource);
+          setPasswordChecked(true);
+          setEditingPassword(!nextPassSet && nextPassSource !== 'env');
+        } catch {
+          // Keep current state cleanly if background sync fails.
+        }
+      }, []);
+
       const loadStatus = useCallback(async () => {
+        const reqSeq = ++statusReqSeqRef.current;
+        probeReqSeqRef.current += 1;
+        passwordSyncReqSeqRef.current += 1;
+        setProbing(false);
         setLoading(true);
         setLoadFailed(false);
         setLoadErrorMsg('');
         try {
           const resp = await fetch('dsh-exchange/api/status', { method: 'GET' });
           const data = await readJsonSafely(resp);
+          if (!mountedRef.current || reqSeq !== statusReqSeqRef.current) return;
           if (!resp.ok || !data.ok) {
             throw new Error(formatApiError(data, resp.status, tRef.current));
           }
+          const nextAccountSource = data.account?.source === 'outlook-local' ? 'outlook-local' : 'ews';
           const nextUrl = data.account?.serverUrl || '';
           const nextDomain = data.account?.domain || '';
-          const nextUser = data.account?.username || data.account?.email || '';
-          const nextPassSet = Boolean(data.passwordSet);
-          const nextPassSource = data.passwordSource || 'none';
+          const nextEwsEmail = data.account?.email || '';
+          const nextUser = data.account?.username || nextEwsEmail || '';
+          const nextLocalEmail = typeof data.account?.localEmail === 'string' ? data.account.localEmail : '';
+          const nextPassChecked = data.passwordChecked !== false;
+          const nextPassSet = nextPassChecked ? Boolean(data.passwordSet) : false;
+          const nextPassSource = nextPassChecked ? (data.passwordSource || 'none') : 'none';
+          const nextPlatform = typeof data.platform === 'string' && data.platform ? data.platform : 'darwin';
+          const nextOutlookSupported = typeof data.outlookLocalSupported === 'boolean'
+            ? data.outlookLocalSupported
+            : true;
           const nextMode = data.access?.mode === 'whitelist' ? 'whitelist' : 'blacklist';
           const savedFolders = Array.isArray(data.access?.folders) ? data.access.folders : [];
 
+          accountSourceRef.current = nextAccountSource;
+          accountContextKeyRef.current = buildAccountContextKey({
+            accountSource: nextAccountSource,
+            serverUrl: nextUrl,
+            domain: nextDomain,
+            username: nextUser,
+            localEmail: nextLocalEmail,
+          });
+          setAccountSource(nextAccountSource);
           setServerUrl(nextUrl);
           setDomain(nextDomain);
+          setEwsEmail(nextEwsEmail);
           setUsername(nextUser);
+          setLocalEmail(nextLocalEmail);
+          setHostPlatform(nextPlatform);
+          setOutlookLocalSupported(nextOutlookSupported);
+          setPasswordChecked(nextPassChecked);
           setPasswordSet(nextPassSet);
           setPasswordSource(nextPassSource);
           // Auto-expand password input on first-time setup when not set via env or store (UX I3)
-          setEditingPassword(!nextPassSet && nextPassSource !== 'env');
+          setEditingPassword(nextPassChecked && !nextPassSet && nextPassSource !== 'env');
           setPasswordInput('');
+          setShowPassword(false);
           setMode(nextMode);
-          setModeFolders({
+          const nextModeFolders = {
             whitelist: nextMode === 'whitelist' ? savedFolders : [],
             blacklist: nextMode === 'blacklist' ? savedFolders : [],
-          });
-          setKnownFolders((prev) => {
-            const byPath = new Map(prev.map((f) => [f.path, f]));
-            for (const p of savedFolders) {
-              if (!byPath.has(p)) {
-                const segs = p.split('/');
-                byPath.set(p, { path: p, name: segs[segs.length - 1] || p });
-              }
-            }
-            return Array.from(byPath.values());
-          });
+          };
+          modeFoldersRef.current = nextModeFolders;
+          setModeFolders(nextModeFolders);
+          setProbedPaths(null);
+          setKnownFolders(
+            savedFolders.map((p) => {
+              const segs = p.split('/');
+              return { path: p, name: segs[segs.length - 1] || p };
+            }),
+          );
           setEmergencyLock(Boolean(data.access?.emergencyLock));
           if (activeSidebarController) {
             activeSidebarController.syncFromServer(data);
@@ -2442,9 +2740,11 @@ window.__ModuleLoader__.load({
           }
           setSavedBackupPreconditionsSnapshot(
             makeBackupPreconditionsSnapshot({
+              accountSource: nextAccountSource,
               serverUrl: nextUrl,
               domain: nextDomain,
               username: nextUser,
+              localEmail: nextLocalEmail,
               mode: nextMode,
               folders: savedFolders,
               backupDir: nextBackupDir,
@@ -2464,16 +2764,18 @@ window.__ModuleLoader__.load({
               setWhatsNewModal({
                 version: ver,
                 previousVersion: modalState.previousVersion,
-                hasAccount: Boolean(nextUrl || nextUser),
+                hasAccount: Boolean(nextUrl || nextUser || nextLocalEmail),
                 releaseNote: data.releaseNote || null,
               });
             }
           }
           setSavedSnapshot(
             makeFormSnapshot({
+              accountSource: nextAccountSource,
               serverUrl: nextUrl,
               domain: nextDomain,
               username: nextUser,
+              localEmail: nextLocalEmail,
               mode: nextMode,
               folders: savedFolders,
               backupDir: nextBackupDir,
@@ -2484,10 +2786,13 @@ window.__ModuleLoader__.load({
             }),
           );
         } catch (err) {
+          if (!mountedRef.current || reqSeq !== statusReqSeqRef.current) return;
           setLoadFailed(true);
           setLoadErrorMsg(tRef.current('loadError', { msg: err?.message || String(err) }));
         } finally {
-          setLoading(false);
+          if (mountedRef.current && reqSeq === statusReqSeqRef.current) {
+            setLoading(false);
+          }
         }
       }, []);
 
@@ -2950,7 +3255,9 @@ window.__ModuleLoader__.load({
         });
       }, []);
 
-      const urlErrorKey = useMemo(() => validateClientServerUrl(serverUrl), [serverUrl]);
+      const isLocalOutlook = accountSource === 'outlook-local';
+      const urlErrorKey = useMemo(() => (isLocalOutlook ? null : validateClientServerUrl(serverUrl)), [isLocalOutlook, serverUrl]);
+      const localEmailErrorKey = useMemo(() => (isLocalOutlook ? validateClientLocalEmail(localEmail) : null), [isLocalOutlook, localEmail]);
       const backupDirErrorKey = useMemo(() => {
         if (loading || loadFailed) return null;
         return validateClientBackupDir(backupDir, { requireNonEmpty: backupSupported });
@@ -2974,9 +3281,11 @@ window.__ModuleLoader__.load({
       const currentSnapshot = useMemo(
         () =>
           makeFormSnapshot({
+            accountSource,
             serverUrl,
             domain,
             username,
+            localEmail,
             mode,
             folders: selectedFolders,
             backupDir,
@@ -2985,35 +3294,51 @@ window.__ModuleLoader__.load({
             backupTime,
             backupDayOfWeek,
           }),
-        [serverUrl, domain, username, mode, selectedFolders, backupDir, backupRange, backupSchedule, backupTime, backupDayOfWeek],
+        [accountSource, serverUrl, domain, username, localEmail, mode, selectedFolders, backupDir, backupRange, backupSchedule, backupTime, backupDayOfWeek],
       );
 
       const currentBackupPreconditionsSnapshot = useMemo(
         () =>
           makeBackupPreconditionsSnapshot({
+            accountSource,
             serverUrl,
             domain,
             username,
+            localEmail,
             mode,
             folders: selectedFolders,
             backupDir,
             backupRange,
           }),
-        [serverUrl, domain, username, mode, selectedFolders, backupDir, backupRange],
+        [accountSource, serverUrl, domain, username, localEmail, mode, selectedFolders, backupDir, backupRange],
       );
 
-      const isDirty = !loading && !loadFailed && (currentSnapshot !== savedSnapshot || passwordInput.length > 0);
+      const hasPendingPasswordInput = !isLocalOutlook && passwordInput.length > 0;
+      const isDirty = !loading && !loadFailed && (currentSnapshot !== savedSnapshot || hasPendingPasswordInput);
       const controlsDisabled = loading || loadFailed;
       const hasUnsavedBackupPreconditions =
         !loading &&
         !loadFailed &&
-        (currentBackupPreconditionsSnapshot !== savedBackupPreconditionsSnapshot || passwordInput.length > 0);
+        (currentBackupPreconditionsSnapshot !== savedBackupPreconditionsSnapshot || hasPendingPasswordInput);
+
+      const saveDisabled = isLocalOutlook
+        ? (controlsDisabled || saving || !outlookLocalSupported || !localEmail.trim() || Boolean(localEmailErrorKey) || Boolean(backupDirErrorKey))
+        : (controlsDisabled || saving || Boolean(urlErrorKey) || Boolean(backupDirErrorKey));
+
+      const probeDisabled = isLocalOutlook
+        ? (controlsDisabled || probing || !outlookLocalSupported || !localEmail.trim() || Boolean(localEmailErrorKey))
+        : (controlsDisabled || probing || !serverUrl.trim() || Boolean(urlErrorKey));
 
       const backupBlockedReasonKey = useMemo(() => {
         if (loading || loadFailed) return null;
         if (emergencyLock) return 'backupBlockedLock';
-        if (!serverUrl.trim() || !passwordSet) return 'backupBlockedConfig';
-        if (urlErrorKey) return urlErrorKey;
+        if (isLocalOutlook) {
+          if (!outlookLocalSupported) return 'backupBlockedUnsupportedPlatform';
+          if (!localEmail.trim() || localEmailErrorKey) return 'backupBlockedLocalConfig';
+        } else {
+          if (!serverUrl.trim() || !passwordSet) return 'backupBlockedConfig';
+          if (urlErrorKey) return urlErrorKey;
+        }
         if (backupDirErrorKey) return backupDirErrorKey;
         if (hasUnsavedBackupPreconditions) return 'backupBlockedUnsaved';
         return null;
@@ -3021,6 +3346,10 @@ window.__ModuleLoader__.load({
         loading,
         loadFailed,
         emergencyLock,
+        isLocalOutlook,
+        outlookLocalSupported,
+        localEmail,
+        localEmailErrorKey,
         serverUrl,
         passwordSet,
         urlErrorKey,
@@ -3114,46 +3443,175 @@ window.__ModuleLoader__.load({
         }
       };
 
+      const handleSelectAccountSource = (nextSource) => {
+        if (controlsDisabled || nextSource === accountSource) return;
+        const normalized = nextSource === 'outlook-local' ? 'outlook-local' : 'ews';
+        passwordSyncReqSeqRef.current += 1;
+        invalidateProbeAndStaleTree();
+        setBackupFeedback(null);
+        accountSourceRef.current = normalized;
+
+        let nextLocalEmailVal = localEmail;
+        if (normalized === 'outlook-local') {
+          setPasswordInput('');
+          setShowPassword(false);
+          if (!localEmail.trim()) {
+            const suggested = suggestInitialLocalEmail({ email: ewsEmail, username });
+            if (suggested) {
+              nextLocalEmailVal = suggested;
+              setLocalEmail(suggested);
+            }
+          }
+        }
+        accountContextKeyRef.current = buildAccountContextKey({
+          accountSource: normalized,
+          serverUrl,
+          domain,
+          username,
+          localEmail: nextLocalEmailVal,
+        });
+        setAccountSource(normalized);
+        if (normalized === 'ews' && !passwordChecked) {
+          void syncEwsPasswordStatus();
+        }
+      };
+
+      const handleServerUrlChange = (nextVal) => {
+        setServerUrl(nextVal);
+        if (!isLocalOutlook) {
+          accountContextKeyRef.current = buildAccountContextKey({
+            accountSource,
+            serverUrl: nextVal,
+            domain,
+            username,
+            localEmail,
+          });
+          invalidateProbeAndStaleTree();
+        }
+      };
+
+      const handleUsernameChange = (nextVal) => {
+        setUsername(nextVal);
+        if (!isLocalOutlook) {
+          accountContextKeyRef.current = buildAccountContextKey({
+            accountSource,
+            serverUrl,
+            domain,
+            username: nextVal,
+            localEmail,
+          });
+          invalidateProbeAndStaleTree();
+        }
+      };
+
+      const handleDomainChange = (nextVal) => {
+        setDomain(nextVal);
+        if (!isLocalOutlook) {
+          accountContextKeyRef.current = buildAccountContextKey({
+            accountSource,
+            serverUrl,
+            domain: nextVal,
+            username,
+            localEmail,
+          });
+          invalidateProbeAndStaleTree();
+        }
+      };
+
+      const handleLocalEmailChange = (nextVal) => {
+        setLocalEmail(nextVal);
+        if (isLocalOutlook) {
+          accountContextKeyRef.current = buildAccountContextKey({
+            accountSource,
+            serverUrl,
+            domain,
+            username,
+            localEmail: nextVal,
+          });
+          invalidateProbeAndStaleTree();
+        }
+      };
+
       const handleProbe = async () => {
-        if (urlErrorKey) return;
+        if (probeDisabled) return;
+        const targetSource = accountSource;
+        const reqSeq = ++probeReqSeqRef.current;
+        const reqContextKey = buildAccountContextKey({
+          accountSource: targetSource,
+          serverUrl,
+          domain,
+          username,
+          localEmail,
+        });
+        accountContextKeyRef.current = reqContextKey;
         setFeedback(null);
         setProbing(true);
-        const derivedEmail = String(username || '').trim().includes('@') ? String(username || '').trim() : '';
+
+        const bodyPayload = targetSource === 'outlook-local'
+          ? {
+              source: 'outlook-local',
+              localEmail: localEmail.trim(),
+            }
+          : {
+              source: 'ews',
+              serverUrl,
+              email: String(username || '').trim().includes('@') ? String(username || '').trim() : '',
+              domain,
+              username,
+              ...(editingPassword && passwordInput ? { password: passwordInput } : {}),
+            };
+
         try {
           const resp = await fetch('dsh-exchange/api/probe', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({
-              serverUrl,
-              email: derivedEmail,
-              domain,
-              username,
-              ...(editingPassword && passwordInput ? { password: passwordInput } : {}),
-            }),
+            body: JSON.stringify(bodyPayload),
           });
           const data = await readJsonSafely(resp);
+          if (
+            !mountedRef.current ||
+            reqSeq !== probeReqSeqRef.current ||
+            reqContextKey !== accountContextKeyRef.current
+          ) {
+            return;
+          }
           if (!resp.ok || !data.ok) {
-            setFeedback({ scope: 'top', tone: 'err', text: formatApiError(data, resp.status, t) });
+            setFeedback({
+              scope: 'top',
+              tone: 'err',
+              text: formatApiError(data, resp.status, t, { source: targetSource }),
+            });
             return;
           }
           const loaded = Array.isArray(data.folders) ? data.folders : [];
           setKnownFolders(loaded);
           setProbedPaths(new Set(loaded.map((f) => f.path)));
-          const baseMsg = t('probeSuccess', { count: String(loaded.length) });
+          const baseMsg = targetSource === 'outlook-local'
+            ? t('probeLocalSuccess', { count: String(loaded.length) })
+            : t('probeSuccess', { count: String(loaded.length) });
           setFeedback({
             scope: 'top',
             tone: 'ok',
             text: isDirty ? `${baseMsg} ${t('probeUnsavedHint')}` : baseMsg,
           });
         } catch (err) {
+          if (
+            !mountedRef.current ||
+            reqSeq !== probeReqSeqRef.current ||
+            reqContextKey !== accountContextKeyRef.current
+          ) {
+            return;
+          }
           setFeedback({ scope: 'top', tone: 'err', text: err?.message || String(err) });
         } finally {
-          setProbing(false);
+          if (mountedRef.current && reqSeq === probeReqSeqRef.current) {
+            setProbing(false);
+          }
         }
       };
 
       const handleClearStoredPassword = async () => {
-        if (controlsDisabled || saving) return;
+        if (controlsDisabled || saving || isLocalOutlook) return;
         setFeedback(null);
         setSaving(true);
         try {
@@ -3171,6 +3629,7 @@ window.__ModuleLoader__.load({
           const nextSource = data.passwordSource || 'none';
           setPasswordSet(nextSet);
           setPasswordSource(nextSource);
+          setPasswordChecked(true);
           setEditingPassword(!nextSet && nextSource !== 'env');
           setPasswordInput('');
           setFeedback({ scope: 'top', tone: 'ok', text: t('passwordClearedOk') });
@@ -3182,15 +3641,28 @@ window.__ModuleLoader__.load({
       };
 
       const handleSave = async (scope = 'bottom') => {
-        if (controlsDisabled || saving || urlErrorKey || backupDirErrorKey) return;
+        if (saveDisabled) return;
+        const targetSource = accountSource;
         setFeedback(null);
         setBackupFeedback(null);
         setConfirmingReset(false);
         setSaving(true);
         const derivedEmail = String(username || '').trim().includes('@') ? String(username || '').trim() : '';
         try {
+          const accountPayload = targetSource === 'outlook-local'
+            ? {
+                source: 'outlook-local',
+                localEmail: localEmail.trim(),
+              }
+            : {
+                source: 'ews',
+                serverUrl,
+                email: derivedEmail,
+                domain,
+                username,
+              };
           const payload = {
-            account: { serverUrl, email: derivedEmail, domain, username },
+            account: accountPayload,
             access: { mode, folders: selectedFolders, emergencyLock },
             backup: {
               ...(backupDir.trim() ? { dir: backupDir.trim() } : {}),
@@ -3200,7 +3672,7 @@ window.__ModuleLoader__.load({
               dayOfWeek: backupDayOfWeek,
             },
           };
-          if (passwordSource !== 'env' && editingPassword && passwordInput) {
+          if (targetSource === 'ews' && passwordSource !== 'env' && editingPassword && passwordInput) {
             payload.password = passwordInput;
           }
           const resp = await fetch('dsh-exchange/api/save', {
@@ -3210,11 +3682,43 @@ window.__ModuleLoader__.load({
           });
           const data = await readJsonSafely(resp);
           if (!resp.ok || !data.ok) {
-            setFeedback({ scope, tone: 'err', text: formatApiError(data, resp.status, t) });
+            setFeedback({
+              scope,
+              tone: 'err',
+              text: formatApiError(data, resp.status, t, { source: targetSource }),
+            });
             return;
           }
-          const nextSet = Boolean(data.passwordSet);
-          const nextSource = data.passwordSource || 'none';
+
+          const savedAccount = data.state?.account;
+          const persistedSource = savedAccount?.source === 'outlook-local'
+            ? 'outlook-local'
+            : (savedAccount?.source === 'ews' ? 'ews' : targetSource);
+          const persistedUrl = typeof savedAccount?.serverUrl === 'string' ? savedAccount.serverUrl : serverUrl;
+          const persistedDomain = typeof savedAccount?.domain === 'string' ? savedAccount.domain : domain;
+          const persistedEwsEmail = typeof savedAccount?.email === 'string' ? savedAccount.email : ewsEmail;
+          const persistedUser = typeof savedAccount?.username === 'string'
+            ? (savedAccount.username || savedAccount.email || '')
+            : username;
+          const persistedLocalEmail = typeof savedAccount?.localEmail === 'string'
+            ? savedAccount.localEmail
+            : localEmail.trim();
+
+          accountSourceRef.current = persistedSource;
+          accountContextKeyRef.current = buildAccountContextKey({
+            accountSource: persistedSource,
+            serverUrl: persistedUrl,
+            domain: persistedDomain,
+            username: persistedUser,
+            localEmail: persistedLocalEmail,
+          });
+          setAccountSource(persistedSource);
+          setServerUrl(persistedUrl);
+          setDomain(persistedDomain);
+          setEwsEmail(persistedEwsEmail);
+          setUsername(persistedUser);
+          setLocalEmail(persistedLocalEmail);
+
           const savedBackup = data.state?.backup;
           const persistedBackupDir = typeof savedBackup?.dir === 'string' && savedBackup.dir
             ? savedBackup.dir
@@ -3237,16 +3741,23 @@ window.__ModuleLoader__.load({
           if (data.backupStatus && typeof data.backupStatus === 'object') {
             setBackupStatus(extractBackupSnapshot(data.backupStatus));
           }
-          setPasswordSet(nextSet);
-          setPasswordSource(nextSource);
-          setEditingPassword(!nextSet && nextSource !== 'env');
+          if (data.passwordChecked !== false) {
+            const nextSet = Boolean(data.passwordSet);
+            const nextSource = data.passwordSource || 'none';
+            setPasswordSet(nextSet);
+            setPasswordSource(nextSource);
+            setPasswordChecked(true);
+            setEditingPassword(!nextSet && nextSource !== 'env');
+          }
           setPasswordInput('');
           setShowPassword(false);
           setSavedBackupPreconditionsSnapshot(
             makeBackupPreconditionsSnapshot({
-              serverUrl,
-              domain,
-              username,
+              accountSource: persistedSource,
+              serverUrl: persistedUrl,
+              domain: persistedDomain,
+              username: persistedUser,
+              localEmail: persistedLocalEmail,
               mode,
               folders: selectedFolders,
               backupDir: persistedBackupDir,
@@ -3255,9 +3766,11 @@ window.__ModuleLoader__.load({
           );
           setSavedSnapshot(
             makeFormSnapshot({
-              serverUrl,
-              domain,
-              username,
+              accountSource: persistedSource,
+              serverUrl: persistedUrl,
+              domain: persistedDomain,
+              username: persistedUser,
+              localEmail: persistedLocalEmail,
               mode,
               folders: selectedFolders,
               backupDir: persistedBackupDir,
@@ -3287,7 +3800,7 @@ window.__ModuleLoader__.load({
           });
           const data = await readJsonSafely(resp);
           if (!resp.ok || !data.ok) {
-            setFeedback({ scope: 'bottom', tone: 'err', text: formatApiError(data, resp.status, t) });
+            setFeedback({ scope: 'bottom', tone: 'err', text: formatApiError(data, resp.status, t, { source: accountSource }) });
             return;
           }
           const savedBackup = data.state?.backup;
@@ -3311,14 +3824,17 @@ window.__ModuleLoader__.load({
             setBackupStatus(extractBackupSnapshot(data.backupStatus));
           }
           setMode('blacklist');
+          modeFoldersRef.current = { whitelist: [], blacklist: [] };
           setModeFolders({ whitelist: [], blacklist: [] });
           setEmergencyLock(false);
           setConfirmingReset(false);
           setSavedBackupPreconditionsSnapshot(
             makeBackupPreconditionsSnapshot({
+              accountSource,
               serverUrl,
               domain,
               username,
+              localEmail,
               mode: 'blacklist',
               folders: [],
               backupDir: preservedBackupDir,
@@ -3327,9 +3843,11 @@ window.__ModuleLoader__.load({
           );
           setSavedSnapshot(
             makeFormSnapshot({
+              accountSource,
               serverUrl,
               domain,
               username,
+              localEmail,
               mode: 'blacklist',
               folders: [],
               backupDir: preservedBackupDir,
@@ -3360,7 +3878,10 @@ window.__ModuleLoader__.load({
           const data = await readJsonSafely(resp);
           if (!mountedRef.current) return;
           if (!resp.ok || !data.ok) {
-            setBackupFeedback({ tone: 'err', text: formatApiError(data, resp.status, t) });
+            setBackupFeedback({
+              tone: 'err',
+              text: formatApiError(data, resp.status, t, { source: accountSource }),
+            });
             if (resp.status === 409) {
               try {
                 const sResp = await fetch('dsh-exchange/api/backup/status', { method: 'GET', cache: 'no-store' });
@@ -3403,7 +3924,10 @@ window.__ModuleLoader__.load({
           const data = await readJsonSafely(resp);
           if (!mountedRef.current) return;
           if (!resp.ok || !data.ok) {
-            setBackupFeedback({ tone: 'err', text: formatApiError(data, resp.status, t) });
+            setBackupFeedback({
+              tone: 'err',
+              text: formatApiError(data, resp.status, t, { source: accountSource }),
+            });
             return;
           }
           setBackupStatus((prev) => ({
@@ -3492,7 +4016,7 @@ window.__ModuleLoader__.load({
                         setWhatsNewModal({
                           version: pluginVersion,
                           previousVersion: '',
-                          hasAccount: Boolean(serverUrl || username),
+                          hasAccount: Boolean(serverUrl || username || localEmail),
                           releaseNote,
                         }),
                     },
@@ -4413,132 +4937,235 @@ window.__ModuleLoader__.load({
                 'aria-labelledby': 'dsh-ex-tab-settings',
                 style: { display: 'flex', flexDirection: 'column', gap: '16px' },
               },
-              // Exchange Connection Card
+              // Mail Source & Connection Card
               h(
                 'section',
-                { className: 'dsh-ex-card' },
-          h('h3', { className: 'dsh-ex-card-title' }, t('sectionAccount')),
+                { className: 'dsh-ex-card', 'data-testid': 'dsh-ex-connection-card' },
           h(
             'div',
-            { className: 'dsh-ex-field' },
-            h('label', { className: 'dsh-ex-label', htmlFor: 'dsh-ex-server-url' }, t('serverUrl')),
-            h('input', {
-              id: 'dsh-ex-server-url',
-              className: `dsh-ex-input ${urlErrorKey ? 'dsh-ex-input-error' : ''}`,
-              type: 'url',
-              value: serverUrl,
-              placeholder: t('serverUrlPlaceholder'),
-              disabled: controlsDisabled,
-              onChange: (e) => setServerUrl(e.target.value),
-            }),
-            urlErrorKey
-              ? h('span', { className: 'dsh-ex-error-text', role: 'alert' }, t(urlErrorKey))
-              : h('span', { className: 'dsh-ex-hint' }, t('httpsHint')),
-          ),
-          h(
-            'div',
-            { className: 'dsh-ex-row-2' },
+            { className: 'dsh-ex-card-header' },
+            h('h3', { className: 'dsh-ex-card-title' }, t('sectionAccount')),
             h(
-              'div',
-              { className: 'dsh-ex-field' },
-              h('label', { className: 'dsh-ex-label', htmlFor: 'dsh-ex-username' }, t('username')),
-              h('input', {
-                id: 'dsh-ex-username',
-                className: 'dsh-ex-input',
-                type: 'text',
-                value: username,
-                placeholder: t('usernamePlaceholder'),
-                disabled: controlsDisabled,
-                onChange: (e) => setUsername(e.target.value),
-              }),
-              h('span', { className: 'dsh-ex-hint' }, t('usernameHint')),
-            ),
-            h(
-              'div',
-              { className: 'dsh-ex-field' },
-              h('label', { className: 'dsh-ex-label', htmlFor: 'dsh-ex-domain' }, t('domain')),
-              h('input', {
-                id: 'dsh-ex-domain',
-                className: 'dsh-ex-input',
-                type: 'text',
-                value: domain,
-                placeholder: t('domainPlaceholder'),
-                disabled: controlsDisabled,
-                onChange: (e) => setDomain(e.target.value),
-              }),
+              'span',
+              { className: `dsh-ex-pill ${isLocalOutlook ? 'dsh-ex-pill-info' : 'dsh-ex-pill-neutral'}` },
+              isLocalOutlook ? t('sourceOutlookLocalShort') : t('sourceEwsShort'),
             ),
           ),
           h(
             'div',
             { className: 'dsh-ex-field' },
-            h('span', { className: 'dsh-ex-label' }, t('password')),
+            h('span', { className: 'dsh-ex-label' }, t('sourceLabel')),
             h(
               'div',
-              { className: 'dsh-ex-inline' },
+              {
+                className: 'dsh-ex-source-switch',
+                role: 'radiogroup',
+                'aria-label': t('sourceLabel'),
+                'data-testid': 'dsh-ex-source-switch',
+              },
               h(
-                'span',
-                { className: `dsh-ex-pill ${passwordSet ? 'dsh-ex-pill-allow' : 'dsh-ex-pill-neutral'}` },
-                passwordBadgeText,
+                'button',
+                {
+                  type: 'button',
+                  role: 'radio',
+                  'aria-checked': !isLocalOutlook,
+                  'data-testid': 'dsh-ex-source-ews',
+                  className: `dsh-ex-source-opt ${!isLocalOutlook ? 'dsh-ex-source-opt-active' : ''}`,
+                  disabled: controlsDisabled,
+                  onClick: () => handleSelectAccountSource('ews'),
+                },
+                t('sourceEws'),
               ),
-              passwordSource !== 'env' && passwordSet
-                ? h(
-                    'button',
-                    {
-                      type: 'button',
-                      className: 'dsh-ex-btn',
-                      disabled: controlsDisabled || saving,
-                      onClick: () => {
-                        setEditingPassword((v) => !v);
-                        setPasswordInput('');
-                        setShowPassword(false);
-                      },
-                    },
-                    editingPassword ? t('cancelChange') : t('changePassword'),
-                  )
-                : null,
-              passwordSource === 'credentials'
-                ? h(
-                    'button',
-                    {
-                      type: 'button',
-                      className: 'dsh-ex-btn',
-                      disabled: controlsDisabled || saving,
-                      onClick: handleClearStoredPassword,
-                    },
-                    t('clearPasswordBtn'),
-                  )
-                : null,
+              h(
+                'button',
+                {
+                  type: 'button',
+                  role: 'radio',
+                  'aria-checked': isLocalOutlook,
+                  'data-testid': 'dsh-ex-source-outlook-local',
+                  className: `dsh-ex-source-opt ${isLocalOutlook ? 'dsh-ex-source-opt-active' : ''}`,
+                  disabled: controlsDisabled,
+                  onClick: () => handleSelectAccountSource('outlook-local'),
+                },
+                h('span', null, t('sourceOutlookLocal')),
+                !outlookLocalSupported
+                  ? h('span', { className: 'dsh-ex-pill dsh-ex-pill-warn' }, t('sourceOutlookMacOnlyTag'))
+                  : null,
+              ),
             ),
-            passwordSource === 'env'
-              ? h('span', { className: 'dsh-ex-hint' }, t('passwordEnvHint'))
-              : editingPassword
-                ? h(
+            h('span', { className: 'dsh-ex-hint' }, t('sourceSwitchPreservedHint')),
+          ),
+          isLocalOutlook
+            ? h(
+                'div',
+                { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
+                !outlookLocalSupported
+                  ? h(
+                      'div',
+                      {
+                        className: 'dsh-ex-banner dsh-ex-banner-err',
+                        role: 'alert',
+                        'data-testid': 'dsh-ex-outlook-unsupported',
+                      },
+                      t('outlookUnsupportedBanner', { platform: hostPlatform }),
+                    )
+                  : null,
+                h(
+                  'div',
+                  { className: 'dsh-ex-field' },
+                  h('label', { className: 'dsh-ex-label', htmlFor: 'dsh-ex-local-email' }, t('localEmailLabel')),
+                  h('input', {
+                    id: 'dsh-ex-local-email',
+                    'data-testid': 'dsh-ex-local-email',
+                    className: `dsh-ex-input ${localEmailErrorKey ? 'dsh-ex-input-error' : ''}`,
+                    type: 'email',
+                    value: localEmail,
+                    placeholder: t('localEmailPlaceholder'),
+                    disabled: controlsDisabled || !outlookLocalSupported,
+                    onChange: (e) => handleLocalEmailChange(e.target.value),
+                  }),
+                  localEmailErrorKey
+                    ? h('span', { className: 'dsh-ex-error-text', role: 'alert' }, t(localEmailErrorKey))
+                    : h('span', { className: 'dsh-ex-hint' }, t('localEmailHint')),
+                ),
+                h(
+                  'div',
+                  { className: 'dsh-ex-info-box', 'data-testid': 'dsh-ex-outlook-notice' },
+                  h('div', { className: 'dsh-ex-info-title' }, t('outlookNoticeTitle')),
+                  h(
+                    'ul',
+                    { className: 'dsh-ex-info-list' },
+                    h('li', null, t('outlookNoticePerm')),
+                    h('li', null, t('outlookNoticeSynced')),
+                    h('li', null, t('outlookNoticeSelfSync')),
+                  ),
+                ),
+              )
+            : h(
+                'div',
+                { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
+                h(
+                  'div',
+                  { className: 'dsh-ex-field' },
+                  h('label', { className: 'dsh-ex-label', htmlFor: 'dsh-ex-server-url' }, t('serverUrl')),
+                  h('input', {
+                    id: 'dsh-ex-server-url',
+                    className: `dsh-ex-input ${urlErrorKey ? 'dsh-ex-input-error' : ''}`,
+                    type: 'url',
+                    value: serverUrl,
+                    placeholder: t('serverUrlPlaceholder'),
+                    disabled: controlsDisabled,
+                    onChange: (e) => handleServerUrlChange(e.target.value),
+                  }),
+                  urlErrorKey
+                    ? h('span', { className: 'dsh-ex-error-text', role: 'alert' }, t(urlErrorKey))
+                    : h('span', { className: 'dsh-ex-hint' }, t('httpsHint')),
+                ),
+                h(
+                  'div',
+                  { className: 'dsh-ex-row-2' },
+                  h(
+                    'div',
+                    { className: 'dsh-ex-field' },
+                    h('label', { className: 'dsh-ex-label', htmlFor: 'dsh-ex-username' }, t('username')),
+                    h('input', {
+                      id: 'dsh-ex-username',
+                      className: 'dsh-ex-input',
+                      type: 'text',
+                      value: username,
+                      placeholder: t('usernamePlaceholder'),
+                      disabled: controlsDisabled,
+                      onChange: (e) => handleUsernameChange(e.target.value),
+                    }),
+                    h('span', { className: 'dsh-ex-hint' }, t('usernameHint')),
+                  ),
+                  h(
+                    'div',
+                    { className: 'dsh-ex-field' },
+                    h('label', { className: 'dsh-ex-label', htmlFor: 'dsh-ex-domain' }, t('domain')),
+                    h('input', {
+                      id: 'dsh-ex-domain',
+                      className: 'dsh-ex-input',
+                      type: 'text',
+                      value: domain,
+                      placeholder: t('domainPlaceholder'),
+                      disabled: controlsDisabled,
+                      onChange: (e) => handleDomainChange(e.target.value),
+                    }),
+                  ),
+                ),
+                h(
+                  'div',
+                  { className: 'dsh-ex-field' },
+                  h('span', { className: 'dsh-ex-label' }, t('password')),
+                  h(
                     'div',
                     { className: 'dsh-ex-inline' },
-                    h('input', {
-                      id: 'dsh-ex-password',
-                      className: 'dsh-ex-input',
-                      style: { flex: 1 },
-                      type: showPassword ? 'text' : 'password',
-                      autoComplete: 'new-password',
-                      value: passwordInput,
-                      disabled: controlsDisabled,
-                      placeholder: t('passwordPlaceholder'),
-                      onChange: (e) => setPasswordInput(e.target.value),
-                    }),
                     h(
-                      'button',
-                      {
-                        type: 'button',
-                        className: 'dsh-ex-btn',
-                        disabled: controlsDisabled,
-                        onClick: () => setShowPassword((v) => !v),
-                      },
-                      showPassword ? t('hidePassword') : t('showPassword'),
+                      'span',
+                      { className: `dsh-ex-pill ${passwordSet ? 'dsh-ex-pill-allow' : 'dsh-ex-pill-neutral'}` },
+                      passwordBadgeText,
                     ),
-                  )
-                : null,
-          ),
+                    passwordSource !== 'env' && passwordSet
+                      ? h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'dsh-ex-btn',
+                            disabled: controlsDisabled || saving,
+                            onClick: () => {
+                              setEditingPassword((v) => !v);
+                              setPasswordInput('');
+                              setShowPassword(false);
+                            },
+                          },
+                          editingPassword ? t('cancelChange') : t('changePassword'),
+                        )
+                      : null,
+                    passwordSource === 'credentials'
+                      ? h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'dsh-ex-btn',
+                            disabled: controlsDisabled || saving,
+                            onClick: handleClearStoredPassword,
+                          },
+                          t('clearPasswordBtn'),
+                        )
+                      : null,
+                  ),
+                  passwordSource === 'env'
+                    ? h('span', { className: 'dsh-ex-hint' }, t('passwordEnvHint'))
+                    : editingPassword
+                      ? h(
+                          'div',
+                          { className: 'dsh-ex-inline' },
+                          h('input', {
+                            id: 'dsh-ex-password',
+                            className: 'dsh-ex-input',
+                            style: { flex: 1 },
+                            type: showPassword ? 'text' : 'password',
+                            autoComplete: 'new-password',
+                            value: passwordInput,
+                            disabled: controlsDisabled,
+                            placeholder: t('passwordPlaceholder'),
+                            onChange: (e) => setPasswordInput(e.target.value),
+                          }),
+                          h(
+                            'button',
+                            {
+                              type: 'button',
+                              className: 'dsh-ex-btn',
+                              disabled: controlsDisabled,
+                              onClick: () => setShowPassword((v) => !v),
+                            },
+                            showPassword ? t('hidePassword') : t('showPassword'),
+                          ),
+                        )
+                      : null,
+                ),
+              ),
           h(
             'div',
             { className: 'dsh-ex-actions' },
@@ -4550,7 +5177,7 @@ window.__ModuleLoader__.load({
                 {
                   type: 'button',
                   className: 'dsh-ex-btn dsh-ex-btn-primary',
-                  disabled: controlsDisabled || saving || Boolean(urlErrorKey) || Boolean(backupDirErrorKey),
+                  disabled: saveDisabled,
                   onClick: () => handleSave('top'),
                 },
                 saving ? t('savingBtn') : t('saveBtn'),
@@ -4560,10 +5187,13 @@ window.__ModuleLoader__.load({
                 {
                   type: 'button',
                   className: 'dsh-ex-btn',
-                  disabled: controlsDisabled || probing || !serverUrl.trim() || Boolean(urlErrorKey),
+                  'data-testid': 'dsh-ex-probe-btn',
+                  disabled: probeDisabled,
                   onClick: handleProbe,
                 },
-                probing ? t('probingBtn') : t('probeBtn'),
+                isLocalOutlook
+                  ? (probing ? t('probingLocalBtn') : t('probeLocalBtn'))
+                  : (probing ? t('probingBtn') : t('probeBtn')),
               ),
             ),
             isDirty
@@ -4670,7 +5300,7 @@ window.__ModuleLoader__.load({
                 )
               : null,
             allKnownPaths.length === 0
-              ? h('div', { className: 'dsh-ex-hint' }, t('folderEmpty'))
+              ? h('div', { className: 'dsh-ex-hint' }, isLocalOutlook ? t('folderEmptyLocal') : t('folderEmpty'))
               : visiblePaths.length === 0
                 ? h('div', { className: 'dsh-ex-hint' }, t('folderFilterEmpty'))
                 : h(
@@ -5141,16 +5771,16 @@ window.__ModuleLoader__.load({
             h(
               'div',
               { className: 'dsh-ex-inline' },
-              h(
-                'button',
-                {
-                  type: 'button',
-                  className: 'dsh-ex-btn dsh-ex-btn-primary',
-                  disabled: controlsDisabled || saving || Boolean(urlErrorKey) || Boolean(backupDirErrorKey),
-                  onClick: () => handleSave('bottom'),
-                },
-                saving ? t('savingBtn') : t('saveBtn'),
-              ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dsh-ex-btn dsh-ex-btn-primary',
+                    disabled: saveDisabled,
+                    onClick: () => handleSave('bottom'),
+                  },
+                  saving ? t('savingBtn') : t('saveBtn'),
+                ),
               h(
                 'button',
                 {
@@ -5185,6 +5815,8 @@ window.__ModuleLoader__.load({
       __getAncestorBlockedPath: getAncestorBlockedPath,
       __isFolderIndeterminate: isFolderIndeterminate,
       __validateClientServerUrl: validateClientServerUrl,
+      __validateClientLocalEmail: validateClientLocalEmail,
+      __suggestInitialLocalEmail: suggestInitialLocalEmail,
       __formatApiError: formatApiError,
       __formatActivityEntry: formatActivityEntry,
       __matchesMailTrigger: matchesMailTrigger,
@@ -5257,7 +5889,12 @@ window.__ModuleLoader__.load({
                         t,
                         pluginVersion: ver,
                         previousVersion: modalState.previousVersion,
-                        hasAccount: Boolean(data.account?.serverUrl || data.account?.username || data.account?.email),
+                        hasAccount: Boolean(
+                          data.account?.serverUrl ||
+                          data.account?.username ||
+                          data.account?.email ||
+                          data.account?.localEmail
+                        ),
                         releaseNote: data.releaseNote || null,
                       });
                     }

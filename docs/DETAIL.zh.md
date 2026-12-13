@@ -1,8 +1,10 @@
 # Mail Assistant 邮箱助理
 
-面向企业自建 Microsoft Exchange Server（HTTPS EWS + NTLM）的隐私优先、仅保存草稿邮箱插件，专为日常邮件处理与认证项目管理工作流（如 Widevine、AirPlay2、DTS、Dolby 等）打造：提供目录级隐私权限隔离、邮件检索与阅读、会话线程重建、启发式 Jira 工单与待办提取、项目进度汇总、可视化 **Agent 操作历史**，以及通过 `@mail` 按需触发的 **仅草稿箱起草** 能力。
+面向企业 Microsoft Exchange 的隐私优先、仅保存草稿邮箱插件，支持 **联网 Exchange（HTTPS EWS + NTLM）** 与 **本地 Outlook（macOS）** 两种读取来源互斥切换，专为日常邮件处理与认证项目管理工作流（如 Widevine、AirPlay2、DTS、Dolby 等）打造：提供目录级隐私权限隔离、邮件检索与阅读、会话线程重建、启发式 Jira 工单与待办提取、项目进度汇总、可视化 **Agent 操作历史**，以及通过 `@mail` 按需触发的 **仅草稿箱起草** 能力。
 
 ## 核心特性
+
+- **双来源互斥切换（联网 EWS / 本地 macOS Outlook）**：在设置页一键切换「联网 Exchange (EWS)」与「本地 Outlook (macOS)」，全部 17 个工具以及手动/定时本地备份共用所选来源。本地模式仅需填写唯一匹配的 Exchange 邮箱地址（不要求 EWS 地址与密码、不访问密码服务、不连 EWS），切换模式完整保留 EWS 配置、已存凭据、历史目录权限与紧急锁定。
 
 - **左上角全局快捷入口**：在 DeepSeek Harness 左侧全局导航区提供一键直达的 **Mail Assistant** 入口，并可在设置页、插件详情页或主页面随时隐藏或恢复。
 - **Agent 操作历史面板**：直观查看 Agent 最近读取过哪些邮件（主题、发件人、所在目录）、创建或修改过哪些草稿（主题、收件人、字数）、发起过哪些搜索与分析，以及被权限拦截的访问（`PERM_001`），支持统计概览、分类筛选、关键词搜索与二次确认清空展示。
@@ -17,18 +19,20 @@
 - **禁止永久删除**：调用 `exchange_delete_email` 并传入 `permanent: true` 时，会在发起任何 EWS 请求前直接拒绝并返回 `PERM_001`。
 - **`@mail` 会话按需激活**：全部 17 个 `exchange_*` 工具与邮箱系统提示词默认完全隐藏，仅在用户输入独立的 `@mail` 触发词后（严格词边界校验，自动忽略 `@mail2`、`user@mail.company.com` 以及助手/工具消息）才在当前会话激活。
 - **文件夹级权限隔离**：支持 **白名单**（严格精确匹配目录路径，不隐式继承子目录）与 **黑名单**（禁用目录及其全部子目录）；每次工具调用均实时读取磁盘 `state.json`（`0600` 原子写入），策略变更立即生效。
-- **凭据严格隔离**：密码仅保存在 DSH 宿主凭据服务（`$DSH_HOME/.credentials.yaml`，`0600`）或通过环境变量 `DSH_EXCHANGE_PASSWORD` 注入，绝不写入 `state.json`、配置、日志或接口响应。
-- **强制 HTTPS**：保存配置与建立 EWS 连接两处均严格拒绝明文 `http://` 地址（返回 `NET_001`）。
+- **凭据严格隔离**：在 EWS 模式下，密码仅保存在 DSH 宿主凭据服务（`$DSH_HOME/.credentials.yaml`，`0600`）或通过环境变量 `DSH_EXCHANGE_PASSWORD` 注入，绝不写入 `state.json`、配置、日志或接口响应。在 **本地 Outlook（macOS）** 模式下无需配置 EWS 地址或密码，全程不访问密码服务，切换模式绝不覆盖或清除已有 EWS 配置与凭据。
+- **严格来源校验与强制 HTTPS**：历史配置未指定来源时默认兼容走 EWS，无效来源值将直接报错拒绝而不会静默回退联网；保存配置与建立 EWS 连接两处均严格拒绝明文 `http://` 地址（返回 `NET_001`）；非 macOS 环境选择本地 Outlook 模式会明确报错。
 - **双层本地记录（`0600` 仅存本机）**：
   - 底层脱敏审计日志（`$DSH_HOME/dsh-exchange/audit.jsonl`）：仅追加记录元数据白名单（时间、操作、目录、邮件 ID、结果、错误码、数量、耗时），不记录主题、正文或密码，且不受前端清空历史影响。
   - Agent 操作历史（`$DSH_HOME/dsh-exchange/activity.jsonl`）：滚动保留最近 500 条可读摘要，同样绝不保存密码、邮件正文或附件二进制内容；被权限拦截（`PERM_001`）的读邮件请求绝不记录受限邮件的主题或发件人。
 - **附件/导出限制与路径安全（`0600`）**：单附件下载严格限制在 **25 MiB** 以内（`max_attachment_mb`），`.eml` 邮件导出默认限制在 **50 MiB** 以内（`max_email_export_mb`，范围 `1–100`），下载/导出与落盘前均校验（超限返回 `ATT_001`）；文件名与目录段经安全清洗并以 `0600` 原子写入。
-- **只增不删本地备份与独立备份历史**：本地 `.eml` 备份实时复用目录级白/黑名单与紧急锁定（锁定或撤销目录权限后立即以 `PERM_001` 终止）；服务器端删除或移动邮件不会删除本地 `.eml` 备份；执行记录独立写入 `backup-history.jsonl`（`0600`，滚动保留最新 200 条）、`backup-status.json`（`0600`）与 `audit.jsonl`，不混入 **Agent 操作历史**。清空备份历史仅记录 `clearedAt` 水位线，绝不删除 `.eml` 备份、索引文件、定时槽位或 `audit.jsonl`。
+- **只增不删本地备份与独立备份历史**：本地 `.eml` 备份严格遵循当前所选来源（EWS 或本地 Outlook），实时复用目录级白/黑名单与紧急锁定（若运行中开启紧急锁定、撤销目录权限或切换来源/账号，将立即中止而不会以新账号/ACL 继续旧任务）；服务器端或客户端删除/移动邮件不会删除本地 `.eml` 备份；执行记录独立写入 `backup-history.jsonl`（`0600`，滚动保留最新 200 条）、`backup-status.json`（`0600`）与 `audit.jsonl`，不混入 **Agent 操作历史**。清空备份历史仅记录 `clearedAt` 水位线，绝不删除 `.eml` 备份、索引文件、定时槽位或 `audit.jsonl`。
 
 ## 快速上手
 
-1. 在本页下方配置区，或通过左侧栏 **Mail Assistant** / **设置 → Mail Assistant** 填写 HTTPS **EWS 地址**（如 `https://exchange.company.com/EWS/Exchange.asmx`）、**登录账号（邮箱地址或 AD 登录账号，非显示姓名）**、**域（可选，使用邮箱登录时可留空）** 与 **密码**（也可通过环境变量 `DSH_EXCHANGE_PASSWORD` 提供）。
-2. 点击 **连接并加载文件夹** 验证连通性并拉取邮箱目录树。
+1. 在本页下方配置区，或通过左侧栏 **Mail Assistant** / **设置 → Mail Assistant** 选择邮箱读取来源：
+   - **联网 Exchange (EWS)**：填写 HTTPS **EWS 地址**（如 `https://exchange.company.com/EWS/Exchange.asmx`）、**登录账号（邮箱地址或 AD 登录账号，非显示姓名）**、**域（可选，使用邮箱登录时可留空）** 与 **密码**（也可通过环境变量 `DSH_EXCHANGE_PASSWORD` 提供）。
+   - **本地 Outlook (macOS)**：仅需填写本机 macOS 版 Microsoft Outlook 中唯一匹配的 **Exchange 邮箱地址**（独立存储，首次切换时可自动复用 EWS 邮箱），不要求 EWS 地址或密码。请注意：首次访问需授予 **macOS 自动化权限**（系统设置 → 隐私与安全性 → 自动化 → Microsoft Outlook）；仅读取本机**已同步内容**；邮件同步由 **Outlook 客户端自行完成**，本模式不连接 EWS 服务器。
+2. 点击 **连接并加载文件夹**（或 **读取本地 Outlook 文件夹**）验证连通性并拉取邮箱目录树。
 3. 选择 **白名单** 或 **黑名单** 访问模式并勾选目录，点击 **保存** 即刻生效。
 4. 在任意对话中输入 `@mail`（或从 `@` 触发菜单选择 `mail`）开始使用：
    - `@mail 看下最近 Widevine 的邮件，support 三天没回，帮我起草一封温柔客气的提醒草稿`
@@ -83,4 +87,5 @@
 
 ## 环境要求
 
-- **Exchange 服务器**：企业自建 Microsoft Exchange Server，开启 HTTPS EWS 与 NTLM 认证（兼容 Exchange 2013/2016/2019/SE；不包含 Microsoft 365 / OAuth2）。
+- **联网 Exchange (EWS) 模式**：企业自建 Microsoft Exchange Server，开启 HTTPS EWS 与 NTLM 认证（兼容 Exchange 2013/2016/2019/SE；不包含 Microsoft 365 / OAuth2）。
+- **本地 Outlook (macOS) 模式**：macOS 系统且已安装并同步目标 Exchange 账号的 Microsoft Outlook for Mac，并授予 macOS 自动化权限（Windows / Linux 不支持本地 Outlook 模式）。

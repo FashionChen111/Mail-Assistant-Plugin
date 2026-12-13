@@ -3,8 +3,20 @@ import { chmod, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promi
 import { dirname, join, resolve } from 'node:path'
 import { ERROR_CODES, ExchangeError, isAbortError } from '../errors.js'
 import { createEwsClient, mapEwsError } from '../ews/connection.js'
+import {
+  NON_RETRYABLE_NET_REASONS,
+  createMailClient,
+  mapMailError,
+  resolveMailClientConfig,
+} from '../mail-client.js'
 import { createAuditLogger } from '../security/audit.js'
-import { defaultBackupDir, getPassword, readState, validateBackupDir } from '../state.js'
+import {
+  defaultBackupDir,
+  getBackupSourceFingerprint,
+  getPassword,
+  readState,
+  validateBackupDir,
+} from '../state.js'
 import { runLocalBackup } from './engine.js'
 import { createBackupHistoryLogger } from './history.js'
 
@@ -362,6 +374,8 @@ export function createBackupController({
   backupHistoryPath = join(dirname(statusPath), 'backup-history.jsonl'),
   env = process.env,
   clientFactory = createEwsClient,
+  outlookClientFactory,
+  platform = process.platform,
   readStateFn = readState,
   getPasswordFn = getPassword,
   nowFn = () => new Date(),
@@ -400,6 +414,14 @@ export function createBackupController({
     }
   }
 
+  const safeGetPassword = async (targetCtx, targetEnv) => {
+    try {
+      return await getPasswordFn(targetCtx, targetEnv)
+    } catch {
+      return undefined
+    }
+  }
+
   function launchRun({
     trigger,
     slotKey = '',
@@ -407,11 +429,12 @@ export function createBackupController({
     scheduleUpdatedAtMs = NaN,
     backupDir,
     range,
-    account,
-    password,
+    state,
+    resolvedConfig,
     startDate,
   }) {
     const abortController = new AbortController()
+    const expectedSourceFingerprint = getBackupSourceFingerprint(state)
     const runState = {
       trigger,
       startedAt: startDate.toISOString(),
@@ -426,6 +449,8 @@ export function createBackupController({
       totalBytes: 0,
       foldersScanned: 0,
       stopping: false,
+      source: resolvedConfig.source,
+      sourceFingerprint: expectedSourceFingerprint,
     }
     activeRun = runState
 
@@ -433,23 +458,28 @@ export function createBackupController({
       let lastOutcome = 'error'
       let lastErrorCode = null
       let lastErrorMessage = ''
+      let lastErrorReason = ''
       let failures = []
       let auditOutcome = 'error'
       let auditCode = null
 
       try {
-        const ewsClient = clientFactory({
-          serverUrl: account.serverUrl,
-          email: account.email,
-          domain: account.domain,
-          username: account.username,
-          password,
+        const { client: mailClient } = await createMailClient({
+          ctx,
+          env,
+          state,
+          submittedPassword: resolvedConfig.password,
           timeoutMs: resolvedTimeoutMs,
+          ewsClientFactory: clientFactory,
+          outlookClientFactory,
+          getPasswordFn: safeGetPassword,
+          platform,
         })
 
         const result = await runLocalBackup({
-          ewsClient,
+          ewsClient: mailClient,
           readLiveState: () => readStateFn(statePath),
+          expectedSourceFingerprint,
           limits: { maxEmailExportBytes: resolvedMaxEmailExportBytes },
           backupDir,
           range,
@@ -483,13 +513,15 @@ export function createBackupController({
           lastOutcome = 'stopped'
           lastErrorCode = null
           lastErrorMessage = ''
+          lastErrorReason = ''
           auditOutcome = 'error'
           auditCode = 'ABORTED'
         } else {
-          const mapped = err instanceof ExchangeError ? err : mapEwsError(err)
+          const mapped = mapMailError(err, { source: resolvedConfig.source })
           lastErrorCode = typeof mapped?.code === 'string' && mapped.code.trim()
             ? mapped.code.trim().slice(0, 64)
             : 'INTERNAL_ERROR'
+          lastErrorReason = typeof mapped?.details?.reason === 'string' ? mapped.details.reason : ''
           lastOutcome = lastErrorCode === ERROR_CODES.PERM_001 ? 'denied' : 'error'
           lastErrorMessage = sanitizeSingleLine(mapped?.message || err?.message || '本地备份失败')
           auditOutcome = lastErrorCode === ERROR_CODES.PERM_001 ? 'denied' : 'error'
@@ -529,7 +561,7 @@ export function createBackupController({
               nextStatus.retryUpdatedAt = ''
               nextStatus.retryCount = 0
               nextStatus.nextRetryAt = ''
-            } else if (lastErrorCode === ERROR_CODES.NET_001) {
+            } else if (lastErrorCode === ERROR_CODES.NET_001 && !NON_RETRYABLE_NET_REASONS.has(lastErrorReason)) {
               const prevRetries = slotMatchesRecorded(
                 prev.retrySlot,
                 prev.retryUpdatedAt,
@@ -666,18 +698,24 @@ export function createBackupController({
         return { triggered: false, reason: 'before_schedule_update' }
       }
 
-      if (!state.account?.serverUrl) {
-        return { triggered: false, reason: 'missing_credentials' }
-      }
-
-      let password
+      let resolvedConfig
       try {
-        password = await getPasswordFn(ctx, env)
-      } catch {
-        password = undefined
-      }
-      if (typeof password !== 'string' || password.length === 0) {
-        return { triggered: false, reason: 'missing_credentials' }
+        resolvedConfig = await resolveMailClientConfig({
+          ctx,
+          env,
+          account: state.account,
+          getPasswordFn: safeGetPassword,
+          platform,
+        })
+      } catch (err) {
+        const reason = err?.details?.reason
+        if (reason === 'unsupported_platform' || reason === 'invalid_source') {
+          return { triggered: false, reason }
+        }
+        if (err?.code === ERROR_CODES.AUTH_001) {
+          return { triggered: false, reason: reason || 'missing_credentials' }
+        }
+        return { triggered: false, reason: reason || err?.code || 'missing_credentials' }
       }
 
       let backupDir
@@ -733,8 +771,8 @@ export function createBackupController({
         scheduleUpdatedAtMs: parsedCfg.updatedAtMs,
         backupDir,
         range: backupCfg.range || 'all',
-        account: state.account,
-        password,
+        state,
+        resolvedConfig,
         startDate: now,
       })
 
@@ -837,27 +875,29 @@ export function createBackupController({
         }
       }
 
-      if (!state.account?.serverUrl) {
-        return {
-          accepted: false,
-          statusCode: 401,
-          error: ERROR_CODES.AUTH_001,
-          message: '尚未配置 Exchange 账号信息，请先填写 EWS 地址与账号',
-        }
-      }
-
-      let password
+      let resolvedConfig
       try {
-        password = await getPasswordFn(ctx, env)
-      } catch {
-        password = undefined
-      }
-      if (typeof password !== 'string' || password.length === 0) {
+        resolvedConfig = await resolveMailClientConfig({
+          ctx,
+          env,
+          account: state.account,
+          getPasswordFn: safeGetPassword,
+          platform,
+          missingPasswordMessage: '未配置 Exchange 密码，请先保存密码或设置 DSH_EXCHANGE_PASSWORD',
+        })
+      } catch (err) {
+        const mapped = err instanceof ExchangeError ? err : mapEwsError(err)
+        const statusCode = mapped.code === ERROR_CODES.AUTH_001
+          ? 401
+          : mapped.code === ERROR_CODES.PERM_001
+            ? 403
+            : 400
         return {
           accepted: false,
-          statusCode: 401,
-          error: ERROR_CODES.AUTH_001,
-          message: '未配置 Exchange 密码，请先保存密码或设置 DSH_EXCHANGE_PASSWORD',
+          statusCode,
+          error: mapped.code,
+          message: mapped.message,
+          details: mapped.details,
         }
       }
 
@@ -895,8 +935,8 @@ export function createBackupController({
         trigger: 'manual',
         backupDir,
         range: state.backup?.range || 'all',
-        account: state.account,
-        password,
+        state,
+        resolvedConfig,
         startDate,
       })
 

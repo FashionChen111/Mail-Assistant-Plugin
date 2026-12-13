@@ -1,8 +1,10 @@
 # Mail Assistant
 
-Draft-only, privacy-first Microsoft Exchange (HTTPS EWS + NTLM) mail assistant for enterprise and certification project management workflows (Widevine, AirPlay2, DTS, Dolby, etc.): folder-scoped email search and reading, conversation thread reconstruction, heuristic Jira notification and todo extraction, certification project summarization, transparent **Agent Activity History**, and **draft-only** composition triggered on demand via `@mail`.
+Draft-only, privacy-first Microsoft Exchange mail assistant supporting **Network Exchange (HTTPS EWS + NTLM)** or **Local Outlook (macOS)** reading modes for enterprise and certification project management workflows (Widevine, AirPlay2, DTS, Dolby, etc.): folder-scoped email search and reading, conversation thread reconstruction, heuristic Jira notification and todo extraction, certification project summarization, transparent **Agent Activity History**, and **draft-only** composition triggered on demand via `@mail`.
 
 ## Highlights
+
+- **Selectable Mail Source (EWS or Local macOS Outlook):** Switch cleanly between **Network Exchange (EWS)** and **Local Outlook (macOS)** in settings across all 17 tools and manual/scheduled local backups. Local Outlook mode requires only the uniquely matched Exchange email address (no EWS URL or password, zero credential-store access, zero EWS network calls) while preserving EWS settings, credentials, folder ACLs, and Emergency Lock across switches.
 
 - **One-Click Global Sidebar Access:** Dedicated **Mail Assistant** entry in DeepSeek Harness's top-left navigation rail, toggleable anytime from Settings, this plugin page, or the Mail Assistant panel itself.
 - **Agent Activity History Panel:** Inspect which emails the Agent read (subject, sender, folder), which drafts it created or updated (subject, recipients, length), searches and analyses run, and blocked attempts (`PERM_001`), with KPI counters, category filters, keyword search, and two-step display clear.
@@ -17,18 +19,20 @@ Draft-only, privacy-first Microsoft Exchange (HTTPS EWS + NTLM) mail assistant f
 - **No permanent delete:** Calling `exchange_delete_email` with `permanent: true` is unconditionally refused with `PERM_001` before any EWS request is sent.
 - **On-demand `@mail` activation:** All 17 `exchange_*` tools and mail system prompt guidance stay hidden from the model until the user explicitly types a standalone `@mail` token (word-boundary matched; ignores `@mail2`, `user@mail.company.com`, and assistant/tool messages).
 - **Folder-level ACLs:** Supports **Whitelist** (strict exact folder path match, zero implicit subfolder inheritance) and **Blacklist** (blocks listed folder and all descendants). Every tool call reads live `state.json` (`0600` atomic writes) so changes apply immediately.
-- **Credential isolation:** Passwords are stored exclusively in DSH's host credential service (`$DSH_HOME/.credentials.yaml`, mode `0600`) or injected via `DSH_EXCHANGE_PASSWORD`—never written to `state.json`, config files, logs, or API responses.
-- **Strict HTTPS:** Plain `http://` EWS endpoints are rejected at both save time and connect time (`NET_001`).
+- **Credential isolation:** In EWS mode, passwords are stored exclusively in DSH's host credential service (`$DSH_HOME/.credentials.yaml`, mode `0600`) or injected via `DSH_EXCHANGE_PASSWORD`—never written to `state.json`, config files, logs, or API responses. In **Local Outlook (macOS)** mode, no EWS URL or password is required, the credential service is never accessed, and switching modes preserves stored EWS settings and credentials without overwriting or clearing them.
+- **Strict source validation & HTTPS:** Historical configs without a source field default to EWS, while invalid source values fail closed without silently falling back to network EWS. Plain `http://` EWS endpoints are rejected at both save time and connect time (`NET_001`). Non-macOS environments return an explicit error if Local Outlook mode is selected.
 - **Dual-layer local logging (`0600`):**
   - Security Audit Log (`$DSH_HOME/dsh-exchange/audit.jsonl`, append-only): strict metadata allowlist (`ts`, `action`, `folder`, `emailId`, `outcome`, `code`, `count`, `elapsedMs`), never storing subjects, bodies, or credentials, and untouched by UI history clear.
   - Agent Activity History (`$DSH_HOME/dsh-exchange/activity.jsonl`, rolling cap 500): human-readable safe summaries without passwords, email bodies, or raw attachment payloads; denied `read_email` calls never record restricted subjects or senders.
 - **Attachment/export cap & path safety (`0600`):** Attachments are strictly capped at **25 MiB** (`max_attachment_mb`, range `1–25`) and `.eml` email exports at **50 MiB** by default (`max_email_export_mb`, range `1–100`) with `ATT_001` enforcement before download/export and disk write. Filenames and folder paths are sanitized and written atomically with mode `0600`.
-- **Retention-only local backup & Backup History:** Local `.eml` backup reuses live folder ACLs and Emergency Lock (stopping immediately with `PERM_001` if locked or revoked), never deletes local `.eml` files when emails are removed or moved on Exchange, and stores run history separately in `backup-history.jsonl` (`0600`, rolling cap 200), `backup-status.json` (`0600`), and `audit.jsonl`—keeping **Agent Activity History** dedicated to AI Agent actions. Clearing **Backup History** uses a `clearedAt` watermark only and never touches `.eml` backups, index files, schedule slots, or `audit.jsonl`.
+- **Retention-only local backup & Backup History:** Local `.eml` backup uses the currently selected source (EWS or Local Outlook), reuses live folder ACLs and Emergency Lock (stopping immediately with `PERM_001` if locked, revoked, or if the mail source/account changes mid-run), never deletes local `.eml` files when emails are removed or moved, and stores run history separately in `backup-history.jsonl` (`0600`, rolling cap 200), `backup-status.json` (`0600`), and `audit.jsonl`—keeping **Agent Activity History** dedicated to AI Agent actions. Clearing **Backup History** uses a `clearedAt` watermark only and never touches `.eml` backups, index files, schedule slots, or `audit.jsonl`.
 
 ## Quick Start
 
-1. Configure your connection in the panel below, or via **Mail Assistant** in the left rail / **Settings → Mail Assistant**: enter your HTTPS **EWS URL** (e.g. `https://exchange.company.com/EWS/Exchange.asmx`), **Login Account (Email or AD Username, not your display name)**, **Domain (optional)**, and **Password** (or set `DSH_EXCHANGE_PASSWORD`).
-2. Click **Connect & Load Folders** to verify connectivity and fetch your Exchange folder tree.
+1. Open the panel below, or go to **Mail Assistant** in the left rail / **Settings → Mail Assistant**, and select your mail source:
+   - **Network Exchange (EWS):** Enter your HTTPS **EWS URL** (e.g. `https://exchange.company.com/EWS/Exchange.asmx`), **Login Account (Email or AD Username, not your display name)**, **Domain (optional)**, and **Password** (or set `DSH_EXCHANGE_PASSWORD`).
+   - **Local Outlook (macOS):** Enter the exact matching Exchange email address configured in your local Microsoft Outlook for Mac (stored independently; initial setup can pre-fill your EWS email). No EWS URL or password is needed. Note that first access prompts for **macOS Automation permission** (System Settings → Privacy & Security → Automation → Microsoft Outlook), only **already-synced** local content is read, and **Microsoft Outlook handles syncing itself**.
+2. Click **Connect & Load Folders** (or **Load Local Outlook Folders**) to verify connectivity and fetch your mail folder tree.
 3. Choose **Whitelist** or **Blacklist**, select folders, and click **Save**—changes take effect on the very next tool call.
 4. Type `@mail` (or pick `mail` from the `@` trigger menu) in any conversation:
    - `@mail Check recent Widevine emails; support hasn't replied in 3 days—draft a polite follow-up reminder`
@@ -83,4 +87,5 @@ The **Configuration** tab includes a compact **Local Backup** card directly belo
 
 ## Requirements
 
-- **Exchange Server:** On-premises Microsoft Exchange Server with HTTPS EWS + NTLM authentication (compatible with Exchange 2013/2016/2019/SE; Microsoft 365 / OAuth2 is out of scope).
+- **Network Exchange (EWS) mode:** On-premises Microsoft Exchange Server with HTTPS EWS + NTLM authentication (compatible with Exchange 2013/2016/2019/SE; Microsoft 365 / OAuth2 is out of scope).
+- **Local Outlook (macOS) mode:** macOS with Microsoft Outlook for Mac installed and synced to the target Exchange account, plus macOS Automation permission granted to allow reading local synced content (unsupported on Windows/Linux).

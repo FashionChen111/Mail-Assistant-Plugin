@@ -10,10 +10,137 @@ export const CREDENTIAL_SCOPE = 'dsh-exchange'
 export const CREDENTIAL_ID = 'account'
 export const CREDENTIAL_KEY = credentialKey(CREDENTIAL_SCOPE, CREDENTIAL_ID)
 
+export const MAIL_SOURCES = Object.freeze({
+  EWS: 'ews',
+  OUTLOOK_LOCAL: 'outlook-local',
+})
+
+const VALID_MAIL_SOURCES = new Set(Object.values(MAIL_SOURCES))
 const VALID_BACKUP_RANGES = new Set(['all', '90d', '365d'])
 const VALID_BACKUP_SCHEDULES = new Set(['off', 'every_6h', 'daily', 'weekly'])
 const BACKUP_TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/
 const WINDOWS_DRIVE_ROOT_RE = /^[A-Za-z]:[\\/]*$/
+const CONTROL_CHARS_RE = /[\x00-\x1f\x7f]/
+const BASIC_EMAIL_RE = /^[^\s@<>",;:\x00-\x1f\x7f]+@[^\s@<>",;:\x00-\x1f\x7f]+\.[^\s@<>",;:\x00-\x1f\x7f]+$/
+
+export function validateMailSource(rawSource, { allowUndefined = true } = {}) {
+  if (rawSource === undefined) {
+    if (allowUndefined) return MAIL_SOURCES.EWS
+    throw new ExchangeError(
+      ERROR_CODES.NET_001,
+      '缺少有效的邮箱读取来源配置，仅支持联网 Exchange (EWS) 或本地 Outlook (macOS)',
+      { source: '', reason: 'invalid_source' },
+    )
+  }
+  if (typeof rawSource === 'string' && VALID_MAIL_SOURCES.has(rawSource)) {
+    return rawSource
+  }
+  throw new ExchangeError(
+    ERROR_CODES.NET_001,
+    '无效的邮箱读取来源配置，仅支持联网 Exchange (EWS) 或本地 Outlook (macOS)',
+    {
+      source: rawSource === null ? 'null' : String(rawSource).slice(0, 64),
+      reason: 'invalid_source',
+    },
+  )
+}
+
+export function validateLocalEmail(rawEmail, { required = false } = {}) {
+  if (rawEmail === undefined || rawEmail === null) {
+    if (!required) return ''
+    throw new ExchangeError(
+      ERROR_CODES.AUTH_001,
+      '本地 Outlook 模式需要填写要精确匹配的 Exchange 邮箱地址（例如 user@company.com）',
+      { source: MAIL_SOURCES.OUTLOOK_LOCAL, reason: 'missing_local_email' },
+    )
+  }
+  if (typeof rawEmail !== 'string') {
+    throw new ExchangeError(
+      ERROR_CODES.AUTH_001,
+      '本地 Outlook 邮箱地址格式无效，请输入完整的 Exchange 邮箱地址（例如 user@company.com）',
+      { source: MAIL_SOURCES.OUTLOOK_LOCAL, reason: 'invalid_local_email' },
+    )
+  }
+  if (CONTROL_CHARS_RE.test(rawEmail)) {
+    throw new ExchangeError(
+      ERROR_CODES.AUTH_001,
+      '本地 Outlook 邮箱地址格式无效，请输入完整的 Exchange 邮箱地址（例如 user@company.com）',
+      { source: MAIL_SOURCES.OUTLOOK_LOCAL, reason: 'invalid_local_email' },
+    )
+  }
+  const trimmed = rawEmail.trim()
+  if (!trimmed) {
+    if (!required) return ''
+    throw new ExchangeError(
+      ERROR_CODES.AUTH_001,
+      '本地 Outlook 模式需要填写要精确匹配的 Exchange 邮箱地址（例如 user@company.com）',
+      { source: MAIL_SOURCES.OUTLOOK_LOCAL, reason: 'missing_local_email' },
+    )
+  }
+  if (!BASIC_EMAIL_RE.test(trimmed)) {
+    throw new ExchangeError(
+      ERROR_CODES.AUTH_001,
+      '本地 Outlook 邮箱地址格式无效，请输入完整的 Exchange 邮箱地址（例如 user@company.com）',
+      { source: MAIL_SOURCES.OUTLOOK_LOCAL, reason: 'invalid_local_email' },
+    )
+  }
+  const atIndex = trimmed.indexOf('@')
+  const domainPart = trimmed.slice(atIndex + 1)
+  if (
+    atIndex <= 0 ||
+    trimmed.indexOf('@', atIndex + 1) !== -1 ||
+    domainPart.startsWith('.') ||
+    domainPart.endsWith('.') ||
+    domainPart.includes('..')
+  ) {
+    throw new ExchangeError(
+      ERROR_CODES.AUTH_001,
+      '本地 Outlook 邮箱地址格式无效，请输入完整的 Exchange 邮箱地址（例如 user@company.com）',
+      { source: MAIL_SOURCES.OUTLOOK_LOCAL, reason: 'invalid_local_email' },
+    )
+  }
+  return trimmed
+}
+
+export function getActiveAccountIdentity(account) {
+  const acct = account && typeof account === 'object' ? account : {}
+  const source = validateMailSource(acct.source, { allowUndefined: true })
+  if (source === MAIL_SOURCES.OUTLOOK_LOCAL) {
+    const localEmail = typeof acct.localEmail === 'string' ? acct.localEmail.trim() : ''
+    return {
+      source,
+      userEmail: localEmail,
+      userName: '',
+    }
+  }
+  return {
+    source,
+    userEmail: typeof acct.email === 'string' ? acct.email.trim() : '',
+    userName: typeof acct.username === 'string' ? acct.username.trim() : '',
+  }
+}
+
+export function getBackupSourceFingerprint(state) {
+  if (!state || typeof state !== 'object' || !state.account || typeof state.account !== 'object') {
+    return null
+  }
+  const source = validateMailSource(state.account.source, { allowUndefined: true })
+  if (source === MAIL_SOURCES.OUTLOOK_LOCAL) {
+    return JSON.stringify({
+      source,
+      localEmail: typeof state.account.localEmail === 'string'
+        ? state.account.localEmail.trim().toLowerCase()
+        : '',
+    })
+  }
+  return JSON.stringify({
+    source,
+    serverUrl: typeof state.account.serverUrl === 'string' ? state.account.serverUrl.trim().toLowerCase() : '',
+    domain: typeof state.account.domain === 'string' ? state.account.domain.trim().toLowerCase() : '',
+    username: typeof state.account.username === 'string' ? state.account.username.trim().toLowerCase() : '',
+    email: typeof state.account.email === 'string' ? state.account.email.trim().toLowerCase() : '',
+  })
+}
 
 export function defaultBackupDir(homeDir = homedir()) {
   return join(homeDir, 'Mail-Assistant-Backup')
@@ -90,10 +217,12 @@ export function defaultState() {
   return {
     version: STATE_VERSION,
     account: {
+      source: MAIL_SOURCES.EWS,
       serverUrl: '',
       email: '',
       domain: '',
       username: '',
+      localEmail: '',
     },
     access: {
       mode: 'blacklist',
@@ -158,20 +287,24 @@ export function normalizeState(raw = {}, { requireValidHttps = false, requireVal
   const accountRaw = raw?.account && typeof raw.account === 'object' ? raw.account : {}
   const accessRaw = raw?.access && typeof raw.access === 'object' ? raw.access : {}
 
+  const source = validateMailSource(accountRaw.source, { allowUndefined: true })
   const serverUrlRaw = typeof accountRaw.serverUrl === 'string' ? accountRaw.serverUrl.trim() : ''
   const serverUrl = serverUrlRaw
     ? validateServerUrl(serverUrlRaw)
-    : (requireValidHttps ? validateServerUrl('') : '')
+    : (requireValidHttps && source === MAIL_SOURCES.EWS ? validateServerUrl('') : '')
+  const localEmail = validateLocalEmail(accountRaw.localEmail, { required: false })
 
   const mode = accessRaw.mode === 'whitelist' ? 'whitelist' : 'blacklist'
 
   return {
     version: STATE_VERSION,
     account: {
+      source,
       serverUrl,
       email: typeof accountRaw.email === 'string' ? accountRaw.email.trim() : '',
       domain: typeof accountRaw.domain === 'string' ? accountRaw.domain.trim() : '',
       username: typeof accountRaw.username === 'string' ? accountRaw.username.trim() : '',
+      localEmail,
     },
     access: {
       mode,

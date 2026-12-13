@@ -6,15 +6,24 @@ import { ERROR_CODES, ExchangeError } from './errors.js'
 import { createEwsClient, mapEwsError } from './ews/connection.js'
 import { fetchMailFolders } from './ews/folders.js'
 import {
+  assertLocalOutlookSupported,
+  createMailClient,
+  isLocalOutlookSupported,
+  mapMailError,
+} from './mail-client.js'
+import {
+  MAIL_SOURCES,
   clearPassword,
   defaultBackupDir,
   defaultState,
   describePassword,
-  getPassword,
+  getBackupSourceFingerprint,
   normalizeBackupState,
   readState,
   setPassword,
   validateBackupDir,
+  validateLocalEmail,
+  validateMailSource,
   validateServerUrl,
   writeState,
 } from './state.js'
@@ -123,14 +132,24 @@ function checkTrustFence(ctx, req, res) {
 
 function httpStatusForError(err) {
   if (err instanceof ExchangeError) {
-    if (err.code === ERROR_CODES.AUTH_001) return 401
+    if (err.code === ERROR_CODES.AUTH_001) {
+      if (
+        err.details?.reason === 'missing_local_email' ||
+        err.details?.reason === 'invalid_local_email'
+      ) {
+        return 400
+      }
+      return 401
+    }
     if (err.code === ERROR_CODES.PERM_001) return 403
     if (err.code === ERROR_CODES.RATE_001) return 429
     if (err.code === ERROR_CODES.NET_001) {
       if (
         err.details?.protocol ||
         err.details?.serverUrl !== undefined ||
-        err.details?.backupDir !== undefined
+        err.details?.backupDir !== undefined ||
+        err.details?.reason === 'invalid_source' ||
+        err.details?.reason === 'unsupported_platform'
       ) {
         return 400
       }
@@ -138,6 +157,14 @@ function httpStatusForError(err) {
     }
   }
   return 500
+}
+
+function withSourceDetails(details, source) {
+  const base = details && typeof details === 'object' ? { ...details } : {}
+  if (source === MAIL_SOURCES.OUTLOOK_LOCAL && !base.source) {
+    base.source = MAIL_SOURCES.OUTLOOK_LOCAL
+  }
+  return base
 }
 
 export function registerExchangeRoutes(
@@ -150,6 +177,8 @@ export function registerExchangeRoutes(
     config,
     env = process.env,
     clientFactory = createEwsClient,
+    outlookClientFactory,
+    platform = process.platform,
     updateFetchFn = globalThis.fetch,
     pluginVersion = readCurrentPluginVersion(),
     backupController,
@@ -179,6 +208,8 @@ export function registerExchangeRoutes(
     backupHistoryPath,
     env,
     clientFactory,
+    outlookClientFactory,
+    platform,
     nowFn,
   })
   const disposers = []
@@ -204,20 +235,34 @@ export function registerExchangeRoutes(
         sendMethodNotAllowed(res, 'GET')
         return
       }
+      let requestedSource = null
       try {
-        const [state, passDesc, backupStatus, backupHistoryCount] = await Promise.all([
+        const parsedUrl = new URL(req.url || ROUTE_PATHS.status, 'http://localhost')
+        requestedSource = parsedUrl.searchParams.get('source')
+      } catch {
+        requestedSource = null
+      }
+      try {
+        const [state, backupStatus, backupHistoryCount] = await Promise.all([
           readState(statePath),
-          describePassword(ctx, env),
           controller.getSnapshot(),
           readBackupHistory({ backupHistoryPath, auditPath, limit: 1 })
             .then((r) => r.stats.totalRuns)
             .catch(() => 0),
         ])
+        const shouldCheckPassword =
+          state.account.source === MAIL_SOURCES.EWS ||
+          requestedSource === MAIL_SOURCES.EWS
+        const passDesc = shouldCheckPassword
+          ? await describePassword(ctx, env)
+          : { configured: false, source: 'none' }
         sendJson(res, 200, {
           ok: true,
           version: state.version,
           pluginVersion,
           releaseNote: getReleaseNote(pluginVersion),
+          platform,
+          outlookLocalSupported: isLocalOutlookSupported(platform),
           account: state.account,
           access: state.access,
           ui: state.ui,
@@ -227,6 +272,7 @@ export function registerExchangeRoutes(
           backupHistoryCount,
           passwordSet: passDesc.configured,
           passwordSource: passDesc.source,
+          passwordChecked: shouldCheckPassword,
           limits: {
             max_search_results: config.maxSearchResults,
             max_attachment_mb: config.maxAttachmentMb,
@@ -261,46 +307,70 @@ export function registerExchangeRoutes(
       const body = await readBoundedJsonBody(req, res)
       if (!body) return
 
+      let effectiveSource = MAIL_SOURCES.EWS
       try {
         const current = await readState(statePath)
-        const serverUrl = validateServerUrl(
-          typeof body.serverUrl === 'string' && body.serverUrl.trim()
+        const source = Object.hasOwn(body, 'source')
+          ? validateMailSource(body.source, { allowUndefined: false })
+          : current.account.source
+        effectiveSource = source
+
+        let probeAccount
+        let submittedPassword
+        if (source === MAIL_SOURCES.OUTLOOK_LOCAL) {
+          const localEmail = Object.hasOwn(body, 'localEmail')
+            ? body.localEmail
+            : current.account.localEmail
+          probeAccount = {
+            source,
+            localEmail,
+          }
+        } else {
+          const serverUrl = typeof body.serverUrl === 'string' && body.serverUrl.trim()
             ? body.serverUrl
-            : current.account.serverUrl,
-        )
-        const email = typeof body.email === 'string' ? body.email.trim() : current.account.email
-        const domain = typeof body.domain === 'string' ? body.domain.trim() : current.account.domain
-        const username = typeof body.username === 'string' ? body.username.trim() : current.account.username
-
-        const submittedPassword = typeof body.password === 'string' && body.password.length > 0
-          ? body.password
-          : undefined
-        const password = submittedPassword ?? (await getPassword(ctx, env))
-
-        if (!password) {
-          throw new ExchangeError(ERROR_CODES.AUTH_001, '请输入 Exchange 密码或先保存密码后再连接')
+            : current.account.serverUrl
+          const email = typeof body.email === 'string' ? body.email.trim() : current.account.email
+          const domain = typeof body.domain === 'string' ? body.domain.trim() : current.account.domain
+          const username = typeof body.username === 'string' ? body.username.trim() : current.account.username
+          submittedPassword = typeof body.password === 'string' && body.password.length > 0
+            ? body.password
+            : undefined
+          probeAccount = {
+            source,
+            serverUrl,
+            email,
+            domain,
+            username,
+          }
         }
 
-        const client = clientFactory({
-          serverUrl,
-          email,
-          domain,
-          username,
-          password,
+        const { client, email: resolvedEmail } = await createMailClient({
+          ctx,
+          env,
+          account: probeAccount,
+          access: current.access,
+          submittedPassword,
           timeoutMs: config.requestTimeoutMs,
+          ewsClientFactory: clientFactory,
+          outlookClientFactory,
+          platform,
+          requireEwsHttpsValidation: source === MAIL_SOURCES.EWS,
+          missingPasswordMessage: '请输入 Exchange 密码或先保存密码后再连接',
         })
         const tree = await fetchMailFolders(client)
         sendJson(res, 200, {
           ok: true,
+          source,
+          ...(source === MAIL_SOURCES.OUTLOOK_LOCAL ? { email: resolvedEmail } : {}),
           folders: tree.map((f) => ({ path: f.path, name: f.name })),
         })
       } catch (err) {
-        const mapped = err instanceof ExchangeError ? err : mapEwsError(err)
+        const mapped = mapMailError(err, { source: effectiveSource })
         sendJson(res, httpStatusForError(mapped), {
           ok: false,
           error: mapped.code,
           message: mapped.message,
-          details: mapped.details,
+          details: withSourceDetails(mapped.details, effectiveSource),
         })
       }
     },
@@ -319,8 +389,10 @@ export function registerExchangeRoutes(
       const body = await readBoundedJsonBody(req, res)
       if (!body) return
 
+      let effectiveSource = MAIL_SOURCES.EWS
       try {
         const current = await readState(statePath)
+        effectiveSource = current.account.source
         let nextState
         if (body.reset === true) {
           const def = defaultState()
@@ -332,7 +404,16 @@ export function registerExchangeRoutes(
             backup: current.backup,
           }
         } else {
+          const hasAccountPatch = Boolean(
+            body.account && typeof body.account === 'object' && !Array.isArray(body.account),
+          )
+          const nextSource = hasAccountPatch && Object.hasOwn(body.account, 'source')
+            ? validateMailSource(body.account.source, { allowUndefined: false })
+            : current.account.source
+          effectiveSource = nextSource
+
           const nextAccount = {
+            source: nextSource,
             serverUrl: typeof body.account?.serverUrl === 'string'
               ? body.account.serverUrl.trim()
               : current.account.serverUrl,
@@ -345,9 +426,19 @@ export function registerExchangeRoutes(
             username: typeof body.account?.username === 'string'
               ? body.account.username.trim()
               : current.account.username,
+            localEmail: typeof body.account?.localEmail === 'string'
+              ? body.account.localEmail.trim()
+              : current.account.localEmail,
           }
           if (nextAccount.serverUrl) {
             validateServerUrl(nextAccount.serverUrl)
+          }
+          if (nextAccount.localEmail) {
+            nextAccount.localEmail = validateLocalEmail(nextAccount.localEmail, { required: false })
+          }
+          if (hasAccountPatch && nextAccount.source === MAIL_SOURCES.OUTLOOK_LOCAL) {
+            assertLocalOutlookSupported(platform)
+            nextAccount.localEmail = validateLocalEmail(nextAccount.localEmail, { required: true })
           }
 
           const nextAccess = {
@@ -406,15 +497,24 @@ export function registerExchangeRoutes(
           }
         }
 
-        if (body.clearPassword === true) {
-          await clearPassword(ctx)
-        } else if (typeof body.password === 'string' && body.password.length > 0) {
-          await setPassword(ctx, body.password)
+        // Only access host credential service when saving in EWS mode; switching to local Outlook never mutates or clears EWS credentials.
+        if (nextState.account.source === MAIL_SOURCES.EWS) {
+          if (body.clearPassword === true) {
+            await clearPassword(ctx)
+          } else if (typeof body.password === 'string' && body.password.length > 0) {
+            await setPassword(ctx, body.password)
+          }
         }
 
         const saved = await writeState(statePath, nextState)
+        if (getBackupSourceFingerprint(current) !== getBackupSourceFingerprint(saved)) {
+          controller.stop()
+        }
+        const shouldCheckPassword = saved.account.source === MAIL_SOURCES.EWS
         const [passDesc, backupStatus] = await Promise.all([
-          describePassword(ctx, env),
+          shouldCheckPassword
+            ? describePassword(ctx, env)
+            : Promise.resolve({ configured: false, source: 'none' }),
           controller.getSnapshot(),
         ])
         sendJson(res, 200, {
@@ -423,14 +523,15 @@ export function registerExchangeRoutes(
           backupStatus,
           passwordSet: passDesc.configured,
           passwordSource: passDesc.source,
+          passwordChecked: shouldCheckPassword,
         })
       } catch (err) {
-        const mapped = err instanceof ExchangeError ? err : mapEwsError(err)
+        const mapped = mapMailError(err, { source: effectiveSource })
         sendJson(res, httpStatusForError(mapped), {
           ok: false,
           error: mapped.code,
           message: mapped.message,
-          details: mapped.details,
+          details: withSourceDetails(mapped.details, effectiveSource),
         })
       }
     },
@@ -611,6 +712,7 @@ export function registerExchangeRoutes(
             ok: false,
             error: result.error,
             message: result.message,
+            ...(result.details ? { details: result.details } : {}),
           })
           return
         }

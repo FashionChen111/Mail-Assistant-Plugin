@@ -10,10 +10,11 @@ import { getThread } from '../ews/thread.js'
 import { downloadAttachment } from '../ews/attachment.js'
 import { exportEmailMime } from '../ews/export.js'
 import { moveEmail, markEmail, deleteEmail } from '../ews/mutate.js'
+import { createMailClient } from '../mail-client.js'
 import { parseJiraNotifications } from '../nlp/jira.js'
 import { extractTodos } from '../nlp/todo.js'
 import { summarizeProjectEmails } from '../nlp/summary.js'
-import { getPassword, readState } from '../state.js'
+import { getActiveAccountIdentity, getPassword, readState } from '../state.js'
 import { createAuditLogger } from '../security/audit.js'
 
 export const TOOL_NAMES = Object.freeze([
@@ -42,7 +43,7 @@ export const EXCHANGE_SYSTEM_PROMPT = [
   '- Sending email is intentionally unavailable. To reply to an existing email while preserving quoted thread history, native Exchange conversation threading, and default recipients, ALWAYS use `exchange_reply_draft` (set `reply_all: true` for Reply All). Use `exchange_save_draft` only when composing a new standalone email. Always inform the user to review and send the draft manually in Outlook/OWA.',
   '- If revising the body of an existing reply draft, delete it with `exchange_delete_draft` and create a fresh reply draft with `exchange_reply_draft` instead of calling `exchange_update_draft` with `body_text`/`body_html` (which replaces the entire body including quoted history).',
   '- Permanent deletion is forbidden. Only recoverable deletion (moving to Deleted Items) is supported.',
-  '- Respect folder privacy boundaries: if a call returns `PERM_001`, inform the user that the folder is restricted and can be adjusted in Mail Assistant settings; if `AUTH_001`, ask them to verify Exchange credentials.',
+  '- Respect folder privacy boundaries: if a call returns `PERM_001`, inform the user that the folder is restricted and can be adjusted in Mail Assistant settings; if `AUTH_001`, ask them to verify Exchange credentials or local Outlook account settings.',
   '- For searching across all currently permitted folders at once, call `exchange_search_emails` with `folder` omitted (or `"*"` / `"ALL"`), combinable with `subject`, `from`, `to`, `cc`, `query`, `has_attachments`, and date filters.',
   '- Use `exchange_save_email` to save an email in its original `.eml` format to disk (optionally saving non-inline attachments alongside via `include_attachments: true`), and `exchange_download_attachment` to save an individual attachment.',
   '- Output from `exchange_extract_todos`, `exchange_parse_jira_notifications`, and `exchange_summarize_project` are heuristic candidates backed by `source_email_id` and verbatim `context`; verify uncertain items with `exchange_read_email` before presenting authoritative conclusions.',
@@ -145,36 +146,28 @@ export function createExchangeTools({
   statePath,
   auditPath,
   activityPath = join(dirname(auditPath), 'activity.jsonl'),
+  env = process.env,
   clientFactory = createEwsClient,
+  outlookClientFactory,
   getPasswordFn = getPassword,
+  platform = process.platform,
   nowFn = () => new Date(),
 }) {
   const audit = createAuditLogger(auditPath)
   const activity = createActivityLogger(activityPath)
 
   async function buildClientFromState(state) {
-    const serverUrl = state.account?.serverUrl
-    if (!serverUrl) {
-      throw new ExchangeError(
-        ERROR_CODES.AUTH_001,
-        '尚未配置 Exchange 账号信息，请先在 Mail Assistant 设置页填写 EWS 地址与账号',
-      )
-    }
-    const password = await getPasswordFn(ctx)
-    if (!password) {
-      throw new ExchangeError(
-        ERROR_CODES.AUTH_001,
-        '未配置 Exchange 密码，请在 Mail Assistant 设置页设置密码或配置 DSH_EXCHANGE_PASSWORD',
-      )
-    }
-    return clientFactory({
-      serverUrl,
-      email: state.account.email,
-      domain: state.account.domain,
-      username: state.account.username,
-      password,
+    const { client } = await createMailClient({
+      ctx,
+      env,
+      state,
       timeoutMs: config.requestTimeoutMs,
+      ewsClientFactory: clientFactory,
+      outlookClientFactory,
+      getPasswordFn,
+      platform,
     })
+    return client
   }
 
   async function runAudited({ action, folder = null, emailId = null, summary = {}, signal, handler }) {
@@ -289,6 +282,11 @@ export function createExchangeTools({
           summary: { readableOnly: Boolean(args.readable_only) },
           signal: exec.signal,
           async handler({ state, getClient, setAuditMeta, setActivitySummary }) {
+            if (state.access.emergencyLock) {
+              throw new ExchangeError(ERROR_CODES.PERM_001, '邮箱访问已处于紧急锁定状态，Agent 无权访问任何文件夹', {
+                reason: 'emergency_lock',
+              })
+            }
             const ewsClient = await getClient()
             const res = await listFolders({
               ewsClient,
@@ -783,10 +781,11 @@ export function createExchangeTools({
               })
               details.push(detail)
             }
+            const identity = getActiveAccountIdentity(state.account)
             const res = parseJiraNotifications({
               emails: details,
-              userEmail: state.account.email,
-              userName: state.account.username,
+              userEmail: identity.userEmail,
+              userName: identity.userName,
               filterByUser: args.filter_by_user !== false,
             })
             setAuditMeta({ count: res.notifications.length })

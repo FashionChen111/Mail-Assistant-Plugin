@@ -33,9 +33,9 @@
 
 | 目标 DSH 版本 | 对应分支 | Node.js 要求 | Tag 与说明 |
 | :--- | :--- | :--- | :--- |
-| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) / [`0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.2-rc3) | `^22.19.0 \|\| >=24` | `v2.3.1` — `main` 为主力开发主干；`0.2.2-rc3` 锁定 `0.2.2-rc.3` 兼容版本（预打包 EWS，零运行时外部依赖） |
+| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) | `^22.19.0 \|\| >=24` | `v2.3.1` — 唯一活跃开发与发布主干，适配 DSH `0.2.2-rc.3`（预打包 EWS，零运行时外部依赖） |
 
-> CI 发版同时自动维护预打包运行时分支 [`dist-0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/dist-0.2.2-rc3) 与插件市场索引分支 [`market`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/market)。其他早期兼容与多端适配分支已归档，不再维护。
+> 每次打 `v*` Tag 时，CI 会自动维护预打包运行时分支 [`dist-0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/dist-0.2.2-rc3) 与插件市场索引分支 [`market`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/market)。其他早期兼容与多端适配分支已归档，不再维护。
 
 ---
 

@@ -33,9 +33,9 @@ Supported DeepSeek Harness (DSH) host version and active branches:
 
 | Target DSH Version | Branch | Node.js | Tag & Notes |
 | :--- | :--- | :--- | :--- |
-| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) / [`0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/0.2.2-rc3) | `^22.19.0 \|\| >=24` | `v2.3.1` — `main` is the active development trunk; `0.2.2-rc3` pins the `0.2.2-rc.3` compatibility line (pre-bundled EWS, zero runtime npm dependencies) |
+| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) | `^22.19.0 \|\| >=24` | `v2.3.1` — active development & release trunk for DSH `0.2.2-rc.3` (pre-bundled EWS, zero runtime npm dependencies) |
 
-> CI also publishes pre-bundled runtime artifacts to [`dist-0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/dist-0.2.2-rc3) and the DSH plugin market index to [`market`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/market). Earlier legacy host/adapter branches are archived and no longer maintained.
+> CI automatically publishes pre-bundled runtime artifacts to [`dist-0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/dist-0.2.2-rc3) and the DSH plugin market index to [`market`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/market) on every `v*` tag. Earlier compatibility/adapter branches are archived and no longer maintained.
 
 ---
 

@@ -4,7 +4,7 @@
 - This repository maintains two remotes that must stay synchronized whenever pushing branches or tags:
   - `origin`: `https://github.com/FashionChen111/Mail-Assistant-Plugin.git`
   - `gitee`: `https://gitee.com/chongfengshi/Mail-Assistant-Plugin.git`
-- After pushing any branch or release tag to `origin`, push the matching refs/tags to `gitee` as well (using system keychain credentials; release tags `v*` also trigger `.github/workflows/release.yml` to sync `main`, `0.2.2-rc3`, `dist-0.2.2-rc3`, `market`, and the tag to Gitee via `GITEE_TOKEN` when configured).
+- After pushing any branch or release tag to `origin`, push the matching refs/tags to `gitee` as well (using system keychain credentials; release tags `v*` also trigger `.github/workflows/release.yml` to sync `main`, `dist-0.2.2-rc3`, `market`, and the tag to Gitee via `GITEE_TOKEN` when configured).
 - **Never** hardcode, commit, or echo plaintext tokens in repository files, git remote URLs, or command logs.
 
 ## 2. Release & Update System Invariants
@@ -22,5 +22,5 @@
 - Keep `Mail Assistant` tool access strictly scoped by `@mail` mention activation and folder ACLs (applied consistently across both single-folder and all-permitted-folder searches).
 
 ## 4. Branch Maintenance Policy
-- Active branches to maintain: `main` (development trunk) and `0.2.2-rc3` (release parity line), plus CI-managed `dist-0.2.2-rc3` and `market`.
-- Archived / unmaintained branches: `0.2.0-rc1`, `0.2.3-alpha.2`, and `codex` are kept as historical snapshots only — do **not** backport changes to them or re-introduce them into active docs unless explicitly requested by the user.
+- Active branch to maintain: `main` only (development & release trunk), plus CI-managed `dist-0.2.2-rc3` and `market`.
+- Archived / unmaintained branches: `0.2.2-rc3`, `0.2.0-rc1`, `0.2.3-alpha.2`, and `codex` are kept as historical snapshots only — do **not** sync, backport changes to them, or re-introduce them into active docs unless explicitly requested by the user.

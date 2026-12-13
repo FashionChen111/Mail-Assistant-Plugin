@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { RELEASE_NOTES, getReleaseNote } from '../../src/changelog.js'
 
 test('RELEASE_NOTES entries define valid bilingual titles and highlights newest-first', () => {
-  assert.ok(Array.isArray(RELEASE_NOTES) && RELEASE_NOTES.length >= 9)
-  assert.equal(RELEASE_NOTES[0].version, '2.3.0')
+  assert.ok(Array.isArray(RELEASE_NOTES) && RELEASE_NOTES.length >= 10)
+  assert.equal(RELEASE_NOTES[0].version, '2.3.1')
 
   for (const entry of RELEASE_NOTES) {
     assert.ok(entry.version && entry.date)
@@ -36,6 +36,10 @@ test('getReleaseNote returns cloned entries for known versions and falls back sa
   const v230 = getReleaseNote('2.3.0')
   assert.equal(v230.version, '2.3.0')
   assert.match(v230.highlights.zh.join('\n'), /exchange_save_email|本地备份/)
+
+  const v231 = getReleaseNote('2.3.1')
+  assert.equal(v231.version, '2.3.1')
+  assert.match(v231.highlights.zh.join('\n'), /备份历史|backup-history\.jsonl/)
 
   const unknown = getReleaseNote('9.9.9')
   assert.equal(unknown.version, '9.9.9')

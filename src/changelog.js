@@ -1,5 +1,27 @@
 export const RELEASE_NOTES = Object.freeze([
   {
+    version: '2.3.1',
+    date: '2026-12-13',
+    title: {
+      zh: '新增独立「备份历史」标签页与备份运行历史日志',
+      en: 'Dedicated Backup History Tab & Rolling Backup Run Log',
+    },
+    highlights: {
+      zh: [
+        '新增独立第 3 个「备份历史」标签页：风格与「Agent 操作历史」一致，提供总备份次数/累计保存封数/累计体积/异常次数统计卡片、全部/手动/定时/成功/部分失败/失败或中止筛选芯片、关键词搜索、分页加载及二次确认清空。',
+        '新增独立滚动存储 backup-history.jsonl（0600 权限，最多保留 200 条）：完整记录每次手动/定时备份的触发方式、时间范围、目录路径、扫描目录数、新增/跳过/失败封数、总大小、耗时与可展开查看的逐封失败明细；自动兼容合并历史 audit.jsonl 中的旧备份记录。',
+        '支持在配置页「本地备份」卡片内一键跳转「查看历史」，备份运行完成时自动静默刷新历史列表；清空备份历史仅隐藏列表记录，绝不删除本地 .eml 备份文件、audit.jsonl 或定时调度槽位。',
+        '将 local_backup 运行记录彻底隔离在「备份历史」中，不再混入「Agent 操作历史」，并将紧急锁定/目录权限拒绝（PERM_001）准确标识为「已拦截」。',
+      ],
+      en: [
+        'Added a dedicated 3rd "Backup History" tab matching the Agent Activity History layout—complete with KPI cards (total runs, saved emails, total size, issues), 6 filter chips (All / Manual / Scheduled / Success / Partial / Failed & Stopped), keyword search, Load More pagination, and 2-step non-destructive Clear.',
+        'Added rolling local storage backup-history.jsonl (0600 permissions, up to 200 runs) recording trigger, range, backup directory, folders scanned, saved/skipped/failed counts, total bytes, elapsed duration, and expandable per-item failure details, seamlessly merging legacy local_backup entries from audit.jsonl.',
+        'Added a quick "View History" shortcut in the Local Backup card and automatic silent refresh when an active backup finishes; clearing Backup History never deletes local .eml files, audit.jsonl, or scheduled run slots.',
+        'Excluded local_backup audit rows from Agent Activity History for clean separation, and classified PERM_001 emergency-lock/ACL revocations explicitly as "Blocked".',
+      ],
+    },
+  },
+  {
     version: '2.3.0',
     date: '2026-12-11',
     title: {

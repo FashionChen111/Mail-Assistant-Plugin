@@ -53,7 +53,7 @@ Supported DeepSeek Harness (DSH) host version and active branches:
 
 ## Safety & Privacy Guarantees
 
-- **Draft-only (structural):** No `exchange_send_email` tool exists, and the codebase contains zero EWS `Send` / `SendAndSaveCopy` execution paths. All drafted emails are saved to Exchange Drafts for manual review and sending in Outlook/OWA.
+- **Draft-only (structural):** No `exchange_send_email` tool exists, and the codebase contains zero EWS `Send` / `SendAndSaveCopy` execution paths. All drafted emails are saved to Drafts in the active source (in Local Outlook mode, saved locally for Outlook to sync itself and requiring **Drafts** folder authorization) for manual review and sending in Outlook/OWA.
 - **No permanent deletion:** `exchange_delete_email` with `permanent: true` is unconditionally rejected with `PERM_001` before any EWS request. Supported deletion only moves messages to **Deleted Items**.
 - **On-demand `@mail` activation:** All 17 `exchange_*` tools and Exchange prompt instructions remain hidden from the model until the user explicitly sends a standalone `@mail` token (word-bounded; ignores `@mail2`, `user@mail.company.com`, and assistant/tool messages).
 - **Folder-level access control:** Supports `whitelist` (exact path match, no implicit inheritance) and `blacklist` (path + all subfolders denied), plus an instant global **Emergency Lock** switch. Folder policies are stored separately per mail source and mailbox identity (`accessPolicies`): switching sources or changing accounts never silently carries over the previous account's ACL (especially `blacklist`), defaulting to an empty whitelist (deny all) until you probe the new account and explicitly authorize folders. `state.json` (`0600`, atomic writes) is read fresh on every tool call so policy updates take effect immediately without restarting DSH.
@@ -185,7 +185,7 @@ Open **Mail Assistant** directly from the top-left global sidebar (alongside **P
    - **Network Exchange (EWS):** Enter your HTTPS **EWS URL** (e.g. `https://exchange.company.com/EWS/Exchange.asmx`), **Login Account (Email or AD Username, not display name)**, **Domain (optional)**, and **Password** (or set `DSH_EXCHANGE_PASSWORD` in your environment).
    - **Local Outlook (macOS):** Enter the uniquely matched Exchange email address configured in local Microsoft Outlook for Mac (stored independently; initial switch can reuse your EWS email). Requires macOS Automation permission, reads already-synced content only, and relies on Outlook to sync on its own without EWS URL/password or credential-store access.
 4. **Connect & Load Folders / Load Local Outlook Folders:** Tests the active source and loads your full mail folder hierarchy (switching sources or accounts automatically invalidates stale folder trees and late responses, and issues a short-lived probe grant so you can explicitly authorize folders for a newly switched account in the same save).
-5. **Folder Access Policy:** Remembered independently per source and mailbox identity. First-time switches or account changes default to an empty whitelist (all folders blocked) with a re-authorization prompt; choose **Whitelist** or **Blacklist** mode and select folders after loading the account's folder tree. Checking a parent folder cascades to all subfolders in the UI so saved paths remain explicit.
+5. **Folder Access Policy:** Remembered independently per source and mailbox identity. First-time switches or account changes default to an empty whitelist (all folders blocked) with a re-authorization prompt; choose **Whitelist** or **Blacklist** mode and select folders after loading the account's folder tree. Checking a parent folder cascades to all subfolders in the UI so saved paths remain explicit. Switching to a new source or mailbox requires re-authorizing folders, and draft operations in Local Outlook mode require authorizing the **Drafts** folder.
 6. **Local Backup (compact card in Configuration tab):** Archive emails from permitted folders locally in lossless RFC 822 `.eml` format (`0600` atomic writes under `<Backup Directory>/<folder>/<YYYY-MM>/<YYYY-MM-DD>_<subject>_<hash>.eml`), directly drag-and-drop importable back into Microsoft Outlook:
    - **Privacy & Retention:** Reuses the **Folder Access Policy** and **Emergency Lock** above (live-checked across folders, pages, and downloads) and is strictly **retention-only**—removing or moving messages on Exchange never deletes local `.eml` backups.
    - **Deduplication:** Maintains a local `.mail-assistant-backup-index.jsonl` (`0600`) keyed by both `emailId` and `internetMessageId` to skip moved/existing emails on subsequent runs and self-heal if a local `.eml` file is removed from disk.
@@ -251,8 +251,8 @@ Subsequent turns in the same session keep `exchange_*` tools enabled; unrelated 
 | `exchange_search_emails` | P0 | Search emails in one permitted folder or across all permitted readable folders (`folder` omitted / `"*"`), with `subject`/`from`/`to`/`cc`/`query`/`has_attachments` & date filters |
 | `exchange_read_email` | P0 | Read full email text/HTML, headers, and attachment metadata (re-checks live folder) |
 | `exchange_list_recent_emails` | P0 | Merge recent emails across all currently readable folders (1–90 days) |
-| `exchange_save_draft` | P0 | Save a new standalone draft to Exchange Drafts (supports `in_reply_to` headers; never sends) |
-| `exchange_reply_draft` | P0 | Create a native threaded Exchange Reply / Reply All draft on top of an existing email (preserves quoted history and default recipients; never sends) |
+| `exchange_save_draft` | P0 | Save a new standalone draft to Drafts in the active source (`in_reply_to` writes reply headers in EWS only; Local Outlook cannot write read-only headers; never sends) |
+| `exchange_reply_draft` | P0 | Create a native Reply / Reply All draft on top of an existing email (preserves quoted history and default recipients; omit `subject` override to keep native conversation threading in macOS Outlook; never sends) |
 | `exchange_update_draft` | P0 | Update specified fields of an existing draft |
 | `exchange_delete_draft` | P0 | Move an existing draft to Deleted Items |
 | `exchange_get_thread` | P1 | Reconstruct full thread chronologically (`ConversationId` + `References`); denies whole thread if any member is in a restricted folder |
@@ -264,6 +264,8 @@ Subsequent turns in the same session keep `exchange_*` tools enabled; unrelated 
 | `exchange_move_email` | P1 | Move email between two permitted folders |
 | `exchange_mark_email` | P1 | Mark email read/unread and/or flagged/unflagged |
 | `exchange_delete_email` | P1 | Move email to Deleted Items (`permanent: true` always returns `PERM_001`) |
+
+> **Draft & Local Outlook notes:** To preserve native conversation threading, use `exchange_reply_draft` and omit `subject` override (changing `subject` keeps quoted history but may split the draft into a separate conversation in macOS Outlook). In Local Outlook mode, `in_reply_to` on standalone drafts cannot write read-only headers (use `exchange_reply_draft` to create or rework a same-subject threaded reply), drafts are saved locally for Outlook to sync itself, and draft operations require authorizing the **Drafts** folder (switching to a new source or mailbox also requires re-authorizing folders).
 
 ---
 

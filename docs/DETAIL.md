@@ -4,11 +4,11 @@ Draft-only, privacy-first Microsoft Exchange mail assistant supporting **Network
 
 ## Highlights
 
-- **Selectable Mail Source (EWS or Local macOS Outlook):** Switch cleanly between **Network Exchange (EWS)** and **Local Outlook (macOS)** in settings across all 17 tools and manual/scheduled local backups. Local Outlook mode requires only the uniquely matched Exchange email address (no EWS URL or password, zero credential-store access, zero EWS network calls) while preserving EWS settings, credentials, folder ACLs, and Emergency Lock across switches.
+- **Selectable Mail Source (EWS or Local macOS Outlook):** Switch cleanly between **Network Exchange (EWS)** and **Local Outlook (macOS)** in settings across all 17 tools and manual/scheduled local backups. Local Outlook mode requires only the uniquely matched Exchange email address (no EWS URL or password, zero credential-store access, zero EWS network calls) while preserving EWS settings, credentials, per-source folder ACLs (switching to a new source or mailbox requires re-authorizing folders), and Emergency Lock across switches.
 
 - **One-Click Global Sidebar Access:** Dedicated **Mail Assistant** entry in DeepSeek Harness's top-left navigation rail, toggleable anytime from Settings, this plugin page, or the Mail Assistant panel itself.
 - **Agent Activity History Panel:** Inspect which emails the Agent read (subject, sender, folder), which drafts it created or updated (subject, recipients, length), searches and analyses run, and blocked attempts (`PERM_001`), with KPI counters, category filters, keyword search, and two-step display clear.
-- **Draft-Only & Recoverable-Only Delete:** Zero email-sending capability exists in the codebase or tool registry; all composition saves to Exchange **Drafts** for human review in Outlook/OWA, and deletes only move messages to **Deleted Items**.
+- **Draft-Only & Recoverable-Only Delete:** Zero email-sending capability exists in the codebase or tool registry; all composition saves to **Drafts** in the active source (local Drafts in Local Outlook mode, synced by Outlook itself) for human review in Outlook/OWA, and deletes only move messages to **Deleted Items**.
 - **Original `.eml` Export & Retention-Only Local Backup:** Save individual emails in lossless RFC 822 `.eml` format via `exchange_save_email` (with optional non-inline attachments), or archive permitted folders locally in `.eml` format from the compact **Local Backup** card (manual or scheduled with startup catch-up, drag-and-drop importable into Outlook, never deleted when server emails are removed).
 - **Folder Whitelist/Blacklist & Instant Emergency Lock:** Folder privacy policy updates take effect immediately without restart, with a top-pinned **Emergency Access Lock** switch to cut off all Agent mailbox access in one click.
 - **In-Panel Version Check & One-Click GitHub / Gitee Updates:** Displays the running plugin version in the header, automatically checks the matching GitHub or Gitee mirror index for newer releases, supports inline-confirmed one-click hot-updates for Git-installed copies (temporarily exiting the panel and hiding the sidebar icon for ~10–30s while DSH reloads), automatically pops up a post-upgrade **What's New** dialog once reloaded, and offers copyable upgrade guidance for `.tgz` installs.
@@ -33,7 +33,7 @@ Draft-only, privacy-first Microsoft Exchange mail assistant supporting **Network
    - **Network Exchange (EWS):** Enter your HTTPS **EWS URL** (e.g. `https://exchange.company.com/EWS/Exchange.asmx`), **Login Account (Email or AD Username, not your display name)**, **Domain (optional)**, and **Password** (or set `DSH_EXCHANGE_PASSWORD`).
    - **Local Outlook (macOS):** Enter the exact matching Exchange email address configured in your local Microsoft Outlook for Mac (stored independently; initial setup can pre-fill your EWS email). No EWS URL or password is needed. Note that first access prompts for **macOS Automation permission** (System Settings → Privacy & Security → Automation → Microsoft Outlook), only **already-synced** local content is read, and **Microsoft Outlook handles syncing itself**.
 2. Click **Connect & Load Folders** (or **Load Local Outlook Folders**) to verify connectivity and fetch your mail folder tree.
-3. Choose **Whitelist** or **Blacklist**, select folders, and click **Save**—changes take effect on the very next tool call.
+3. Choose **Whitelist** or **Blacklist**, select folders, and click **Save**—changes take effect on the very next tool call. Switching to a new mail source or mailbox requires re-authorizing folders, and draft operations in Local Outlook mode require authorizing the **Drafts** folder.
 4. Type `@mail` (or pick `mail` from the `@` trigger menu) in any conversation:
    - `@mail Check recent Widevine emails; support hasn't replied in 3 days—draft a polite follow-up reminder`
    - `@mail Review recent AirPlay2 schedule emails and summarize the current certification timeline`
@@ -60,8 +60,8 @@ The **Configuration** tab includes a compact **Local Backup** card directly belo
 | `exchange_search_emails` | P0 | Search emails inside a permitted folder or across all permitted folders (`folder` omitted / `"*"`), with `subject`/`from`/`to`/`cc`/`query`/`has_attachments` & date filters |
 | `exchange_read_email` | P0 | Read full email body, headers, and attachment metadata (re-verifies live folder ACL before read) |
 | `exchange_list_recent_emails` | P0 | Aggregate recent emails across all readable folders sorted newest-first (1–90 days) |
-| `exchange_save_draft` | P0 | Save a new standalone draft to Exchange Drafts (supports `in_reply_to`; never sends) |
-| `exchange_reply_draft` | P0 | Create a native threaded Exchange Reply / Reply All draft on top of an existing email (preserves quoted history and default recipients; never sends) |
+| `exchange_save_draft` | P0 | Save a new standalone draft to Drafts in the active source (`in_reply_to` writes reply headers in EWS only; Local Outlook cannot write read-only headers; never sends) |
+| `exchange_reply_draft` | P0 | Create a native Reply / Reply All draft on top of an existing email (preserves quoted history and default recipients; omit `subject` override to keep native conversation threading in macOS Outlook; never sends) |
 | `exchange_update_draft` | P0 | Partially update an existing draft |
 | `exchange_delete_draft` | P0 | Delete an existing draft (moves to Deleted Items) |
 | `exchange_get_thread` | P1 | Reconstruct full conversation thread chronologically (rejects whole thread if any member is in a forbidden folder) |
@@ -73,6 +73,8 @@ The **Configuration** tab includes a compact **Local Backup** card directly belo
 | `exchange_move_email` | P1 | Move an email between two permitted folders |
 | `exchange_mark_email` | P1 | Mark an email read/unread or flagged/unflagged |
 | `exchange_delete_email` | P1 | Move an email to Deleted Items (`permanent: true` is always rejected with `PERM_001`) |
+
+> **Draft & Local Outlook notes:** To preserve native conversation threading, use `exchange_reply_draft` and omit `subject` override (changing `subject` keeps quoted history but may split the draft into a separate conversation in macOS Outlook). In Local Outlook mode, `in_reply_to` on standalone drafts cannot write read-only headers (use `exchange_reply_draft` to create or rework a same-subject threaded reply), drafts are saved locally for Outlook to sync itself, and draft operations require authorizing the **Drafts** folder (switching to a new source or mailbox also requires re-authorizing folders).
 
 ## Error Codes
 

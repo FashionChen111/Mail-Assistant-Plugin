@@ -324,21 +324,13 @@ export async function replyDraft({ ewsClient, state, limits, args = {}, signal }
     if (attachments.length > 0) payload.attachments = attachments
   }
 
-  const [orig, folders] = await Promise.all([
-    ewsClient.getItem(emailId, signal),
-    fetchMailFolders(ewsClient, signal),
-  ])
-  const folderEntry = folderMapById(folders).get(String(orig.parentFolderId ?? ''))
-  if (!folderEntry) {
-    throw new ExchangeError(ERROR_CODES.PERM_001, '无法确认原邮件所在文件夹，出于安全策略已拒绝创建回复草稿', {
-      email_id: emailId,
-    })
-  }
-  assertFolderAllowed(folderEntry.path, state.access)
-
-  if (orig.isDraft === true) {
-    throw new ToolArgsError(['不能对草稿邮件创建回复，请改用 exchange_update_draft 或选择已收到/已发送的邮件'])
-  }
+  await assertOriginalEmailForDraft({
+    ewsClient,
+    state,
+    emailId,
+    draftRejectMessage: '不能对草稿邮件创建回复，请改用 exchange_update_draft 或选择已收到/已发送的邮件',
+    signal,
+  })
 
   throwIfAborted(signal)
   const saved = await ewsClient.createReplyDraft(payload, signal)
@@ -351,6 +343,85 @@ export async function replyDraft({ ewsClient, state, limits, args = {}, signal }
     subject: String(saved.subject ?? ''),
     to: Array.isArray(saved.to) ? saved.to.map(String) : [],
     cc: Array.isArray(saved.cc) ? saved.cc.map(String) : [],
+  }
+}
+
+async function assertOriginalEmailForDraft({ ewsClient, state, emailId, draftRejectMessage, signal }) {
+  const [orig, folders] = await Promise.all([
+    ewsClient.getItem(emailId, signal),
+    fetchMailFolders(ewsClient, signal),
+  ])
+  const folderEntry = folderMapById(folders).get(String(orig.parentFolderId ?? ''))
+  if (!folderEntry) {
+    throw new ExchangeError(ERROR_CODES.PERM_001, '无法确认原邮件所在文件夹，出于安全策略已拒绝操作', {
+      email_id: emailId,
+    })
+  }
+  assertFolderAllowed(folderEntry.path, state.access)
+
+  if (orig.isDraft === true) {
+    throw new ToolArgsError([draftRejectMessage])
+  }
+  return orig
+}
+
+export async function forwardDraft({ ewsClient, state, limits, args = {}, signal }) {
+  throwIfAborted(signal)
+  assertNotLocked(state)
+
+  if (typeof args.email_id !== 'string' || !args.email_id.trim()) {
+    throw new ToolArgsError(['email_id 参数必填且不能为空'])
+  }
+  const to = cleanEmailList(args.to, 'to', { required: true })
+  if (args.body_text !== undefined && typeof args.body_text !== 'string') {
+    throw new ToolArgsError(['body_text 必须为字符串'])
+  }
+  if (args.body_html !== undefined && typeof args.body_html !== 'string') {
+    throw new ToolArgsError(['body_html 必须为字符串'])
+  }
+  const bodyText = typeof args.body_text === 'string' ? args.body_text : ''
+  const bodyHtml = typeof args.body_html === 'string' && args.body_html.trim().length > 0
+    ? args.body_html
+    : undefined
+
+  const emailId = args.email_id.trim()
+  const payload = {
+    emailId,
+    to,
+    bodyText,
+  }
+  if (bodyHtml !== undefined) payload.bodyHtml = bodyHtml
+  if (args.cc !== undefined) payload.cc = cleanEmailList(args.cc, 'cc')
+  if (args.bcc !== undefined) payload.bcc = cleanEmailList(args.bcc, 'bcc')
+  if (args.subject !== undefined) {
+    if (typeof args.subject !== 'string' || !args.subject.trim()) {
+      throw new ToolArgsError(['subject 不能为空'])
+    }
+    payload.subject = args.subject.trim()
+  }
+  if (args.attachments !== undefined) {
+    const attachments = await prepareDraftAttachments(args.attachments, buildAttachmentOptions(limits))
+    if (attachments.length > 0) payload.attachments = attachments
+  }
+
+  await assertOriginalEmailForDraft({
+    ewsClient,
+    state,
+    emailId,
+    draftRejectMessage: '不能对草稿邮件创建转发，请改用 exchange_update_draft 或选择已收到/已发送的邮件',
+    signal,
+  })
+
+  throwIfAborted(signal)
+  const saved = await ewsClient.createForwardDraft(payload, signal)
+
+  return {
+    draft_id: String(saved.draftId ?? saved.draft_id ?? ''),
+    saved_time: String(saved.savedTime ?? saved.saved_time ?? new Date().toISOString()),
+    forwarded_from_email_id: emailId,
+    subject: String(saved.subject ?? ''),
+    to: Array.isArray(saved.to) ? saved.to.map(String) : [...to],
+    cc: Array.isArray(saved.cc) ? saved.cc.map(String) : [...(payload.cc ?? [])],
   }
 }
 

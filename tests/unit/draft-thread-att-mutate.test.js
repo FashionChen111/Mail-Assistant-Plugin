@@ -6,7 +6,7 @@ import { join, basename } from 'node:path'
 
 import { ToolArgsError } from '@deepseek-ai/dsh-tools'
 import { ExchangeError, ERROR_CODES } from '../../src/errors.js'
-import { saveDraft, replyDraft, updateDraft, deleteDraft, prepareDraftAttachments } from '../../src/ews/draft.js'
+import { saveDraft, replyDraft, forwardDraft, updateDraft, deleteDraft, prepareDraftAttachments } from '../../src/ews/draft.js'
 import { getThread, sortThreadEmails } from '../../src/ews/thread.js'
 import { sanitizeAttachmentName, downloadAttachment } from '../../src/ews/attachment.js'
 import { moveEmail, markEmail, deleteEmail } from '../../src/ews/mutate.js'
@@ -546,6 +546,119 @@ test('prepareDraftAttachments enforces file safety, symlink/credentials boundary
     assert.equal(updateCalls[0].patch.addAttachments.length, 1)
     assert.equal(updateCalls[0].patch.addAttachments[0].name, 'notes.md')
     assert.deepEqual(updateCalls[0].patch.removeAttachmentIds, ['att-old-1'])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('forwardDraft validates inputs, enforces emergency lock and folder ACL, rejects forwarding drafts, and supports optional body + attachments', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-ex-fwd-'))
+  try {
+    const extraFile = join(dir, 'extra.txt')
+    await writeFile(extraFile, 'extra forward info', 'utf8')
+
+    let ewsCalls = 0
+    const forwardPayloads = []
+    const ewsClient = {
+      async findFolders() { ewsCalls += 1; return RAW_FOLDERS },
+      async getItem(id) {
+        ewsCalls += 1
+        if (id === 'orig-1') {
+          return { id: 'orig-1', parentFolderId: 'f-inbox', isDraft: false, subject: 'Vendor Spec' }
+        }
+        if (id === 'hr-1') {
+          return { id: 'hr-1', parentFolderId: 'f-hr', isDraft: false, subject: 'Secret HR' }
+        }
+        if (id === 'draft-item-1') {
+          return { id: 'draft-item-1', parentFolderId: 'f-drafts', isDraft: true, subject: 'Unsent' }
+        }
+        throw new ExchangeError(ERROR_CODES.EMAIL_001, 'not found')
+      },
+      async createForwardDraft(payload) {
+        ewsCalls += 1
+        forwardPayloads.push(payload)
+        return {
+          draftId: `fwd-draft-${forwardPayloads.length}`,
+          savedTime: '2026-12-14T01:00:00.000Z',
+          subject: payload.subject ?? 'FW: Vendor Spec',
+          to: payload.to,
+          cc: payload.cc ?? [],
+        }
+      },
+    }
+    const state = {
+      access: { mode: 'whitelist', folders: ['收件箱', '草稿箱'], emergencyLock: false },
+    }
+    const lockedState = {
+      access: { mode: 'whitelist', folders: ['收件箱', '草稿箱'], emergencyLock: true },
+    }
+
+    // Validation & emergencyLock -> 0 EWS calls
+    ewsCalls = 0
+    await assert.rejects(
+      () => forwardDraft({ ewsClient, state, args: { email_id: ' ', to: ['a@b.com'] } }),
+      (err) => err instanceof ToolArgsError,
+    )
+    await assert.rejects(
+      () => forwardDraft({ ewsClient, state, args: { email_id: 'orig-1', to: [] } }),
+      (err) => err instanceof ToolArgsError,
+    )
+    await assert.rejects(
+      () => forwardDraft({ ewsClient, state, args: { email_id: 'orig-1', to: ['a@b.com'], subject: '  ' } }),
+      (err) => err instanceof ToolArgsError,
+    )
+    await assert.rejects(
+      () => forwardDraft({ ewsClient, state: lockedState, args: { email_id: 'orig-1', to: ['a@b.com'] } }),
+      (err) => err instanceof ExchangeError && err.code === ERROR_CODES.PERM_001,
+    )
+    assert.equal(ewsCalls, 0)
+
+    // Restricted folder & draft source rejected without createForwardDraft
+    await assert.rejects(
+      () => forwardDraft({ ewsClient, state, args: { email_id: 'hr-1', to: ['a@b.com'] } }),
+      (err) => err instanceof ExchangeError && err.code === ERROR_CODES.PERM_001,
+    )
+    await assert.rejects(
+      () => forwardDraft({ ewsClient, state, args: { email_id: 'draft-item-1', to: ['a@b.com'] } }),
+      (err) => err instanceof ToolArgsError,
+    )
+    assert.equal(forwardPayloads.length, 0)
+
+    // Forward without intro body_text succeeds
+    const f1 = await forwardDraft({
+      ewsClient,
+      state,
+      args: { email_id: 'orig-1', to: ['colleague@company.com'] },
+    })
+    assert.deepEqual(f1, {
+      draft_id: 'fwd-draft-1',
+      saved_time: '2026-12-14T01:00:00.000Z',
+      forwarded_from_email_id: 'orig-1',
+      subject: 'FW: Vendor Spec',
+      to: ['colleague@company.com'],
+      cc: [],
+    })
+    assert.equal(forwardPayloads[0].bodyText, '')
+
+    // Forward with intro text, cc/bcc, subject override, and extra attachment
+    const f2 = await forwardDraft({
+      ewsClient,
+      state,
+      limits: { maxAttachmentBytes: 4096, dataDir: join(dir, 'dsh-exchange') },
+      args: {
+        email_id: 'orig-1',
+        to: ['colleague@company.com'],
+        cc: ['lead@company.com'],
+        bcc: ['audit@company.com'],
+        subject: 'FW: Action Needed - Vendor Spec',
+        body_text: 'FYI, please check.',
+        attachments: [extraFile],
+      },
+    })
+    assert.equal(f2.draft_id, 'fwd-draft-2')
+    assert.equal(forwardPayloads[1].attachments.length, 1)
+    assert.equal(forwardPayloads[1].attachments[0].name, 'extra.txt')
+    assert.deepEqual(forwardPayloads[1].bcc, ['audit@company.com'])
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

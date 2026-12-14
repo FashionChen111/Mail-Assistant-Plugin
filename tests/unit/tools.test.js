@@ -8,13 +8,14 @@ import { ExchangeError, ERROR_CODES } from '../../src/errors.js'
 import { writeState } from '../../src/state.js'
 import { TOOL_NAMES, EXCHANGE_SYSTEM_PROMPT, createExchangeTools, registerExchangeTools } from '../../src/tools/index.js'
 
-const EXPECTED_14_TOOLS = [
+const EXPECTED_15_TOOLS = [
   'exchange_list_folders',
   'exchange_search_emails',
   'exchange_read_email',
   'exchange_list_recent_emails',
   'exchange_save_draft',
   'exchange_reply_draft',
+  'exchange_forward_draft',
   'exchange_update_draft',
   'exchange_delete_draft',
   'exchange_get_thread',
@@ -104,6 +105,15 @@ function makeFakeEwsClient() {
         cc: ['team@company.com'],
       }
     },
+    async createForwardDraft() {
+      return {
+        draftId: 'forward-draft-1',
+        savedTime: '2026-11-24T11:03:00.000Z',
+        subject: 'FW: [JIRA] (CERT-101) AirPlay2 delay issue',
+        to: ['partner@company.com'],
+        cc: [],
+      }
+    },
     async updateDraft(id) { return { draftId: id, savedTime: '2026-11-24T11:05:00.000Z' } },
     async deleteDraft() { return { deleted: true } },
     async moveItem() { return { moved: true } },
@@ -112,7 +122,7 @@ function makeFakeEwsClient() {
   }
 }
 
-test('createExchangeTools defines all 14 tools with valid DSH defineTool schemas and zero send tool', async () => {
+test('createExchangeTools defines all 15 tools with valid DSH defineTool schemas and zero send tool', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-ex-tools-'))
   try {
     const statePath = join(dir, 'state.json')
@@ -147,8 +157,8 @@ test('createExchangeTools defines all 14 tools with valid DSH defineTool schemas
       getPasswordFn: async () => 'secret-pass',
     })
 
-    assert.deepEqual(TOOL_NAMES, EXPECTED_14_TOOLS)
-    assert.deepEqual(tools.map((t) => t.name), EXPECTED_14_TOOLS)
+    assert.deepEqual(TOOL_NAMES, EXPECTED_15_TOOLS)
+    assert.deepEqual(tools.map((t) => t.name), EXPECTED_15_TOOLS)
     assert.equal(tools.some((t) => /send/i.test(t.name)), false)
     assert.match(EXCHANGE_SYSTEM_PROMPT, /exchange_reply_draft/)
     assert.match(EXCHANGE_SYSTEM_PROMPT, /exchange_save_draft/)
@@ -162,7 +172,7 @@ test('createExchangeTools defines all 14 tools with valid DSH defineTool schemas
     assert.doesNotMatch(saveEmailDef.description, /jira|atlassian|third-party/i)
     const exec = { signal: new AbortController().signal }
 
-    // Execute every single one of the 14 tools and confirm output.render succeeds
+    // Execute every single one of the 15 tools and confirm output.render succeeds
     const saveNoAttDir = `${join(dir, 'saved-no-att')}/`
     const calls = [
       ['exchange_list_folders', { readable_only: false }],
@@ -171,6 +181,7 @@ test('createExchangeTools defines all 14 tools with valid DSH defineTool schemas
       ['exchange_list_recent_emails', { days: 7 }],
       ['exchange_save_draft', { to: ['support@apple.com'], subject: 'Gentle reminder', body_text: 'Hi there' }],
       ['exchange_reply_draft', { email_id: 'email-1', body_text: 'Reply text here', reply_all: true }],
+      ['exchange_forward_draft', { email_id: 'email-1', to: ['partner@company.com'], body_text: 'FYI' }],
       ['exchange_update_draft', { draft_id: 'draft-1', subject: 'Updated reminder' }],
       ['exchange_delete_draft', { draft_id: 'draft-1' }],
       ['exchange_get_thread', { email_id: 'email-1' }],
@@ -239,7 +250,7 @@ test('createExchangeTools defines all 14 tools with valid DSH defineTool schemas
     // Verify audit log recorded calls and contains zero secret or email body text
     const auditRaw = await readFile(auditPath, 'utf8')
     const lines = auditRaw.trim().split('\n').map((l) => JSON.parse(l))
-    assert.ok(lines.length >= 16)
+    assert.ok(lines.length >= 17)
     assert.doesNotMatch(auditRaw, /secret-pass|Gentle reminder|Audio sync blocked|Reply text here|MIME_RAW_BODY_SECRET/)
 
     // Verify activity.jsonl recorded rich safe summaries for UI history while NEVER leaking passwords, bodies, or base64
@@ -247,7 +258,7 @@ test('createExchangeTools defines all 14 tools with valid DSH defineTool schemas
     const activityRaw = await readFile(activityPath, 'utf8')
     assert.doesNotMatch(activityRaw, /secret-pass|Audio sync blocked|Hi there|Reply text here|MIME_RAW_BODY_SECRET|aGVsbG8gd29ybGQ=/)
     const actLines = activityRaw.trim().split('\n').map((l) => JSON.parse(l))
-    assert.ok(actLines.length >= 16)
+    assert.ok(actLines.length >= 17)
 
     const replyDraftDef = byName.get('exchange_reply_draft')
     const replyBlocks = replyDraftDef.output.render(
@@ -543,7 +554,7 @@ test('createExchangeTools defines all 14 tools with valid DSH defineTool schemas
   }
 })
 
-test('registerExchangeTools gates all 14 tools and systemPrompt section behind @mail session scope', async () => {
+test('registerExchangeTools gates all 15 tools and systemPrompt section behind @mail session scope', async () => {
   const registeredTools = []
   let registeredPrompt = null
   const mockCtx = {
@@ -583,7 +594,7 @@ test('registerExchangeTools gates all 14 tools and systemPrompt section behind @
     scope,
   })
 
-  assert.equal(registeredTools.length, 14)
+  assert.equal(registeredTools.length, 15)
   for (const { opts } of registeredTools) {
     assert.equal(opts.when({ agent: { session: inactiveSession } }), false)
     assert.equal(opts.when({ agent: { session: activeSession } }), true)
@@ -614,5 +625,5 @@ test('index.js does not require credentials at top-level so dsh-headless can act
     inject() {}, // webServer/connection/credentials never become ready in headless
   }
   await entry.apply(headlessCtx, {})
-  assert.equal(registered.length, 14)
+  assert.equal(registered.length, 15)
 })

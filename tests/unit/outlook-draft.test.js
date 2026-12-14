@@ -168,7 +168,7 @@ function createDraftFakeOutlook({
         toRecipients: (m.toRecipients ?? []).map((r) => ({ ...r })),
         ccRecipients: (m.ccRecipients ?? []).map((r) => ({ ...r })),
         bccRecipients: (m.bccRecipients ?? []).map((r) => ({ ...r })),
-        attachments: [],
+        attachments: (m.attachments ?? []).map((a) => ({ ...a })),
         timeReceived: m.timeReceived ? new Date(m.timeReceived) : null,
         timeSent: m.timeSent ? new Date(m.timeSent) : null,
         modificationDate: m.modificationDate ? new Date(m.modificationDate) : new Date('2026-12-12T00:00:00.000Z'),
@@ -710,6 +710,35 @@ function createDraftFakeOutlook({
                 ...origRec.ccRecipients,
               ]
             : [],
+          __isNewDraft: true,
+        })
+        rec.__isReplyDraft = true
+        return makeMessageProxy(rec)
+      },
+      forward(origProxy, opts = {}) {
+        metrics.forwardCalls = (metrics.forwardCalls || 0) + 1
+        const origRec = origProxy?.__rec ?? messagesById.get(origProxy?.id?.())
+        if (!origRec) throw makeOsaError('missing original message', -1728)
+        const assignedAccId = replyUseDefaultAccount ? defaultAccountId : origRec.accountId
+        const assignedAcc = allAccounts.find((a) => a.id === assignedAccId)
+        const draftsId = assignedAcc?.specialFolders?.drafts
+        const subj = /^fw(?:d)?:/i.test(origRec.subject) ? origRec.subject : `FW: ${origRec.subject}`
+        const initialFolderId = replyInitialFolderId !== undefined ? replyInitialFolderId : draftsId
+        const rec = addMessageRecord({
+          accountId: assignedAccId,
+          folderId: initialFolderId,
+          className: 'outgoing message',
+          wasSent: false,
+          subject: subj,
+          content: `<html><body><div class="forward-quote">${origRec.content}</div></body></html>`,
+          conversationId: origRec.conversationId ?? null,
+          threadId: origRec.threadId ?? null,
+          localThreadGuid: origRec.localThreadGuid ?? '',
+          sender: { name: assignedAcc?.name ?? '', address: assignedAcc?.email ?? '' },
+          toRecipients: [],
+          ccRecipients: [],
+          bccRecipients: [],
+          attachments: (origRec.attachments ?? []).map((a) => ({ ...a })),
           __isNewDraft: true,
         })
         rec.__isReplyDraft = true
@@ -2190,6 +2219,82 @@ test('Outlook local drafts support adding and removing local file attachments on
     await assert.rejects(
       () => client.updateDraft(sRes.draftId, { removeAttachmentIds: ['att:9:deadbeef1234'] }),
       (err) => err instanceof ExchangeError && err.code === ERROR_CODES.EMAIL_001,
+    )
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('Outlook createForwardDraft preserves original attachments and quote, attaches extra files, enforces Drafts ACL, and rejects drafts', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-outlook-fwd-'))
+  try {
+    const extraPath = join(dir, 'extra-note.txt')
+    await writeFile(extraPath, 'extra forward note', 'utf8')
+
+    const env = createDraftFakeOutlook()
+    // Seed an attachment on original inbox email 2001
+    env.messagesById.get(2001).attachments.push({
+      name: 'orig-log.zip',
+      contentType: 'application/zip',
+      fileSize: 2048,
+    })
+
+    const client = createOutlookClient({
+      email: 'work@example.test',
+      access: { mode: 'whitelist', folders: ['收件箱', '草稿箱'], emergencyLock: false },
+      runner: env.createVmRunner(),
+    })
+
+    const origId = encodeMessageId({
+      accountId: 2,
+      folderLocalId: 201,
+      messageLocalId: 2001,
+      exchangeId: 'EX-INBOX-2001',
+    })
+    const fwdRes = await client.createForwardDraft({
+      emailId: origId,
+      to: ['partner@example.test'],
+      cc: ['lead@example.test'],
+      bodyText: 'Forwarding original log with extra note.',
+      attachments: [{ name: 'extra-note.txt', filePath: extraPath, size: 18 }],
+    })
+    const fwdLocalId = parseMessageId(fwdRes.draftId).messageLocalId
+    const fwdRec = env.messagesById.get(fwdLocalId)
+    assert.equal(fwdRec.folderId, 202)
+    assert.equal(fwdRec.accountId, 2)
+    assert.equal(fwdRec.wasSent, false)
+    assert.equal(fwdRec.subject, 'FW: Original Thread Subject')
+    assert.deepEqual(fwdRes.to, ['partner@example.test'])
+    assert.deepEqual(fwdRes.cc, ['lead@example.test'])
+    assert.match(fwdRec.content, /Forwarding original log with extra note\./)
+    assert.match(fwdRec.content, /Please check this\./)
+    assert.deepEqual(
+      fwdRec.attachments.map((a) => a.name),
+      ['orig-log.zip', 'extra-note.txt'],
+    )
+    assert.equal(env.metrics.forbiddenSendCalls, 0)
+
+    // Reject forwarding an existing draft with PERM_001
+    const draftId = encodeMessageId({
+      accountId: 2,
+      folderLocalId: 202,
+      messageLocalId: 2002,
+      exchangeId: 'EX-OLD-DRAFT-2002',
+    })
+    await assert.rejects(
+      () => client.createForwardDraft({ emailId: draftId, to: ['partner@example.test'] }),
+      (err) => err instanceof ExchangeError && err.code === ERROR_CODES.PERM_001,
+    )
+
+    // Reject when Drafts folder is not authorized
+    const noDraftsClient = createOutlookClient({
+      email: 'work@example.test',
+      access: { mode: 'whitelist', folders: ['收件箱'], emergencyLock: false },
+      runner: env.createVmRunner(),
+    })
+    await assert.rejects(
+      () => noDraftsClient.createForwardDraft({ emailId: origId, to: ['partner@example.test'] }),
+      (err) => err instanceof ExchangeError && err.code === ERROR_CODES.PERM_001,
     )
   } finally {
     await rm(dir, { recursive: true, force: true })

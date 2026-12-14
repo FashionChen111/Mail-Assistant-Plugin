@@ -733,6 +733,68 @@ export function createOutlookClient(options = {}) {
       }
     },
 
+    async createForwardDraft(payload = {}, signal) {
+      assertNotEmergencyLocked()
+      throwIfAborted(signal)
+      const tree = await getFolderTree(signal)
+      assertDraftsFolderAuthorized(tree)
+      const parsed = parseAndVerifyMessageId(payload.emailId, tree)
+      const perms = computeFolderPermissionLists(tree, access)
+
+      const hasPrefix =
+        (typeof payload.bodyHtml === 'string' && payload.bodyHtml.trim().length > 0) ||
+        (typeof payload.bodyText === 'string' && payload.bodyText.length > 0)
+      const prefixHtml = hasPrefix
+        ? (typeof payload.bodyHtml === 'string' && payload.bodyHtml.trim().length > 0
+            ? payload.bodyHtml
+            : plainTextToHtml(payload.bodyText ?? ''))
+        : ''
+
+      const wire = {
+        op: 'createForwardDraft',
+        accountEmail,
+        folderLocalId: parsed.folderLocalId,
+        messageLocalId: parsed.messageLocalId,
+        expectedExchangeIdHash: parsed.exchangeIdHash,
+        to: Array.isArray(payload.to) ? payload.to.map(parseEmailAddressInput) : [],
+        prefixHtml,
+        ...perms,
+      }
+      if (payload.subject !== undefined) wire.subject = String(payload.subject)
+      if (payload.cc !== undefined) wire.cc = payload.cc.map(parseEmailAddressInput)
+      if (payload.bcc !== undefined) wire.bcc = payload.bcc.map(parseEmailAddressInput)
+      if (Array.isArray(payload.attachments) && payload.attachments.length > 0) {
+        wire.attachmentPaths = payload.attachments.map((a) => String(a?.filePath ?? '')).filter(Boolean)
+      }
+
+      // No automatic retry on write! If original or Drafts relocated, fail closed via fresh ACL check (only re-invoke if first call did zero mutation).
+      let { data } = await runner.invoke(wire, { signal })
+      if (data && typeof data.relocatedFolderLocalId === 'number') {
+        const freshTree = await getFolderTree(signal, { forceRefresh: true })
+        assertDraftsFolderAuthorized(freshTree)
+        assertOutlookFolderAccess(freshTree, data.relocatedFolderLocalId, access)
+        const freshPerms = computeFolderPermissionLists(freshTree, access)
+        const retryRes = await runner.invoke({ ...wire, ...freshPerms }, { signal })
+        data = retryRes.data
+        if (data && typeof data.relocatedFolderLocalId === 'number') {
+          throw mapOutlookError({ code: 'FOLDER_UNSAFE', reason: 'unknown_folder' })
+        }
+      }
+
+      return {
+        draftId: encodeMessageId({
+          accountId: data.accountId,
+          folderLocalId: data.folderLocalId,
+          messageLocalId: data.messageLocalId,
+          exchangeId: data.exchangeId,
+        }),
+        savedTime: new Date().toISOString(),
+        subject: String(data.subject ?? ''),
+        to: Array.isArray(data.to) ? data.to.map(String) : [],
+        cc: Array.isArray(data.cc) ? data.cc.map(String) : [],
+      }
+    },
+
     async updateDraft(draftId, patch = {}, signal) {
       assertNotEmergencyLocked()
       throwIfAborted(signal)

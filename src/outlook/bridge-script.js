@@ -2287,6 +2287,122 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
     };
   }
 
+  function handleCreateForwardDraft(app, req) {
+    var bound = bindTargetAccount(app, req.accountEmail);
+    var drafts = resolveAccountDraftsFolder(bound);
+    var draftsFolder = drafts.folder;
+    var draftsLocalId = drafts.localId;
+
+    var draftsPerm = checkLiveFolderPermission(draftsLocalId, req);
+    if (draftsPerm.needsFolderRecheck) {
+      return { relocatedFolderLocalId: draftsLocalId };
+    }
+
+    var loc = locateMessageStrict(app, bound.account, bound.accountId, req);
+    var perm = checkLiveFolderPermission(loc.liveFolderId, req);
+    if (perm.needsFolderRecheck) {
+      return { relocatedFolderLocalId: loc.liveFolderId };
+    }
+    if (safe(function () { return loc.msg.isPartiallyDownloaded(); }, false) === true) {
+      throw bridgeError('PARTIALLY_DOWNLOADED', 'original message is partially downloaded');
+    }
+    if (isDraftMessage(loc.msg, loc.liveFolderId, draftsLocalId)) {
+      throw bridgeError('CANNOT_FORWARD_DRAFT', 'cannot create forward for a draft');
+    }
+
+    // Native Outlook.sdef command "forward" (OEMamFwd) with openingWindow:false creates a draft only and never transmits.
+    var rawDraft;
+    try {
+      rawDraft = app.forward(loc.msg, { openingWindow: false });
+    } catch (fwdErr) {
+      if (fwdErr && fwdErr.__bridgeCode) throw fwdErr;
+      if (isHardRefusalOsaError(fwdErr)) throw fwdErr;
+      if (isTimeoutOsaError(fwdErr)) {
+        throw draftStageError('TIMEOUT', '', 'createForwardDraft timed out', fwdErr);
+      }
+      throw draftStageError('DRAFT_CREATE_FAILED', 'forward_create_failed', 'failed to create forward draft', fwdErr);
+    }
+
+    var draft = normalizeMessageProxy(rawDraft);
+    var draftLocalId = draft ? safeInt(function () { return draft.id(); }) : null;
+    if (!draft || draftLocalId === null) {
+      throw bridgeError('DRAFT_CREATE_AMBIGUOUS', 'forward did not return a valid draft object', 'invalid_draft_object');
+    }
+    if (!isOutgoingUnsentProxy(draft)) {
+      throw bridgeError('DRAFT_CREATE_PARTIAL', 'forward draft is not an unsent outgoing message', 'not_unsent_draft');
+    }
+
+    var boundFwd = ensureDraftBoundToAccountAndFolder(app, draft, bound, draftsFolder, draftsLocalId, { origMsg: loc.msg });
+    draft = boundFwd.draft;
+    draftLocalId = boundFwd.id;
+
+    var resolvedFwd = findMessageInFolderById(draftsFolder, draftLocalId);
+    if (resolvedFwd) {
+      draft = resolvedFwd;
+    }
+    if (
+      safeInt(function () { return draft.id(); }) !== draftLocalId ||
+      safeInt(function () { return draft.account().id(); }) !== bound.accountId ||
+      !isStrictlyUnsentOutgoingDraft(draft, draftsLocalId)
+    ) {
+      throw bridgeError('DRAFT_CREATE_PARTIAL', 'forward draft failed ownership verification', 'invalid_draft_object');
+    }
+
+    try {
+      if (req.prefixHtml) {
+        var existingHtml = safeStr(function () { return draft.content(); }, '');
+        draft.content = prependReplyHtml(req.prefixHtml, existingHtml);
+      }
+      if (req.subject !== undefined) {
+        draft.subject = String(req.subject);
+      }
+      clearRecipients(app, safeArray(function () { return draft.toRecipients(); }));
+      addRecipients(app, draft, 'to', Array.isArray(req.to) ? req.to : []);
+      if (req.cc !== undefined) {
+        clearRecipients(app, safeArray(function () { return draft.ccRecipients(); }));
+        addRecipients(app, draft, 'cc', req.cc);
+      }
+      if (req.bcc !== undefined) {
+        clearRecipients(app, safeArray(function () { return draft.bccRecipients(); }));
+        addRecipients(app, draft, 'bcc', req.bcc);
+      }
+    } catch (ovErr) {
+      if (ovErr && ovErr.__bridgeCode) throw ovErr;
+      if (isHardRefusalOsaError(ovErr)) throw ovErr;
+      throw draftStageError('DRAFT_CREATE_PARTIAL', 'override_failed', 'failed while applying forward draft content/overrides', ovErr);
+    }
+
+    try {
+      attachFilesToDraft(app, draft, req.attachmentPaths);
+    } catch (attErr) {
+      if (attErr && attErr.__bridgeCode) throw attErr;
+      if (isHardRefusalOsaError(attErr)) throw attErr;
+      throw draftStageError('DRAFT_CREATE_PARTIAL', 'attachments_failed', 'failed while attaching files to forward draft', attErr);
+    }
+
+    var finalFwdId = safeInt(function () { return draft.id(); });
+    var finalFwdAccId = safeInt(function () { return draft.account().id(); });
+    var finalFwdFolderId = safeInt(function () { return draft.folder().id(); });
+    if (
+      finalFwdId !== draftLocalId ||
+      finalFwdAccId !== bound.accountId ||
+      finalFwdFolderId !== draftsLocalId ||
+      !isStrictlyUnsentOutgoingDraft(draft, draftsLocalId)
+    ) {
+      throw bridgeError('DRAFT_CREATE_PARTIAL', 'forward draft failed final ownership verification', 'invalid_draft_object');
+    }
+
+    return {
+      accountId: bound.accountId,
+      folderLocalId: finalFwdFolderId,
+      messageLocalId: finalFwdId,
+      exchangeId: safeStr(function () { return draft.exchangeId(); }, ''),
+      subject: safeStr(function () { return draft.subject(); }, ''),
+      to: extractRecipientEntries(safeArray(function () { return draft.toRecipients(); })).map(function (r) { return r.address; }),
+      cc: extractRecipientEntries(safeArray(function () { return draft.ccRecipients(); })).map(function (r) { return r.address; })
+    };
+  }
+
   function handleUpdateDraft(app, req) {
     var bound = bindTargetAccount(app, req.accountEmail);
     var drafts = resolveAccountDraftsFolder(bound);
@@ -2596,6 +2712,9 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
         break;
       case 'createReplyDraft':
         data = handleCreateReplyDraft(app, req);
+        break;
+      case 'createForwardDraft':
+        data = handleCreateForwardDraft(app, req);
         break;
       case 'updateDraft':
         data = handleUpdateDraft(app, req);

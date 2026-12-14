@@ -42,6 +42,7 @@ const ALLOWED_DRAFT_CREATE_REASONS = new Set([
   'override_failed',
   'attachments_failed',
   'reply_create_failed',
+  'forward_create_failed',
   'not_unsent_draft',
 ])
 
@@ -140,7 +141,7 @@ export function mapOutlookError(err, context = {}) {
     typeof err?.stderr === 'string' ? err.stderr : '',
   ].filter(Boolean).join(' | ')
   const osaCode = extractOsaErrorCode(err?.stderr, err?.message)
-  const isDraftCreateOp = context?.op === 'saveDraft' || context?.op === 'createReplyDraft'
+  const isDraftCreateOp = context?.op === 'saveDraft' || context?.op === 'createReplyDraft' || context?.op === 'createForwardDraft'
 
   switch (code) {
     case 'PLATFORM_UNSUPPORTED':
@@ -228,6 +229,12 @@ export function mapOutlookError(err, context = {}) {
         ERROR_CODES.PERM_001,
         '不能对草稿邮件创建回复，请改用更新草稿或选择已收到/已发送的邮件',
         buildDetails(context, { reason: 'cannot_reply_draft' }),
+      )
+    case 'CANNOT_FORWARD_DRAFT':
+      return new ExchangeError(
+        ERROR_CODES.PERM_001,
+        '不能对草稿邮件创建转发，请改用更新草稿或选择已收到/已发送的邮件',
+        buildDetails(context, { reason: 'cannot_forward_draft' }),
       )
     case 'ALREADY_IN_DELETED_ITEMS':
       return new ExchangeError(

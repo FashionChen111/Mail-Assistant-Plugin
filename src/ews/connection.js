@@ -1049,6 +1049,112 @@ export function createEwsClient(options = {}) {
       }
     },
 
+    async createForwardDraft(payload, signal) {
+      const createdMeta = await run(async () => {
+        const origPropSet = new ews.PropertySet(ews.BasePropertySet.IdOnly, [
+          ews.ItemSchema.Body,
+          ews.ItemSchema.Subject,
+          ews.EmailMessageSchema.From,
+          ews.EmailMessageSchema.ToRecipients,
+          ews.EmailMessageSchema.CcRecipients,
+        ])
+        const orig = await ews.EmailMessage.Bind(service, new ews.ItemId(payload.emailId), origPropSet)
+        const originalIsHtml = safeProp(() => orig?.Body?.BodyType, null) === ews.BodyType.HTML
+        const forward = orig.CreateForward()
+        if ((typeof payload.bodyText === 'string' && payload.bodyText.length > 0) || payload.bodyHtml) {
+          const { bodyType, xmlEscapedContent } = buildReplyBodyPrefix({
+            bodyText: payload.bodyText ?? '',
+            bodyHtml: payload.bodyHtml,
+            originalIsHtml,
+          })
+          forward.BodyPrefix = new ews.MessageBody(bodyType, xmlEscapedContent)
+        }
+        for (const addr of payload.to ?? []) forward.ToRecipients.Add(toEwsEmailAddress(addr))
+        for (const addr of payload.cc ?? []) forward.CcRecipients.Add(toEwsEmailAddress(addr))
+        for (const addr of payload.bcc ?? []) forward.BccRecipients.Add(toEwsEmailAddress(addr))
+        // Draft-only by design: ONLY Save to Drafts (MessageDisposition="SaveOnly"), NEVER Send / SendAndSaveCopy.
+        const created = await forward.Save(ews.WellKnownFolderName.Drafts)
+        const draftId = String(created?.Id?.UniqueId ?? '')
+        const savedTime = new Date().toISOString()
+
+        const origSubject = String(safeProp(() => orig?.Subject, '') || '').trim()
+        const fallbackSubject = origSubject
+          ? (/^fw(?:d)?:/i.test(origSubject) ? origSubject : `FW: ${origSubject}`)
+          : ''
+
+        return { draftId, savedTime, fallbackSubject }
+      }, signal)
+
+      const { draftId, savedTime, fallbackSubject } = createdMeta
+      const hasPostSaveUpdates =
+        payload.subject !== undefined ||
+        (Array.isArray(payload.attachments) && payload.attachments.length > 0)
+
+      const draftPropSet = new ews.PropertySet(ews.BasePropertySet.IdOnly, [
+        ews.ItemSchema.Subject,
+        ews.ItemSchema.IsDraft,
+        ews.EmailMessageSchema.ToRecipients,
+        ews.EmailMessageSchema.CcRecipients,
+        ews.ItemSchema.Attachments,
+      ])
+
+      try {
+        return await run(async () => {
+          throwIfAborted(signal)
+          const draft = await ews.EmailMessage.Bind(service, new ews.ItemId(draftId), draftPropSet)
+          const currentSubject = String(safeProp(() => draft?.Subject, '') || '')
+          const currentTo = extractAddressList(safeProp(() => draft?.ToRecipients, null))
+          const currentCc = extractAddressList(safeProp(() => draft?.CcRecipients, null))
+
+          if (hasPostSaveUpdates) {
+            let dirty = false
+            if (payload.subject !== undefined) {
+              draft.Subject = escapeXmlText(payload.subject)
+              dirty = true
+            }
+            for (const att of payload.attachments ?? []) {
+              draft.Attachments.AddFileAttachment(escapeXmlText(att.name), att.base64Content)
+              dirty = true
+            }
+            if (dirty) {
+              throwIfAborted(signal)
+              await draft.Update(ews.ConflictResolutionMode.AlwaysOverwrite)
+            }
+          }
+
+          return {
+            draftId,
+            savedTime,
+            subject: payload.subject !== undefined ? payload.subject : (currentSubject || fallbackSubject),
+            to: currentTo.length > 0 ? currentTo : [...(payload.to ?? [])],
+            cc: payload.cc !== undefined ? [...payload.cc] : currentCc,
+          }
+        }, signal)
+      } catch (err) {
+        if (isAbortError(err) || signal?.aborted) {
+          throw err
+        }
+        if (hasPostSaveUpdates) {
+          if (err instanceof ExchangeError) {
+            throw new ExchangeError(
+              err.code,
+              err.message,
+              { ...(err.details ?? {}), draft_id: draftId },
+              { cause: err.cause ?? err },
+            )
+          }
+          throw err
+        }
+        return {
+          draftId,
+          savedTime,
+          subject: fallbackSubject,
+          to: [...(payload.to ?? [])],
+          cc: [...(payload.cc ?? [])],
+        }
+      }
+    },
+
     async updateDraft(draftId, patch, signal) {
       return run(async () => {
         const msg = await ews.EmailMessage.Bind(service, new ews.ItemId(draftId))

@@ -21,6 +21,7 @@ test('ACTION_CATEGORIES maps all 14 Exchange actions and formatActivityRecord st
     'list_recent_emails',
     'save_draft',
     'reply_draft',
+    'forward_draft',
     'update_draft',
     'delete_draft',
     'get_thread',

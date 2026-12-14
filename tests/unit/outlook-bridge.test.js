@@ -594,6 +594,52 @@ function createFakeOutlookEnvironment({
         if (draftsFolder) draftsFolder.messages.push(newRec)
         return makeMessageProxy(newRec)
       },
+      forward(origProxy) {
+        const origRec = origProxy?.__rec
+        if (!origRec) throw new Error('Error -1728: missing original message')
+        const assignedAccId = useDefaultAccountForReplies ? defaultAccountId : origRec.accountId
+        const assignedAcc = allAccounts.find((a) => a.id === assignedAccId)
+        const draftsId = assignedAcc?.specialFolders?.drafts
+        const draftsFolder = foldersById.get(draftsId)
+        const id = ++nextLocalId
+        const origSubj = origRec.subject || ''
+        const subj = /^fw(?:d)?:/i.test(origSubj) ? origSubj : `FW: ${origSubj}`
+        const quoted = origRec.content || `<div><p>${origRec.plainTextContent}</p></div>`
+        const newRec = {
+          id,
+          accountId: assignedAccId,
+          folderId: draftsId,
+          className: 'outgoing message',
+          wasSent: false,
+          isPartiallyDownloaded: false,
+          isRead: true,
+          isReadReceiptRequested: false,
+          sendReadReceipt: false,
+          todoFlag: 'not flagged',
+          priority: 'priority normal',
+          hasHtml: true,
+          subject: subj,
+          content: `<html><body><div class="outlook-forward-quote">${quoted}</div></body></html>`,
+          plainTextContent: '',
+          headers: '',
+          source: '',
+          exchangeId: '',
+          conversationId: origRec.conversationId,
+          threadId: origRec.threadId,
+          localThreadGuid: origRec.localThreadGuid,
+          sender: { name: assignedAcc?.name ?? '', address: assignedAcc?.email ?? '' },
+          toRecipients: [],
+          ccRecipients: [],
+          bccRecipients: [],
+          attachments: (origRec.attachments ?? []).map((a) => ({ ...a })),
+          timeReceived: null,
+          timeSent: null,
+          modificationDate: new Date('2026-12-13T05:06:00.000Z'),
+        }
+        messagesById.set(id, newRec)
+        if (draftsFolder) draftsFolder.messages.push(newRec)
+        return makeMessageProxy(newRec)
+      },
       move(msgProxy, opts = {}) {
         metrics.moveCalls += 1
         const msgRec = msgProxy?.__rec
@@ -1496,7 +1542,7 @@ test('drafts, native reply/reply-all, updates, mark, move, recoverable delete, a
   }
 })
 
-test('all 14 exchange_* tools AND runLocalBackup execute end-to-end through createOutlookClient and the real JXA bridge script', async () => {
+test('all 15 exchange_* tools AND runLocalBackup execute end-to-end through createOutlookClient and the real JXA bridge script', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-outlook-e2e-'))
   try {
     const env = makeRichWorkFixture()
@@ -1544,7 +1590,7 @@ test('all 14 exchange_* tools AND runLocalBackup execute end-to-end through crea
       nowFn: () => new Date('2026-12-13T00:00:00.000Z'),
     })
 
-    assert.equal(tools.length, 14)
+    assert.equal(tools.length, 15)
     const byName = new Map(tools.map((t) => [t.name, t]))
     const exec = { signal: new AbortController().signal }
 
@@ -1594,6 +1640,15 @@ test('all 14 exchange_* tools AND runLocalBackup execute end-to-end through crea
     assert.equal(replyDraftRes.reply_all, true)
     assert.match(replyDraftRes.subject, /AirPlay2/)
 
+    // 7b. exchange_forward_draft
+    const fwdDraftRes = await byName.get('exchange_forward_draft').execute({
+      email_id: targetEmailId,
+      to: ['partner@vendor.com'],
+      body_text: 'FYI attached.',
+    }, exec)
+    assert.match(fwdDraftRes.subject, /^FW: /)
+    assert.deepEqual(fwdDraftRes.to, ['partner@vendor.com'])
+
     // 8. exchange_update_draft
     const updatedDraft = await byName.get('exchange_update_draft').execute({
       draft_id: savedDraft.draft_id,
@@ -1601,14 +1656,16 @@ test('all 14 exchange_* tools AND runLocalBackup execute end-to-end through crea
     }, exec)
     assert.ok(updatedDraft.draft_id)
 
-    // 9. exchange_delete_draft (delete both test drafts so thread remains in whitelisted folders)
+    // 9. exchange_delete_draft (delete test drafts so thread remains in whitelisted folders & backup count stays clean)
     const deletedDraft = await byName.get('exchange_delete_draft').execute({ draft_id: updatedDraft.draft_id }, exec)
     assert.deepEqual(deletedDraft, { deleted: true })
     await byName.get('exchange_delete_draft').execute({ draft_id: replyDraftRes.draft_id }, exec)
-    // Remove deleted reply draft from Deleted Items so the thread stays within whitelisted folders (Deleted Items is not whitelisted)
+    await byName.get('exchange_delete_draft').execute({ draft_id: fwdDraftRes.draft_id }, exec)
+    // Remove deleted reply/forward drafts from Deleted Items so the thread stays within whitelisted folders (Deleted Items is not whitelisted)
     const delFolder = env.foldersById.get(204)
     const replyLocalId = parseMessageId(replyDraftRes.draft_id).messageLocalId
-    delFolder.messages = delFolder.messages.filter((m) => m.id !== replyLocalId)
+    const fwdLocalId = parseMessageId(fwdDraftRes.draft_id).messageLocalId
+    delFolder.messages = delFolder.messages.filter((m) => m.id !== replyLocalId && m.id !== fwdLocalId)
 
     // 13. exchange_download_attachment
     const attOutDir = join(dir, 'att-out')
@@ -1689,8 +1746,8 @@ test('all 14 exchange_* tools AND runLocalBackup execute end-to-end through crea
     assert.equal(b2.savedCount, 0)
     assert.equal(b2.skippedCount, 2)
 
-    // Verify all 14 TOOL_NAMES covered and zero forbidden calls
-    assert.equal(TOOL_NAMES.length, 14)
+    // Verify all 15 TOOL_NAMES covered and zero forbidden calls
+    assert.equal(TOOL_NAMES.length, 15)
     assert.equal(env.metrics.forbiddenSendCalls, 0)
     assert.equal(env.metrics.forbiddenPermanentDeleteCalls, 0)
     assert.equal(env.metrics.saveWithoutFileAttempts, 0)

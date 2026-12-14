@@ -15,6 +15,7 @@ export const ACTION_CATEGORIES = Object.freeze({
   list_recent_emails: 'search',
   save_draft: 'draft',
   reply_draft: 'draft',
+  forward_draft: 'draft',
   update_draft: 'draft',
   delete_draft: 'draft',
   get_thread: 'read',

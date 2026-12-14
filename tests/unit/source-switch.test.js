@@ -282,6 +282,18 @@ function createOfflineOutlookDouble({
           cc: [],
         }
       },
+      async createForwardDraft(payload, signal) {
+        if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError')
+        const hook = await record('createForwardDraft', [payload])
+        if (hook !== undefined) return hook
+        return {
+          draftId: 'ol-forward-draft-1',
+          savedTime: '2026-12-10T10:06:00.000Z',
+          subject: `FW: ${email1.subject}`,
+          to: payload.to ?? [],
+          cc: payload.cc ?? [],
+        }
+      },
       async updateDraft(draftId, patch, signal) {
         if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError')
         const hook = await record('updateDraft', [draftId, patch])
@@ -521,7 +533,7 @@ test('createMailClient encapsulates EWS vs local Outlook selection, platform che
   assert.equal(mapMailError(abortErr, { source: MAIL_SOURCES.OUTLOOK_LOCAL }), abortErr)
 })
 
-test('all 14 exchange_* tools run over local Outlook with zero EWS/password access, enforce ACL/@mail/lock/draft/delete boundaries, and hot-switch modes', async () => {
+test('all 15 exchange_* tools run over local Outlook with zero EWS/password access, enforce ACL/@mail/lock/draft/delete boundaries, and hot-switch modes', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-ex-17tools-local-'))
   try {
     const statePath = join(dir, 'state.json')
@@ -598,7 +610,7 @@ test('all 14 exchange_* tools run over local Outlook with zero EWS/password acce
       nowFn: () => new Date('2026-12-12T00:00:00.000Z'),
     })
 
-    // @mail session gating remains intact for all 14 tools
+    // @mail session gating remains intact for all 15 tools
     const registered = []
     const mockCtx = {
       tools: { register(def, opts) { registered.push({ def, opts }); return () => {} } },
@@ -610,12 +622,12 @@ test('all 14 exchange_* tools run over local Outlook with zero EWS/password acce
       tools,
       scope: { isSessionActivated: (s) => s === activeSession },
     })
-    assert.equal(registered.length, 14)
+    assert.equal(registered.length, 15)
     assert.equal(registered.every((r) => r.opts.when({ agent: { session: activeSession } }) === true), true)
     assert.equal(registered.every((r) => r.opts.when({ agent: { session: inactiveSession } }) === false), true)
 
     const byName = new Map(tools.map((t) => [t.name, t]))
-    assert.equal(TOOL_NAMES.length, 14)
+    assert.equal(TOOL_NAMES.length, 15)
     const exec = { signal: new AbortController().signal }
     const saveDir = `${join(dir, 'saved-local-eml')}/`
 
@@ -626,6 +638,7 @@ test('all 14 exchange_* tools run over local Outlook with zero EWS/password acce
       ['exchange_list_recent_emails', { days: 7 }],
       ['exchange_save_draft', { to: ['partner@vendor.com'], subject: 'Local draft', body_text: 'Local body text' }],
       ['exchange_reply_draft', { email_id: 'ol-msg-1', body_text: 'Local reply text', reply_all: false }],
+      ['exchange_forward_draft', { email_id: 'ol-msg-1', to: ['peer@vendor.com'], body_text: 'FYI local' }],
       ['exchange_update_draft', { draft_id: 'ol-draft-1', subject: 'Updated local draft' }],
       ['exchange_delete_draft', { draft_id: 'ol-draft-1' }],
       ['exchange_get_thread', { email_id: 'ol-msg-1' }],
@@ -650,10 +663,10 @@ test('all 14 exchange_* tools run over local Outlook with zero EWS/password acce
       }
     }
 
-    // Zero EWS calls and zero password lookups across ALL 14 local calls!
+    // Zero EWS calls and zero password lookups across ALL 15 local calls!
     assert.equal(ewsCalls, 0)
     assert.equal(passwordCalls, 0)
-    assert.equal(outlookDouble.factoryCalls.length, 14)
+    assert.equal(outlookDouble.factoryCalls.length, 15)
 
     // Restricted folder denied with PERM_001 (read, reply_draft, save_email, search)
     await assert.rejects(

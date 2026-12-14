@@ -4,7 +4,7 @@ import { RELEASE_NOTES, getReleaseNote } from '../../src/changelog.js'
 
 test('RELEASE_NOTES entries define valid bilingual titles and highlights newest-first', () => {
   assert.ok(Array.isArray(RELEASE_NOTES) && RELEASE_NOTES.length >= 10)
-  assert.equal(RELEASE_NOTES[0].version, '2.3.1')
+  assert.equal(RELEASE_NOTES[0].version, '3.0.0')
 
   for (const entry of RELEASE_NOTES) {
     assert.ok(entry.version && entry.date)

@@ -1,5 +1,27 @@
 export const RELEASE_NOTES = Object.freeze([
   {
+    version: '3.0.0',
+    date: '2026-12-14',
+    title: {
+      zh: '正式版 V3.0：支持联网 EWS 与本地 macOS Outlook 双来源',
+      en: 'V3.0 Stable: Network EWS and Local macOS Outlook Dual Sources',
+    },
+    highlights: {
+      zh: [
+        '新增「本地 Outlook (macOS)」读取来源：通过本机正在运行的 Microsoft Outlook for Mac 读取已同步的目录与邮件，无需 EWS 地址与密码，并可与联网 Exchange (EWS) 互斥切换。',
+        '目录权限按来源与邮箱账号分别记忆；首次切换来源或更换账号默认为空白名单（拒绝所有目录），需先加载并显式授权后才可访问，全局紧急锁定跨来源即时生效。',
+        '本地 Outlook 模式下创建或修改草稿需授权「草稿箱」目录；仍严格仅保存草稿、不发送、不永久删除。',
+        '修正加载文件夹成功后的提示顺序：先在下方「文件夹权限控制」勾选目录，再点击上方「保存」。',
+      ],
+      en: [
+        'Added the Local Outlook (macOS) mail source: reads synced folders and emails through the locally running Microsoft Outlook for Mac, with no EWS URL or password, and switches mutually exclusively with Network Exchange (EWS).',
+        'Folder permissions are remembered per source and mailbox account; a first-time switch or account change defaults to an empty whitelist (all folders blocked) until folders are loaded and explicitly authorized. The global Emergency Lock applies instantly across sources.',
+        'In Local Outlook mode, creating or editing drafts requires authorizing the Drafts folder; the plugin remains strictly draft-only with no sending and no permanent deletion.',
+        'Fixed the hint shown after loading folders: select folders in Folder Access Policy below first, then click Save above.',
+      ],
+    },
+  },
+  {
     version: '2.3.1',
     date: '2026-12-13',
     title: {

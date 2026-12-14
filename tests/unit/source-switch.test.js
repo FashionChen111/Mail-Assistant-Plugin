@@ -1707,6 +1707,15 @@ test('client.js supports EWS <-> local Outlook switching, bilingual notices, ref
   assert.match(afterLateText, /本地项目/, 'Local Outlook folders must remain loaded')
   assert.doesNotMatch(afterLateText, /旧EWS目录/, 'Late EWS probe response MUST be discarded after switching modes')
 
+  // Probe success banner must guide the correct order: configure folders BELOW first, then click Save ABOVE
+  const probeBannerZh = collectText(collectNodes(afterLateTree, (n) => n.props?.role === 'status' && /已从本地 Microsoft Outlook 加载/.test(collectText(n)))[0])
+  assert.match(probeBannerZh, /先在下方「文件夹权限控制」/, 'probe hint must point users to the folder policy card below first')
+  assert.match(probeBannerZh, /再点击上方「保存」/, 'probe hint must direct users to the Save button above afterwards')
+  assert.doesNotMatch(probeBannerZh, /点击下方「保存」/, 'probe hint must not claim Save is below the banner')
+  const probeHintEn = h1.enT('probeUnsavedHint')
+  assert.match(probeHintEn, /Folder Access Policy" below/, 'EN probe hint must point to the folder policy card below first')
+  assert.match(probeHintEn, /then click Save above/, 'EN probe hint must direct users to Save above afterwards')
+
   // Explicitly select '本地项目' after probing, then Save -> payload carries probeToken, explicit whitelist, and NO EWS fields/password
   const localProjectRow = collectNodes(afterLateTree, (n) => n.props?.role === 'listitem' && collectText(n).includes('本地项目'))[0]
   assert.ok(localProjectRow, 'probed local folder row must exist')

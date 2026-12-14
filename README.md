@@ -11,7 +11,7 @@
 [![Release](https://img.shields.io/github/v/release/FashionChen111/Mail-Assistant-Plugin?style=flat-square&logo=github&color=4176e6&label=Release)](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases)
 [![DeepSeek Harness](https://img.shields.io/badge/DeepSeek_Harness-%3E%3D0.2.2--rc.3-2563eb?style=flat-square)](#requirements)
 [![Node.js](https://img.shields.io/badge/Node.js-%5E22.19_%7C%7C_%3E%3D24-339933?style=flat-square&logo=nodedotjs&logoColor=white)](https://nodejs.org/)
-[![Exchange](https://img.shields.io/badge/Exchange-EWS_%2B_NTLM-0078d4?style=flat-square)](#requirements)
+[![Exchange](https://img.shields.io/badge/Exchange-EWS_%2B_NTLM_%7C_Local_Outlook-0078d4?style=flat-square)](#requirements)
 
 [![Safety](https://img.shields.io/badge/Safety-Draft--Only_%C2%B7_Zero_Send-16a34a?style=flat-square)](#safety--privacy-guarantees)
 [![Delete Guard](https://img.shields.io/badge/Delete-Recoverable_Only-d97706?style=flat-square)](#safety--privacy-guarantees)
@@ -33,13 +33,15 @@ Supported DeepSeek Harness (DSH) host version and active branches:
 
 | Target DSH Version | Branch | Node.js | Tag & Notes |
 | :--- | :--- | :--- | :--- |
-| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) | `^22.19.0 \|\| >=24` | `v2.3.1` — active development & release trunk for DSH `0.2.2-rc.3` (pre-bundled EWS, zero runtime npm dependencies) |
+| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) | `^22.19.0 \|\| >=24` | `v3.0.0` — stable release; active development & release trunk for DSH `0.2.2-rc.3` (pre-bundled EWS, zero runtime npm dependencies) |
 
 > CI automatically publishes pre-bundled runtime artifacts to [`dist-0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/dist-0.2.2-rc3) and the DSH plugin market index to [`market`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/market) on every `v*` tag. Earlier compatibility/adapter branches are archived and no longer maintained.
 
 ---
 
 ## Highlights
+
+> **v3.0.0 highlights:** Mail Assistant now supports two mutually exclusive mail sources — **Network Exchange (EWS)** and **Local Outlook (macOS)** (read via the locally running Microsoft Outlook for Mac; no EWS URL or password needed). Folder permissions are remembered per source and per mailbox: a first-time switch or account change defaults to an empty whitelist and requires explicit re-authorization. The success hint after loading folders now shows the correct order — select folders in **Folder Access Policy** below first, then click **Save** above.
 
 - **Dual Mail Source Switch (Network EWS / Local macOS Outlook):** Choose between **Network Exchange (EWS)** and **Local Outlook (macOS)** in settings across all 17 `exchange_*` tools and manual/scheduled backups. Local Outlook mode needs only the uniquely matched Exchange email address, never requires or mutates EWS fields/credentials, and preserves `localEmail` when switching back to EWS. Folder ACLs are remembered separately per source and mailbox identity—first-time switches or account changes default to an empty whitelist (all folders blocked) until you probe and explicitly authorize folders, while global Emergency Lock applies across all sources.
 
@@ -82,14 +84,14 @@ Supported DeepSeek Harness (DSH) host version and active branches:
 
 ### Option 1: From GitHub Release Tarball (Recommended)
 
-Download `Mail-Assistant-DSH-0.2.2-rc.3-v2.3.1.tgz` from the [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) page (or build it locally via `npm run pack:release`), then install using either method below:
+Download `Mail-Assistant-DSH-0.2.2-rc.3-v3.0.0.tgz` from the [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) page (or build it locally via `npm run pack:release`), then install using either method below:
 
 #### 1. Via DSH Web UI (Recommended)
 
 1. Open **Plugins → Add plugin** in the DSH Web UI.
 2. Enter the **full absolute path** to the downloaded `.tgz` file, for example:
    ```text
-   /Users/<your-username>/Downloads/Mail-Assistant-DSH-0.2.2-rc.3-v2.3.1.tgz
+   /Users/<your-username>/Downloads/Mail-Assistant-DSH-0.2.2-rc.3-v3.0.0.tgz
    ```
    > **Note:** Do **not** use a tilde prefix (`~/Downloads/...`). The Web UI input does not expand `~` like a shell and will treat it as an npm package name (`not a package name the registry accepts`).
 3. Leave the **Registry / Install source** on its default option (**npm official registry** or **China mirror**) — do **not** switch to **Custom URL**. Because EWS is pre-bundled with zero runtime npm dependencies, installation does not fetch external packages from any registry.
@@ -98,7 +100,7 @@ Download `Mail-Assistant-DSH-0.2.2-rc.3-v2.3.1.tgz` from the [GitHub Releases](h
 #### 2. Via CLI
 
 ```bash
-dsh plugin --profile <your-profile> add /path/to/Mail-Assistant-DSH-0.2.2-rc.3-v2.3.1.tgz
+dsh plugin --profile <your-profile> add /path/to/Mail-Assistant-DSH-0.2.2-rc.3-v3.0.0.tgz
 ```
 
 > Note: `.tgz` installs display current/latest versions and update status in the panel, and provide a one-click copy of the pinned Git spec plus a direct link to GitHub Releases. To enable **in-panel one-click hot-updates** natively, use Option 2 below.

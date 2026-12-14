@@ -1,12 +1,14 @@
 # Mail Assistant 邮箱助理
 
-面向企业自建 Microsoft Exchange Server（HTTPS EWS + NTLM）的隐私优先、仅保存草稿邮箱插件，专为日常邮件处理与认证项目管理工作流（如 Widevine、AirPlay2、DTS、Dolby 等）打造：提供目录级隐私权限隔离、邮件检索与阅读、会话线程重建、启发式 Jira 工单与待办提取、项目进度汇总、可视化 **Agent 操作历史**，以及通过 `@mail` 按需触发的 **仅草稿箱起草** 能力。
+面向企业 Microsoft Exchange 的隐私优先、仅保存草稿邮箱插件，支持 **联网 Exchange（HTTPS EWS + NTLM）** 与 **本地 Outlook（macOS）** 两种读取来源互斥切换，专为日常邮件处理与认证项目管理工作流（如 Widevine、AirPlay2、DTS、Dolby 等）打造：提供目录级隐私权限隔离、邮件检索与阅读、会话线程重建、启发式 Jira 工单与待办提取、项目进度汇总、可视化 **Agent 操作历史**，以及通过 `@mail` 按需触发的 **仅草稿箱起草** 能力。
 
 ## 核心特性
 
+- **双来源互斥切换（联网 EWS / 本地 macOS Outlook）**：在设置页一键切换「联网 Exchange (EWS)」与「本地 Outlook (macOS)」，全部 17 个工具以及手动/定时本地备份共用所选来源。本地模式仅需填写唯一匹配的 Exchange 邮箱地址（不要求 EWS 地址与密码、不访问密码服务、不连 EWS），切换模式完整保留 EWS 配置、已存凭据、各来源各自的历史目录权限（切换新来源或新邮箱需重新授权目录）与紧急锁定。
+
 - **左上角全局快捷入口**：在 DeepSeek Harness 左侧全局导航区提供一键直达的 **Mail Assistant** 入口，并可在设置页、插件详情页或主页面随时隐藏或恢复。
 - **Agent 操作历史面板**：直观查看 Agent 最近读取过哪些邮件（主题、发件人、所在目录）、创建或修改过哪些草稿（主题、收件人、字数）、发起过哪些搜索与分析，以及被权限拦截的访问（`PERM_001`），支持统计概览、分类筛选、关键词搜索与二次确认清空展示。
-- **架构级防误发与防永久删除**：代码与工具层面均不存在发送邮件能力，所有撰写/回复仅保存至 Exchange「草稿箱」，由人工在 Outlook/OWA 复核后发送；删除邮件仅移至「已删除项目」。
+- **架构级防误发与防永久删除**：代码与工具层面均不存在发送邮件能力，所有撰写/回复仅保存至当前来源的「草稿箱」（本地 Outlook 模式下仅保存于本机草稿箱，由 Outlook 自行同步），由人工在 Outlook/OWA 复核后发送；删除邮件仅移至「已删除项目」。
 - **原始 `.eml` 导出与只增不删本地备份**：支持通过 `exchange_save_email` 将邮件保存为无损 RFC 822 `.eml` 文件（可选同步导出非内嵌附件）；并在配置页内置紧凑的 **本地备份** 卡片（手动或定时按目录归档 `.eml`，可直接拖入 Outlook 恢复、只增不删、复用目录权限与紧急锁定）。
 - **目录级白/黑名单与一键紧急锁定**：文件夹权限策略修改后即时生效无需重启，页面顶部常驻 **紧急访问锁定** 开关，随时一键切断 Agent 的全部邮箱访问权限。
 - **面板内版本检查与 GitHub / Gitee 双源一键更新**：页面顶部展示当前运行版本并自动匹配 GitHub 或 Gitee 镜像检查新版；通过 Git 地址安装时支持二次确认后一键同源热更新（更新期间页面会暂时退出且左侧入口图标会短暂消失约 10–30 秒，加载完毕后自动恢复并弹出更新说明弹窗），`.tgz` 安装时提供下载链接与锁定 Git 安装指引。
@@ -17,19 +19,21 @@
 - **禁止永久删除**：调用 `exchange_delete_email` 并传入 `permanent: true` 时，会在发起任何 EWS 请求前直接拒绝并返回 `PERM_001`。
 - **`@mail` 会话按需激活**：全部 17 个 `exchange_*` 工具与邮箱系统提示词默认完全隐藏，仅在用户输入独立的 `@mail` 触发词后（严格词边界校验，自动忽略 `@mail2`、`user@mail.company.com` 以及助手/工具消息）才在当前会话激活。
 - **文件夹级权限隔离**：支持 **白名单**（严格精确匹配目录路径，不隐式继承子目录）与 **黑名单**（禁用目录及其全部子目录）；每次工具调用均实时读取磁盘 `state.json`（`0600` 原子写入），策略变更立即生效。
-- **凭据严格隔离**：密码仅保存在 DSH 宿主凭据服务（`$DSH_HOME/.credentials.yaml`，`0600`）或通过环境变量 `DSH_EXCHANGE_PASSWORD` 注入，绝不写入 `state.json`、配置、日志或接口响应。
-- **强制 HTTPS**：保存配置与建立 EWS 连接两处均严格拒绝明文 `http://` 地址（返回 `NET_001`）。
+- **凭据严格隔离**：在 EWS 模式下，密码仅保存在 DSH 宿主凭据服务（`$DSH_HOME/.credentials.yaml`，`0600`）或通过环境变量 `DSH_EXCHANGE_PASSWORD` 注入，绝不写入 `state.json`、配置、日志或接口响应。在 **本地 Outlook（macOS）** 模式下无需配置 EWS 地址或密码，全程不访问密码服务，切换模式绝不覆盖或清除已有 EWS 配置与凭据。
+- **严格来源校验与强制 HTTPS**：历史配置未指定来源时默认兼容走 EWS，无效来源值将直接报错拒绝而不会静默回退联网；保存配置与建立 EWS 连接两处均严格拒绝明文 `http://` 地址（返回 `NET_001`）；非 macOS 环境选择本地 Outlook 模式会明确报错。
 - **双层本地记录（`0600` 仅存本机）**：
   - 底层脱敏审计日志（`$DSH_HOME/dsh-exchange/audit.jsonl`）：仅追加记录元数据白名单（时间、操作、目录、邮件 ID、结果、错误码、数量、耗时），不记录主题、正文或密码，且不受前端清空历史影响。
   - Agent 操作历史（`$DSH_HOME/dsh-exchange/activity.jsonl`）：滚动保留最近 500 条可读摘要，同样绝不保存密码、邮件正文或附件二进制内容；被权限拦截（`PERM_001`）的读邮件请求绝不记录受限邮件的主题或发件人。
 - **附件/导出限制与路径安全（`0600`）**：单附件下载严格限制在 **25 MiB** 以内（`max_attachment_mb`），`.eml` 邮件导出默认限制在 **50 MiB** 以内（`max_email_export_mb`，范围 `1–100`），下载/导出与落盘前均校验（超限返回 `ATT_001`）；文件名与目录段经安全清洗并以 `0600` 原子写入。
-- **只增不删本地备份与独立备份历史**：本地 `.eml` 备份实时复用目录级白/黑名单与紧急锁定（锁定或撤销目录权限后立即以 `PERM_001` 终止）；服务器端删除或移动邮件不会删除本地 `.eml` 备份；执行记录独立写入 `backup-history.jsonl`（`0600`，滚动保留最新 200 条）、`backup-status.json`（`0600`）与 `audit.jsonl`，不混入 **Agent 操作历史**。清空备份历史仅记录 `clearedAt` 水位线，绝不删除 `.eml` 备份、索引文件、定时槽位或 `audit.jsonl`。
+- **只增不删本地备份与独立备份历史**：本地 `.eml` 备份严格遵循当前所选来源（EWS 或本地 Outlook），实时复用目录级白/黑名单与紧急锁定（若运行中开启紧急锁定、撤销目录权限或切换来源/账号，将立即中止而不会以新账号/ACL 继续旧任务）；服务器端或客户端删除/移动邮件不会删除本地 `.eml` 备份；执行记录独立写入 `backup-history.jsonl`（`0600`，滚动保留最新 200 条）、`backup-status.json`（`0600`）与 `audit.jsonl`，不混入 **Agent 操作历史**。清空备份历史仅记录 `clearedAt` 水位线，绝不删除 `.eml` 备份、索引文件、定时槽位或 `audit.jsonl`。
 
 ## 快速上手
 
-1. 在本页下方配置区，或通过左侧栏 **Mail Assistant** / **设置 → Mail Assistant** 填写 HTTPS **EWS 地址**（如 `https://exchange.company.com/EWS/Exchange.asmx`）、**登录账号（邮箱地址或 AD 登录账号，非显示姓名）**、**域（可选，使用邮箱登录时可留空）** 与 **密码**（也可通过环境变量 `DSH_EXCHANGE_PASSWORD` 提供）。
-2. 点击 **连接并加载文件夹** 验证连通性并拉取邮箱目录树。
-3. 选择 **白名单** 或 **黑名单** 访问模式并勾选目录，点击 **保存** 即刻生效。
+1. 在本页下方配置区，或通过左侧栏 **Mail Assistant** / **设置 → Mail Assistant** 选择邮箱读取来源：
+   - **联网 Exchange (EWS)**：填写 HTTPS **EWS 地址**（如 `https://exchange.company.com/EWS/Exchange.asmx`）、**登录账号（邮箱地址或 AD 登录账号，非显示姓名）**、**域（可选，使用邮箱登录时可留空）** 与 **密码**（也可通过环境变量 `DSH_EXCHANGE_PASSWORD` 提供）。
+   - **本地 Outlook (macOS)**：仅需填写本机 macOS 版 Microsoft Outlook 中唯一匹配的 **Exchange 邮箱地址**（独立存储，首次切换时可自动复用 EWS 邮箱），不要求 EWS 地址或密码。请注意：首次访问需授予 **macOS 自动化权限**（系统设置 → 隐私与安全性 → 自动化 → Microsoft Outlook）；仅读取本机**已同步内容**；邮件同步由 **Outlook 客户端自行完成**，本模式不连接 EWS 服务器。
+2. 点击 **连接并加载文件夹**（或 **读取本地 Outlook 文件夹**）验证连通性并拉取邮箱目录树。
+3. 选择 **白名单** 或 **黑名单** 访问模式并勾选目录，点击 **保存** 即刻生效。切换到新来源或新邮箱时需重新授权目录，本地 Outlook 模式下执行草稿操作还需授权「草稿箱」。
 4. 在任意对话中输入 `@mail`（或从 `@` 触发菜单选择 `mail`）开始使用：
    - `@mail 看下最近 Widevine 的邮件，support 三天没回，帮我起草一封温柔客气的提醒草稿`
    - `@mail 看下最近 AirPlay2 周期情况的邮件，汇总当前项目的计划排期`
@@ -56,8 +60,8 @@
 | `exchange_search_emails` | P0 | 在指定目录或全部有权限目录内搜索邮件（留空/`"*"` 自动跨可读目录检索，支持主题/发件人/收件人/抄送/关键词/仅含附件筛选，严格受 ACL 约束） |
 | `exchange_read_email` | P0 | 读取邮件完整正文、头部与附件元信息（读取前实时复核目录权限） |
 | `exchange_list_recent_emails` | P0 | 跨所有可读文件夹聚合近期邮件并按时间倒序合并（支持 1–90 天） |
-| `exchange_save_draft` | P0 | 保存新草稿至 Exchange 草稿箱（支持 `in_reply_to` 关联原线程，绝不发送） |
-| `exchange_reply_draft` | P0 | 在原邮件基础上创建原生 Exchange 回复 / 全部回复草稿（保留引用历史、原生线程关联与默认收件人，绝不发送） |
+| `exchange_save_draft` | P0 | 保存新草稿至当前来源的草稿箱（`in_reply_to` 仅在 EWS 下写入回复头，本地 Outlook 无法写入只读头部；绝不发送） |
+| `exchange_reply_draft` | P0 | 在原邮件基础上创建原生回复 / 全部回复草稿（保留引用历史与默认收件人；省略 `subject` 覆盖可保留原生会话，变更主题可能导致 macOS Outlook 拆分会话；绝不发送） |
 | `exchange_update_draft` | P0 | 按字段局部更新已有草稿 |
 | `exchange_delete_draft` | P0 | 删除已有草稿（移至「已删除项目」） |
 | `exchange_get_thread` | P1 | 按时间与 `References` 重建完整会话线程（若线程中任一邮件处于受限目录则整体拒绝） |
@@ -69,6 +73,8 @@
 | `exchange_move_email` | P1 | 在两个均有权限的文件夹之间移动邮件 |
 | `exchange_mark_email` | P1 | 标记邮件为已读/未读，或添加/取消星标 |
 | `exchange_delete_email` | P1 | 将邮件移至「已删除项目」（传入 `permanent: true` 永远拒绝并返回 `PERM_001`） |
+
+> **草稿与本地 Outlook 使用说明：** 如需保留原生会话，请使用 `exchange_reply_draft` 并省略 `subject` 覆盖（修改主题虽保留引用历史，但可能导致 macOS Outlook 将草稿拆分到新会话）。本地 Outlook 模式下，普通草稿的 `in_reply_to` 无法写入只读头部（创建或修改同主题关联回复请使用 `exchange_reply_draft`），草稿仅保存于本机草稿箱并由 Outlook 自行同步，且草稿操作需授权「草稿箱」（切换新来源或新邮箱时亦需重新授权目录）。
 
 ## 错误码说明
 
@@ -83,4 +89,5 @@
 
 ## 环境要求
 
-- **Exchange 服务器**：企业自建 Microsoft Exchange Server，开启 HTTPS EWS 与 NTLM 认证（兼容 Exchange 2013/2016/2019/SE；不包含 Microsoft 365 / OAuth2）。
+- **联网 Exchange (EWS) 模式**：企业自建 Microsoft Exchange Server，开启 HTTPS EWS 与 NTLM 认证（兼容 Exchange 2013/2016/2019/SE；不包含 Microsoft 365 / OAuth2）。
+- **本地 Outlook (macOS) 模式**：macOS 系统且已安装并同步目标 Exchange 账号的 Microsoft Outlook for Mac，并授予 macOS 自动化权限（Windows / Linux 不支持本地 Outlook 模式）。

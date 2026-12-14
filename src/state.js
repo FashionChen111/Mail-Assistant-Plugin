@@ -10,10 +10,174 @@ export const CREDENTIAL_SCOPE = 'dsh-exchange'
 export const CREDENTIAL_ID = 'account'
 export const CREDENTIAL_KEY = credentialKey(CREDENTIAL_SCOPE, CREDENTIAL_ID)
 
+export const MAIL_SOURCES = Object.freeze({
+  EWS: 'ews',
+  OUTLOOK_LOCAL: 'outlook-local',
+})
+
+const VALID_MAIL_SOURCES = new Set(Object.values(MAIL_SOURCES))
 const VALID_BACKUP_RANGES = new Set(['all', '90d', '365d'])
 const VALID_BACKUP_SCHEDULES = new Set(['off', 'every_6h', 'daily', 'weekly'])
 const BACKUP_TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/
 const WINDOWS_DRIVE_ROOT_RE = /^[A-Za-z]:[\\/]*$/
+const CONTROL_CHARS_RE = /[\x00-\x1f\x7f]/
+const BASIC_EMAIL_RE = /^[^\s@<>",;:\x00-\x1f\x7f]+@[^\s@<>",;:\x00-\x1f\x7f]+\.[^\s@<>",;:\x00-\x1f\x7f]+$/
+
+export function validateMailSource(rawSource, { allowUndefined = true } = {}) {
+  if (rawSource === undefined) {
+    if (allowUndefined) return MAIL_SOURCES.EWS
+    throw new ExchangeError(
+      ERROR_CODES.NET_001,
+      '缺少有效的邮箱读取来源配置，仅支持联网 Exchange (EWS) 或本地 Outlook (macOS)',
+      { source: '', reason: 'invalid_source' },
+    )
+  }
+  if (typeof rawSource === 'string' && VALID_MAIL_SOURCES.has(rawSource)) {
+    return rawSource
+  }
+  throw new ExchangeError(
+    ERROR_CODES.NET_001,
+    '无效的邮箱读取来源配置，仅支持联网 Exchange (EWS) 或本地 Outlook (macOS)',
+    {
+      source: rawSource === null ? 'null' : String(rawSource).slice(0, 64),
+      reason: 'invalid_source',
+    },
+  )
+}
+
+export function validateLocalEmail(rawEmail, { required = false } = {}) {
+  if (rawEmail === undefined || rawEmail === null) {
+    if (!required) return ''
+    throw new ExchangeError(
+      ERROR_CODES.AUTH_001,
+      '本地 Outlook 模式需要填写要精确匹配的 Exchange 邮箱地址（例如 user@company.com）',
+      { source: MAIL_SOURCES.OUTLOOK_LOCAL, reason: 'missing_local_email' },
+    )
+  }
+  if (typeof rawEmail !== 'string') {
+    throw new ExchangeError(
+      ERROR_CODES.AUTH_001,
+      '本地 Outlook 邮箱地址格式无效，请输入完整的 Exchange 邮箱地址（例如 user@company.com）',
+      { source: MAIL_SOURCES.OUTLOOK_LOCAL, reason: 'invalid_local_email' },
+    )
+  }
+  if (CONTROL_CHARS_RE.test(rawEmail)) {
+    throw new ExchangeError(
+      ERROR_CODES.AUTH_001,
+      '本地 Outlook 邮箱地址格式无效，请输入完整的 Exchange 邮箱地址（例如 user@company.com）',
+      { source: MAIL_SOURCES.OUTLOOK_LOCAL, reason: 'invalid_local_email' },
+    )
+  }
+  const trimmed = rawEmail.trim()
+  if (!trimmed) {
+    if (!required) return ''
+    throw new ExchangeError(
+      ERROR_CODES.AUTH_001,
+      '本地 Outlook 模式需要填写要精确匹配的 Exchange 邮箱地址（例如 user@company.com）',
+      { source: MAIL_SOURCES.OUTLOOK_LOCAL, reason: 'missing_local_email' },
+    )
+  }
+  if (!BASIC_EMAIL_RE.test(trimmed)) {
+    throw new ExchangeError(
+      ERROR_CODES.AUTH_001,
+      '本地 Outlook 邮箱地址格式无效，请输入完整的 Exchange 邮箱地址（例如 user@company.com）',
+      { source: MAIL_SOURCES.OUTLOOK_LOCAL, reason: 'invalid_local_email' },
+    )
+  }
+  const atIndex = trimmed.indexOf('@')
+  const domainPart = trimmed.slice(atIndex + 1)
+  if (
+    atIndex <= 0 ||
+    trimmed.indexOf('@', atIndex + 1) !== -1 ||
+    domainPart.startsWith('.') ||
+    domainPart.endsWith('.') ||
+    domainPart.includes('..')
+  ) {
+    throw new ExchangeError(
+      ERROR_CODES.AUTH_001,
+      '本地 Outlook 邮箱地址格式无效，请输入完整的 Exchange 邮箱地址（例如 user@company.com）',
+      { source: MAIL_SOURCES.OUTLOOK_LOCAL, reason: 'invalid_local_email' },
+    )
+  }
+  return trimmed
+}
+
+export function getActiveAccountIdentity(account) {
+  const acct = account && typeof account === 'object' ? account : {}
+  const source = validateMailSource(acct.source, { allowUndefined: true })
+  if (source === MAIL_SOURCES.OUTLOOK_LOCAL) {
+    const localEmail = typeof acct.localEmail === 'string' ? acct.localEmail.trim() : ''
+    return {
+      source,
+      userEmail: localEmail,
+      userName: '',
+    }
+  }
+  return {
+    source,
+    userEmail: typeof acct.email === 'string' ? acct.email.trim() : '',
+    userName: typeof acct.username === 'string' ? acct.username.trim() : '',
+  }
+}
+
+export function getAccountAccessKey(account) {
+  const acct = account && typeof account === 'object' ? account : {}
+  const source = validateMailSource(acct.source, { allowUndefined: true })
+  if (source === MAIL_SOURCES.OUTLOOK_LOCAL) {
+    const localEmail = typeof acct.localEmail === 'string' ? acct.localEmail.trim().toLowerCase() : ''
+    return localEmail ? `${MAIL_SOURCES.OUTLOOK_LOCAL}:${localEmail}` : ''
+  }
+  const serverUrl = typeof acct.serverUrl === 'string' ? acct.serverUrl.trim().toLowerCase() : ''
+  const domain = typeof acct.domain === 'string' ? acct.domain.trim().toLowerCase() : ''
+  const username = typeof acct.username === 'string' ? acct.username.trim().toLowerCase() : ''
+  const email = typeof acct.email === 'string' ? acct.email.trim().toLowerCase() : ''
+  const principal = username || email
+  if (!serverUrl && !principal) return ''
+  return `${MAIL_SOURCES.EWS}:${serverUrl}|${domain}|${principal}`
+}
+
+export function createDenyAllAccess(emergencyLock = false) {
+  return {
+    mode: 'whitelist',
+    folders: [],
+    emergencyLock: Boolean(emergencyLock),
+  }
+}
+
+export function getRememberedAccessPolicy(state, account) {
+  const key = getAccountAccessKey(account)
+  if (!key) return null
+  const map = state?.accessPolicies
+  if (!map || typeof map !== 'object' || !Object.hasOwn(map, key)) return null
+  const entry = map[key]
+  if (!entry || typeof entry !== 'object') return null
+  return {
+    mode: entry.mode === 'whitelist' ? 'whitelist' : 'blacklist',
+    folders: normalizeFolderList(entry.folders),
+  }
+}
+
+export function getBackupSourceFingerprint(state) {
+  if (!state || typeof state !== 'object' || !state.account || typeof state.account !== 'object') {
+    return null
+  }
+  const source = validateMailSource(state.account.source, { allowUndefined: true })
+  if (source === MAIL_SOURCES.OUTLOOK_LOCAL) {
+    return JSON.stringify({
+      source,
+      localEmail: typeof state.account.localEmail === 'string'
+        ? state.account.localEmail.trim().toLowerCase()
+        : '',
+    })
+  }
+  return JSON.stringify({
+    source,
+    serverUrl: typeof state.account.serverUrl === 'string' ? state.account.serverUrl.trim().toLowerCase() : '',
+    domain: typeof state.account.domain === 'string' ? state.account.domain.trim().toLowerCase() : '',
+    username: typeof state.account.username === 'string' ? state.account.username.trim().toLowerCase() : '',
+    email: typeof state.account.email === 'string' ? state.account.email.trim().toLowerCase() : '',
+  })
+}
 
 export function defaultBackupDir(homeDir = homedir()) {
   return join(homeDir, 'Mail-Assistant-Backup')
@@ -90,16 +254,19 @@ export function defaultState() {
   return {
     version: STATE_VERSION,
     account: {
+      source: MAIL_SOURCES.EWS,
       serverUrl: '',
       email: '',
       domain: '',
       username: '',
+      localEmail: '',
     },
     access: {
       mode: 'blacklist',
       folders: [],
       emergencyLock: false,
     },
+    accessPolicies: {},
     ui: {
       showSidebarEntry: true,
       lastSeenVersion: '',
@@ -136,7 +303,10 @@ export function validateServerUrl(rawUrl) {
   return trimmed
 }
 
-function normalizeFolderList(rawFolders) {
+const MAX_ACCESS_POLICIES = 100
+const FORBIDDEN_POLICY_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
+export function normalizeFolderList(rawFolders) {
   if (!Array.isArray(rawFolders)) return []
   const seen = new Set()
   const out = []
@@ -154,30 +324,76 @@ function normalizeFolderList(rawFolders) {
   return out
 }
 
+function isValidPolicyKey(key) {
+  if (typeof key !== 'string' || key.length === 0 || key.length > 512) return false
+  if (FORBIDDEN_POLICY_KEYS.has(key)) return false
+  if (key.startsWith(`${MAIL_SOURCES.OUTLOOK_LOCAL}:`)) {
+    return key.length > MAIL_SOURCES.OUTLOOK_LOCAL.length + 1
+  }
+  if (key.startsWith(`${MAIL_SOURCES.EWS}:`)) {
+    return key.length > MAIL_SOURCES.EWS.length + 1
+  }
+  return false
+}
+
+function normalizeAccessPolicies(rawPolicies, activeKey = '', activeAccess = null) {
+  const out = {}
+  let count = 0
+  if (rawPolicies && typeof rawPolicies === 'object' && !Array.isArray(rawPolicies)) {
+    for (const [rawKey, entry] of Object.entries(rawPolicies)) {
+      const key = rawKey.trim().toLowerCase()
+      if (!isValidPolicyKey(key)) continue
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
+      if (count >= MAX_ACCESS_POLICIES && key !== activeKey) continue
+      if (!Object.hasOwn(out, key)) count += 1
+      out[key] = {
+        mode: entry.mode === 'whitelist' ? 'whitelist' : 'blacklist',
+        folders: normalizeFolderList(entry.folders),
+      }
+    }
+  }
+  if (activeKey && isValidPolicyKey(activeKey) && activeAccess && typeof activeAccess === 'object') {
+    out[activeKey] = {
+      mode: activeAccess.mode === 'whitelist' ? 'whitelist' : 'blacklist',
+      folders: normalizeFolderList(activeAccess.folders),
+    }
+  }
+  return out
+}
+
 export function normalizeState(raw = {}, { requireValidHttps = false, requireValidBackupDir = false } = {}) {
   const accountRaw = raw?.account && typeof raw.account === 'object' ? raw.account : {}
   const accessRaw = raw?.access && typeof raw.access === 'object' ? raw.access : {}
 
+  const source = validateMailSource(accountRaw.source, { allowUndefined: true })
   const serverUrlRaw = typeof accountRaw.serverUrl === 'string' ? accountRaw.serverUrl.trim() : ''
   const serverUrl = serverUrlRaw
     ? validateServerUrl(serverUrlRaw)
-    : (requireValidHttps ? validateServerUrl('') : '')
+    : (requireValidHttps && source === MAIL_SOURCES.EWS ? validateServerUrl('') : '')
+  const localEmail = validateLocalEmail(accountRaw.localEmail, { required: false })
 
   const mode = accessRaw.mode === 'whitelist' ? 'whitelist' : 'blacklist'
+  const account = {
+    source,
+    serverUrl,
+    email: typeof accountRaw.email === 'string' ? accountRaw.email.trim() : '',
+    domain: typeof accountRaw.domain === 'string' ? accountRaw.domain.trim() : '',
+    username: typeof accountRaw.username === 'string' ? accountRaw.username.trim() : '',
+    localEmail,
+  }
+  const access = {
+    mode,
+    folders: normalizeFolderList(accessRaw.folders),
+    emergencyLock: Boolean(accessRaw.emergencyLock),
+  }
+  const activeKey = getAccountAccessKey(account)
+  const accessPolicies = normalizeAccessPolicies(raw?.accessPolicies, activeKey, access)
 
   return {
     version: STATE_VERSION,
-    account: {
-      serverUrl,
-      email: typeof accountRaw.email === 'string' ? accountRaw.email.trim() : '',
-      domain: typeof accountRaw.domain === 'string' ? accountRaw.domain.trim() : '',
-      username: typeof accountRaw.username === 'string' ? accountRaw.username.trim() : '',
-    },
-    access: {
-      mode,
-      folders: normalizeFolderList(accessRaw.folders),
-      emergencyLock: Boolean(accessRaw.emergencyLock),
-    },
+    account,
+    access,
+    accessPolicies,
     ui: {
       showSidebarEntry: raw?.ui?.showSidebarEntry !== false,
       lastSeenVersion: typeof raw?.ui?.lastSeenVersion === 'string'

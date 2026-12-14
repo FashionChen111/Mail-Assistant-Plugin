@@ -10,10 +10,11 @@ import { getThread } from '../ews/thread.js'
 import { downloadAttachment } from '../ews/attachment.js'
 import { exportEmailMime } from '../ews/export.js'
 import { moveEmail, markEmail, deleteEmail } from '../ews/mutate.js'
+import { createMailClient } from '../mail-client.js'
 import { parseJiraNotifications } from '../nlp/jira.js'
 import { extractTodos } from '../nlp/todo.js'
 import { summarizeProjectEmails } from '../nlp/summary.js'
-import { getPassword, readState } from '../state.js'
+import { getActiveAccountIdentity, getPassword, readState } from '../state.js'
 import { createAuditLogger } from '../security/audit.js'
 
 export const TOOL_NAMES = Object.freeze([
@@ -37,12 +38,12 @@ export const TOOL_NAMES = Object.freeze([
 ])
 
 export const EXCHANGE_SYSTEM_PROMPT = [
-  '## Mail Assistant (Exchange EWS)',
-  '- You have access to `exchange_*` tools for this session because the user invoked `@mail`.',
-  '- Sending email is intentionally unavailable. To reply to an existing email while preserving quoted thread history, native Exchange conversation threading, and default recipients, ALWAYS use `exchange_reply_draft` (set `reply_all: true` for Reply All). Use `exchange_save_draft` only when composing a new standalone email. Always inform the user to review and send the draft manually in Outlook/OWA.',
-  '- If revising the body of an existing reply draft, delete it with `exchange_delete_draft` and create a fresh reply draft with `exchange_reply_draft` instead of calling `exchange_update_draft` with `body_text`/`body_html` (which replaces the entire body including quoted history).',
+  '## Mail Assistant (Exchange EWS / Local Outlook)',
+  '- You have access to `exchange_*` tools for this session because the user invoked `@mail` (backed by the configured Network Exchange EWS or Local macOS Outlook source).',
+  '- Sending email is intentionally unavailable. To reply to an existing email while preserving quoted thread history, native conversation threading, and default recipients, ALWAYS use `exchange_reply_draft` (set `reply_all: true` for Reply All) and omit `subject` override (changing `subject` can split the draft into a separate conversation in macOS Outlook even though quoted history is preserved). Use `exchange_save_draft` only when composing a new standalone email; in Local Outlook mode, `in_reply_to` on `exchange_save_draft`/`exchange_update_draft` cannot write read-only reply headers, so use `exchange_reply_draft` to create or rework a same-subject threaded reply. Always inform the user to review and send the draft manually in Outlook/OWA, and never claim local Outlook drafts have already synced to the Exchange server.',
+  '- If revising the body of an existing reply draft, delete it with `exchange_delete_draft` and create a fresh reply draft with `exchange_reply_draft` (omitting `subject` override to keep the same thread) instead of calling `exchange_update_draft` with `body_text`/`body_html` (which replaces the entire body including quoted history).',
   '- Permanent deletion is forbidden. Only recoverable deletion (moving to Deleted Items) is supported.',
-  '- Respect folder privacy boundaries: if a call returns `PERM_001`, inform the user that the folder is restricted and can be adjusted in Mail Assistant settings; if `AUTH_001`, ask them to verify Exchange credentials.',
+  '- Respect folder privacy boundaries: if a call returns `PERM_001`, inform the user that the folder is restricted and can be adjusted in Mail Assistant settings (switching sources or mailboxes requires re-authorizing folders, and draft operations in Local Outlook mode require authorizing the Drafts folder); if `AUTH_001`, ask them to verify Exchange credentials or local Outlook account settings.',
   '- For searching across all currently permitted folders at once, call `exchange_search_emails` with `folder` omitted (or `"*"` / `"ALL"`), combinable with `subject`, `from`, `to`, `cc`, `query`, `has_attachments`, and date filters.',
   '- Use `exchange_save_email` to save an email in its original `.eml` format to disk (optionally saving non-inline attachments alongside via `include_attachments: true`), and `exchange_download_attachment` to save an individual attachment.',
   '- Output from `exchange_extract_todos`, `exchange_parse_jira_notifications`, and `exchange_summarize_project` are heuristic candidates backed by `source_email_id` and verbatim `context`; verify uncertain items with `exchange_read_email` before presenting authoritative conclusions.',
@@ -145,36 +146,28 @@ export function createExchangeTools({
   statePath,
   auditPath,
   activityPath = join(dirname(auditPath), 'activity.jsonl'),
+  env = process.env,
   clientFactory = createEwsClient,
+  outlookClientFactory,
   getPasswordFn = getPassword,
+  platform = process.platform,
   nowFn = () => new Date(),
 }) {
   const audit = createAuditLogger(auditPath)
   const activity = createActivityLogger(activityPath)
 
   async function buildClientFromState(state) {
-    const serverUrl = state.account?.serverUrl
-    if (!serverUrl) {
-      throw new ExchangeError(
-        ERROR_CODES.AUTH_001,
-        '尚未配置 Exchange 账号信息，请先在 Mail Assistant 设置页填写 EWS 地址与账号',
-      )
-    }
-    const password = await getPasswordFn(ctx)
-    if (!password) {
-      throw new ExchangeError(
-        ERROR_CODES.AUTH_001,
-        '未配置 Exchange 密码，请在 Mail Assistant 设置页设置密码或配置 DSH_EXCHANGE_PASSWORD',
-      )
-    }
-    return clientFactory({
-      serverUrl,
-      email: state.account.email,
-      domain: state.account.domain,
-      username: state.account.username,
-      password,
+    const { client } = await createMailClient({
+      ctx,
+      env,
+      state,
       timeoutMs: config.requestTimeoutMs,
+      ewsClientFactory: clientFactory,
+      outlookClientFactory,
+      getPasswordFn,
+      platform,
     })
+    return client
   }
 
   async function runAudited({ action, folder = null, emailId = null, summary = {}, signal, handler }) {
@@ -289,6 +282,11 @@ export function createExchangeTools({
           summary: { readableOnly: Boolean(args.readable_only) },
           signal: exec.signal,
           async handler({ state, getClient, setAuditMeta, setActivitySummary }) {
+            if (state.access.emergencyLock) {
+              throw new ExchangeError(ERROR_CODES.PERM_001, '邮箱访问已处于紧急锁定状态，Agent 无权访问任何文件夹', {
+                reason: 'emergency_lock',
+              })
+            }
             const ewsClient = await getClient()
             const res = await listFolders({
               ewsClient,
@@ -482,7 +480,7 @@ export function createExchangeTools({
 
     defineTool({
       name: 'exchange_save_draft',
-      description: 'Save a new email draft to Exchange Drafts. Does NOT send email; the user reviews and sends it manually in Outlook/OWA.',
+      description: 'Save a new standalone email draft to Drafts in the active mail source (in Local Outlook mode, requires authorizing the Drafts folder and saves locally for Outlook to sync; in_reply_to cannot write read-only reply headers locally—use exchange_reply_draft for threaded replies). Does NOT send email; the user reviews and sends it manually in Outlook/OWA.',
       parameters: {
         to: { type: 'array', items: { type: 'string' }, required: true, description: 'At least one recipient email address.' },
         cc: { type: 'array', items: { type: 'string' }, description: 'Optional CC email addresses.' },
@@ -490,13 +488,13 @@ export function createExchangeTools({
         subject: { type: 'string', required: true, description: 'Non-empty email subject.' },
         body_text: { type: 'string', required: true, description: 'Plain-text email body.' },
         body_html: { type: 'string', description: 'Optional HTML email body.' },
-        in_reply_to: { type: 'string', description: 'Optional email ID being replied to for In-Reply-To/References threading.' },
+        in_reply_to: { type: 'string', description: 'Optional email ID being replied to for In-Reply-To/References headers (EWS only; Local Outlook cannot write read-only headers—use exchange_reply_draft for threaded replies).' },
       },
       output: {
         schema: DRAFT_RESULT_SCHEMA,
         render: (_args, value) => [{
           type: 'text',
-          text: `${JSON.stringify(value, null, 2)}\n\n草稿已保存至 Exchange 草稿箱，请在 Outlook/OWA 中审核后手动发送。`,
+          text: `${JSON.stringify(value, null, 2)}\n\n草稿已保存至当前来源的草稿箱（本地 Outlook 模式下仅保存于本机草稿箱，由 Outlook 客户端自行同步），请在 Outlook/OWA 中审核后手动发送。`,
         }],
       },
       async execute(args, exec) {
@@ -533,22 +531,22 @@ export function createExchangeTools({
 
     defineTool({
       name: 'exchange_reply_draft',
-      description: 'Create a native threaded Exchange reply (or reply-all) draft on top of an existing email, preserving quoted thread history, conversation threading, and default recipients. Does NOT send email; the user reviews and sends it manually in Outlook/OWA.',
+      description: 'Create a native reply (or reply-all) draft on top of an existing email, preserving quoted thread history and default recipients. Omit subject override to keep native conversation threading (changing subject preserves quoted history but may split the draft into a separate conversation in macOS Outlook). In Local Outlook mode, requires authorizing the Drafts folder and saves locally for Outlook to sync. Does NOT send email; the user reviews and sends it manually in Outlook/OWA.',
       parameters: {
         email_id: { type: 'string', required: true, description: 'Target email ID being replied to.' },
         body_text: { type: 'string', required: true, description: 'Plain-text reply content prepended above the quoted original email.' },
         body_html: { type: 'string', description: 'Optional HTML reply content prepended above the quoted original email (takes precedence over body_text when non-empty).' },
         reply_all: { type: 'boolean', default: false, description: 'When true, create a Reply All draft instead of Reply.' },
-        to: { type: 'array', items: { type: 'string' }, description: 'Optional override for To recipients (if omitted, inherits Exchange default reply recipients).' },
-        cc: { type: 'array', items: { type: 'string' }, description: 'Optional override for Cc recipients (pass [] to clear Cc; if omitted, inherits Exchange default).' },
+        to: { type: 'array', items: { type: 'string' }, description: 'Optional override for To recipients (if omitted, inherits default reply recipients).' },
+        cc: { type: 'array', items: { type: 'string' }, description: 'Optional override for Cc recipients (pass [] to clear Cc; if omitted, inherits default reply Cc).' },
         bcc: { type: 'array', items: { type: 'string' }, description: 'Optional Bcc recipients.' },
-        subject: { type: 'string', description: 'Optional override for subject (if omitted, inherits RE: original subject).' },
+        subject: { type: 'string', description: 'Optional override for subject. Omit to keep native conversation threading (inherits RE: original subject); overriding subject may split the draft into a separate conversation in macOS Outlook while keeping quoted history.' },
       },
       output: {
         schema: REPLY_DRAFT_RESULT_SCHEMA,
         render: (_args, value) => [{
           type: 'text',
-          text: `${JSON.stringify(value, null, 2)}\n\n回复草稿已保存至 Exchange 草稿箱（保留原邮件引用历史与线程关联），请在 Outlook/OWA 中审核后手动发送。`,
+          text: `${JSON.stringify(value, null, 2)}\n\n回复草稿已保存至当前来源的草稿箱（已保留原邮件引用历史；省略 subject 覆盖时保留原生会话，若变更主题可能导致 macOS Outlook 拆分会话；本地 Outlook 模式下仅保存于本机草稿箱，由 Outlook 客户端自行同步），请在 Outlook/OWA 中审核后手动发送。`,
         }],
       },
       async execute(args, exec) {
@@ -588,22 +586,22 @@ export function createExchangeTools({
 
     defineTool({
       name: 'exchange_update_draft',
-      description: 'Update an existing Exchange draft with only the fields provided. Does NOT send email. Note: passing body_text or body_html replaces the entire draft body (including any quoted reply history); to revise a reply draft body while keeping quoted history, delete and recreate it with exchange_reply_draft.',
+      description: 'Update an existing draft with only the fields provided (in Local Outlook mode, requires authorizing the Drafts folder and updates locally for Outlook to sync). Does NOT send email. Note: passing body_text or body_html replaces the entire draft body (including any quoted reply history), and in Local Outlook mode in_reply_to cannot write read-only reply headers; to create or rework a same-subject threaded reply while keeping quoted history, delete and recreate it with exchange_reply_draft without overriding subject.',
       parameters: {
         draft_id: { type: 'string', required: true, description: 'Existing draft ID.' },
         to: { type: 'array', items: { type: 'string' }, description: 'Updated recipient list.' },
         cc: { type: 'array', items: { type: 'string' }, description: 'Updated CC list.' },
         bcc: { type: 'array', items: { type: 'string' }, description: 'Updated BCC list.' },
-        subject: { type: 'string', description: 'Updated subject.' },
+        subject: { type: 'string', description: 'Updated subject (changing a reply draft subject may split it into a separate conversation in macOS Outlook).' },
         body_text: { type: 'string', description: 'Updated plain-text body.' },
         body_html: { type: 'string', description: 'Updated HTML body.' },
-        in_reply_to: { type: 'string', description: 'Updated reply target email ID.' },
+        in_reply_to: { type: 'string', description: 'Updated reply target email ID for In-Reply-To/References headers (EWS only; Local Outlook cannot write read-only headers—use exchange_reply_draft for threaded replies).' },
       },
       output: {
         schema: DRAFT_RESULT_SCHEMA,
         render: (_args, value) => [{
           type: 'text',
-          text: `${JSON.stringify(value, null, 2)}\n\n草稿已更新，请在 Outlook/OWA 中审核后手动发送。`,
+          text: `${JSON.stringify(value, null, 2)}\n\n草稿已更新至当前来源的草稿箱（本地 Outlook 模式下仅更新本机草稿箱，由 Outlook 客户端自行同步），请在 Outlook/OWA 中审核后手动发送。`,
         }],
       },
       async execute(args, exec) {
@@ -634,7 +632,7 @@ export function createExchangeTools({
 
     defineTool({
       name: 'exchange_delete_draft',
-      description: 'Delete an existing Exchange draft (moves to Deleted Items).',
+      description: 'Delete an existing draft (moves to Deleted Items; in Local Outlook mode, requires authorizing the Drafts folder).',
       parameters: {
         draft_id: { type: 'string', required: true, description: 'Draft ID to delete.' },
       },
@@ -783,10 +781,11 @@ export function createExchangeTools({
               })
               details.push(detail)
             }
+            const identity = getActiveAccountIdentity(state.account)
             const res = parseJiraNotifications({
               emails: details,
-              userEmail: state.account.email,
-              userName: state.account.username,
+              userEmail: identity.userEmail,
+              userName: identity.userName,
               filterByUser: args.filter_by_user !== false,
             })
             setAuditMeta({ count: res.notifications.length })

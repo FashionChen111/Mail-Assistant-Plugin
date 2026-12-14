@@ -1,12 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, readFile, stat } from 'node:fs/promises'
+import { mkdtemp, rm, readFile, stat, writeFile, symlink, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, basename } from 'node:path'
 
 import { ToolArgsError } from '@deepseek-ai/dsh-tools'
 import { ExchangeError, ERROR_CODES } from '../../src/errors.js'
-import { saveDraft, replyDraft, updateDraft, deleteDraft } from '../../src/ews/draft.js'
+import { saveDraft, replyDraft, updateDraft, deleteDraft, prepareDraftAttachments } from '../../src/ews/draft.js'
 import { getThread, sortThreadEmails } from '../../src/ews/thread.js'
 import { sanitizeAttachmentName, downloadAttachment } from '../../src/ews/attachment.js'
 import { moveEmail, markEmail, deleteEmail } from '../../src/ews/mutate.js'
@@ -453,4 +453,100 @@ test('mutate operations enforce target+source permissions on move, require mark 
   assert.deepEqual(await markEmail({ ewsClient, state, args: { email_id: 'e1', is_read: true, is_flagged: true } }), { updated: true })
   await assert.rejects(() => markEmail({ ewsClient, state, args: { email_id: 'e1' } }))
   assert.deepEqual(await deleteEmail({ ewsClient, state, args: { email_id: 'e1', permanent: false } }), { deleted: true })
+})
+
+test('prepareDraftAttachments enforces file safety, symlink/credentials boundary, count/size caps, and passes attachments through draft operations', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-ex-draft-att-'))
+  try {
+    const dshHome = join(dir, 'dsh-home')
+    const dataDir = join(dshHome, 'dsh-exchange')
+    await mkdir(dataDir, { recursive: true })
+    const secretState = join(dataDir, 'state.json')
+    const secretCreds = join(dshHome, '.credentials.yaml')
+    await writeFile(secretState, '{"secret":true}', 'utf8')
+    await writeFile(secretCreds, 'token: supersecret', 'utf8')
+
+    const linkToState = join(dir, 'leak-state.json')
+    const linkToCreds = join(dir, 'leak-creds.yaml')
+    await symlink(secretState, linkToState)
+    await symlink(secretCreds, linkToCreds)
+
+    const sampleA = join(dir, 'report.txt')
+    const sampleB = join(dir, 'notes.md')
+    await writeFile(sampleA, 'hello attachment', 'utf8')
+    await writeFile(sampleB, 'second file', 'utf8')
+
+    // Symlink into dataDir or .credentials.yaml -> PERM_001
+    await assert.rejects(
+      () => prepareDraftAttachments([linkToState], { forbiddenDirs: [dataDir] }),
+      (err) => err instanceof ExchangeError && err.code === ERROR_CODES.PERM_001,
+    )
+    await assert.rejects(
+      () => prepareDraftAttachments([linkToCreds], { forbiddenDirs: [dataDir] }),
+      (err) => err instanceof ExchangeError && err.code === ERROR_CODES.PERM_001,
+    )
+
+    // Directory, missing file, >10 files, single/cumulative oversized -> ATT_001
+    await assert.rejects(
+      () => prepareDraftAttachments([dir]),
+      (err) => err instanceof ExchangeError && err.code === ERROR_CODES.ATT_001,
+    )
+    await assert.rejects(
+      () => prepareDraftAttachments([join(dir, 'nonexistent.txt')]),
+      (err) => err instanceof ExchangeError && err.code === ERROR_CODES.ATT_001,
+    )
+    await assert.rejects(
+      () => prepareDraftAttachments(Array.from({ length: 11 }, () => sampleA)),
+      (err) => err instanceof ExchangeError && err.code === ERROR_CODES.ATT_001,
+    )
+    await assert.rejects(
+      () => prepareDraftAttachments([sampleA, sampleB], { maxAttachmentBytes: 20 }),
+      (err) => err instanceof ExchangeError && err.code === ERROR_CODES.ATT_001,
+    )
+
+    const prepared = await prepareDraftAttachments([sampleA, sampleB], {
+      maxAttachmentBytes: 1024,
+      forbiddenDirs: [dataDir],
+    })
+    assert.equal(prepared.length, 2)
+    assert.equal(prepared[0].name, 'report.txt')
+    assert.equal(prepared[0].size, 16)
+    assert.equal(prepared[0].base64Content, Buffer.from('hello attachment').toString('base64'))
+
+    // Pass attachments through saveDraft, replyDraft, and updateDraft (add & remove)
+    const savedCalls = []
+    const replyCalls = []
+    const updateCalls = []
+    const ewsClient = {
+      async findFolders() { return RAW_FOLDERS },
+      async getItem(id) {
+        return { id, parentFolderId: 'f-inbox', isDraft: false, messageId: '<m@c>', references: [] }
+      },
+      async saveDraft(payload) { savedCalls.push(payload); return { draftId: 'd-att-1', savedTime: '2026-12-14T00:00:00Z' } },
+      async createReplyDraft(payload) { replyCalls.push(payload); return { draftId: 'd-att-2', savedTime: '2026-12-14T00:00:00Z', subject: 'RE: Hi', to: ['a@b.com'], cc: [] } },
+      async updateDraft(draftId, patch) { updateCalls.push({ draftId, patch }); return { draftId, savedTime: '2026-12-14T00:00:00Z' } },
+    }
+    const state = { access: { mode: 'whitelist', folders: ['收件箱', '草稿箱'], emergencyLock: false } }
+    const limits = { maxAttachmentBytes: 1024, dataDir }
+
+    await saveDraft({ ewsClient, state, limits, args: { to: ['a@b.com'], subject: 'With att', body_text: 'Body', attachments: [sampleA] } })
+    assert.equal(savedCalls[0].attachments.length, 1)
+    assert.equal(savedCalls[0].attachments[0].name, 'report.txt')
+
+    await replyDraft({ ewsClient, state, limits, args: { email_id: 'orig-1', body_text: 'Reply', attachments: [sampleB] } })
+    assert.equal(replyCalls[0].attachments.length, 1)
+    assert.equal(replyCalls[0].attachments[0].name, 'notes.md')
+
+    await updateDraft({
+      ewsClient,
+      state,
+      limits,
+      args: { draft_id: 'd-att-1', add_attachments: [sampleB], remove_attachment_ids: ['att-old-1'] },
+    })
+    assert.equal(updateCalls[0].patch.addAttachments.length, 1)
+    assert.equal(updateCalls[0].patch.addAttachments[0].name, 'notes.md')
+    assert.deepEqual(updateCalls[0].patch.removeAttachmentIds, ['att-old-1'])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })

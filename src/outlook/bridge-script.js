@@ -691,6 +691,62 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
     }
   }
 
+  function attachFilesToDraft(app, draft, filePaths) {
+    if (!Array.isArray(filePaths) || filePaths.length === 0) return;
+    for (var i = 0; i < filePaths.length; i++) {
+      var fp = String(filePaths[i] || '');
+      if (!fp) continue;
+      draft.attachments.push(app.Attachment({ file: Path(fp) }));
+    }
+  }
+
+  function removeDraftAttachments(app, draft, specs) {
+    if (!Array.isArray(specs) || specs.length === 0) return;
+    var rawAtts = safeArray(function () { return draft.attachments(); });
+    var entries = [];
+    for (var i = 0; i < rawAtts.length; i++) {
+      var att = rawAtts[i];
+      var name = safeStr(function () { return att.name(); }, '');
+      var contentType = safeStr(function () { return att.contentType(); }, 'application/octet-stream') || 'application/octet-stream';
+      var fileSize = safeInt(function () { return att.fileSize(); });
+      if (fileSize === null) fileSize = 0;
+      entries.push({
+        att: att,
+        index: i,
+        fingerprint: attFingerprint(name, contentType, fileSize),
+        selected: false
+      });
+    }
+    var toDelete = [];
+    for (var s = 0; s < specs.length; s++) {
+      var spec = specs[s] || {};
+      var idx = Number(spec.index);
+      var fp = String(spec.fingerprint || '');
+      var matched = null;
+      if (idx >= 0 && idx < entries.length && !entries[idx].selected && entries[idx].fingerprint === fp) {
+        matched = entries[idx];
+      } else {
+        var fpMatches = [];
+        for (var j = 0; j < entries.length; j++) {
+          if (!entries[j].selected && entries[j].fingerprint === fp) {
+            fpMatches.push(entries[j]);
+          }
+        }
+        if (fpMatches.length === 1) {
+          matched = fpMatches[0];
+        }
+      }
+      if (!matched) {
+        throw bridgeError('ATT_NOT_FOUND', 'draft attachment not found');
+      }
+      matched.selected = true;
+      toDelete.push(matched.att);
+    }
+    for (var d = 0; d < toDelete.length; d++) {
+      app.delete(toDelete[d]);
+    }
+  }
+
   function isObjCNil(obj) {
     if (obj === null || obj === undefined) return true;
     if (typeof obj.isNil === 'function') {
@@ -2083,6 +2139,14 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
       throw draftStageError('DRAFT_CREATE_PARTIAL', 'recipients_failed', 'failed while adding recipients to draft', recErr);
     }
 
+    try {
+      attachFilesToDraft(app, realDraft, req.attachmentPaths);
+    } catch (attErr) {
+      if (attErr && attErr.__bridgeCode) throw attErr;
+      if (isHardRefusalOsaError(attErr)) throw attErr;
+      throw draftStageError('DRAFT_CREATE_PARTIAL', 'attachments_failed', 'failed while attaching files to draft', attErr);
+    }
+
     var finalId = safeInt(function () { return realDraft.id(); });
     var finalAccountId = safeInt(function () { return realDraft.account().id(); });
     var finalFolderId = safeInt(function () { return realDraft.folder().id(); });
@@ -2192,6 +2256,14 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
       throw draftStageError('DRAFT_CREATE_PARTIAL', 'override_failed', 'failed while applying reply draft content/overrides', ovErr);
     }
 
+    try {
+      attachFilesToDraft(app, draft, req.attachmentPaths);
+    } catch (attErr) {
+      if (attErr && attErr.__bridgeCode) throw attErr;
+      if (isHardRefusalOsaError(attErr)) throw attErr;
+      throw draftStageError('DRAFT_CREATE_PARTIAL', 'attachments_failed', 'failed while attaching files to reply draft', attErr);
+    }
+
     var finalReplyId = safeInt(function () { return draft.id(); });
     var finalReplyAccId = safeInt(function () { return draft.account().id(); });
     var finalReplyFolderId = safeInt(function () { return draft.folder().id(); });
@@ -2258,6 +2330,12 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
       } else {
         loc.msg.plainTextContent = String(patch.plainText);
       }
+    }
+    if (Array.isArray(patch.removeAttachmentSpecs) && patch.removeAttachmentSpecs.length > 0) {
+      removeDraftAttachments(app, loc.msg, patch.removeAttachmentSpecs);
+    }
+    if (Array.isArray(patch.addAttachmentPaths) && patch.addAttachmentPaths.length > 0) {
+      attachFilesToDraft(app, loc.msg, patch.addAttachmentPaths);
     }
 
     return {

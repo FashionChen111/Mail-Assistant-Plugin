@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import vm from 'node:vm'
 import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import { accessSync, constants as fsConstants, readFileSync, writeFileSync, truncateSync } from 'node:fs'
+import { accessSync, constants as fsConstants, readFileSync, statSync, writeFileSync, truncateSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 
 import { ERROR_CODES, ExchangeError } from '../../src/errors.js'
 import { OUTLOOK_BRIDGE_SCRIPT } from '../../src/outlook/bridge-script.js'
@@ -138,9 +138,11 @@ function createFakeOutlookEnvironment({
     return fn
   }
 
-  function makeAttachmentProxy(attRec) {
+  function makeAttachmentProxy(attRec, listRef) {
     return {
       __kind: 'attachment',
+      __rec: attRec,
+      __list: listRef,
       name: () => attRec.name,
       contentType: () => attRec.contentType ?? 'application/octet-stream',
       fileSize: () => attRec.fileSize ?? (attRec.bytes ? attRec.bytes.byteLength : 0),
@@ -157,6 +159,31 @@ function createFakeOutlookEnvironment({
         writeFileSync(targetPath, buf)
       },
     }
+  }
+
+  function makeAttachmentCollection(msgRec) {
+    const fn = () => msgRec.attachments.map((a) => makeAttachmentProxy(a, msgRec.attachments))
+    fn.push = (spec) => {
+      const fileArg = spec?.__props?.file
+      const filePath = typeof fileArg === 'string' ? fileArg : String(fileArg?.toString?.() ?? '')
+      let bytes = Buffer.alloc(0)
+      try {
+        bytes = readFileSync(filePath)
+      } catch {
+        try {
+          bytes = Buffer.alloc(statSync(filePath).size)
+        } catch {}
+      }
+      const rec = {
+        name: basename(filePath) || 'file.bin',
+        contentType: 'application/octet-stream',
+        fileSize: bytes.byteLength,
+        bytes,
+      }
+      msgRec.attachments.push(rec)
+      return makeAttachmentProxy(rec, msgRec.attachments)
+    }
+    return fn
   }
 
   function makeMessageProxy(msgRec) {
@@ -216,7 +243,7 @@ function createFakeOutlookEnvironment({
       toRecipients: makeRecipientCollection(msgRec, 'toRecipients'),
       ccRecipients: makeRecipientCollection(msgRec, 'ccRecipients'),
       bccRecipients: makeRecipientCollection(msgRec, 'bccRecipients'),
-      attachments: () => msgRec.attachments.map(makeAttachmentProxy),
+      attachments: makeAttachmentCollection(msgRec),
       timeReceived: () => msgRec.timeReceived,
       timeSent: () => msgRec.timeSent,
       modificationDate: () => msgRec.modificationDate,
@@ -509,6 +536,7 @@ function createFakeOutlookEnvironment({
       ToRecipient: (props) => ({ __kind: 'to_spec', __props: { ...props } }),
       CcRecipient: (props) => ({ __kind: 'cc_spec', __props: { ...props } }),
       BccRecipient: (props) => ({ __kind: 'bcc_spec', __props: { ...props } }),
+      Attachment: (props) => ({ __kind: 'attachment_spec', __props: { ...props } }),
       replyTo(origProxy, opts = {}) {
         metrics.replyToCalls += 1
         const origRec = origProxy?.__rec
@@ -575,12 +603,12 @@ function createFakeOutlookEnvironment({
         return makeMessageProxy(msgRec)
       },
       delete(obj) {
-        if (obj?.__kind === 'recipient') {
+        if (obj?.__kind === 'recipient' || obj?.__kind === 'attachment') {
           const idx = obj.__list.indexOf(obj.__rec)
           if (idx >= 0) obj.__list.splice(idx, 1)
           return
         }
-        throw new Error('FORBIDDEN: delete must only be called on recipients, never messages')
+        throw new Error('FORBIDDEN: delete must only be called on recipients or attachments, never messages')
       },
       send() {
         metrics.forbiddenSendCalls += 1

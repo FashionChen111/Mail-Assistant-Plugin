@@ -645,6 +645,9 @@ export function createOutlookClient(options = {}) {
         to: Array.isArray(payload.to) ? payload.to.map(parseEmailAddressInput) : [],
         cc: Array.isArray(payload.cc) ? payload.cc.map(parseEmailAddressInput) : [],
         bcc: Array.isArray(payload.bcc) ? payload.bcc.map(parseEmailAddressInput) : [],
+        ...(Array.isArray(payload.attachments) && payload.attachments.length > 0
+          ? { attachmentPaths: payload.attachments.map((a) => String(a?.filePath ?? '')).filter(Boolean) }
+          : {}),
         ...perms,
       }
 
@@ -698,6 +701,9 @@ export function createOutlookClient(options = {}) {
       if (payload.to !== undefined) wire.to = payload.to.map(parseEmailAddressInput)
       if (payload.cc !== undefined) wire.cc = payload.cc.map(parseEmailAddressInput)
       if (payload.bcc !== undefined) wire.bcc = payload.bcc.map(parseEmailAddressInput)
+      if (Array.isArray(payload.attachments) && payload.attachments.length > 0) {
+        wire.attachmentPaths = payload.attachments.map((a) => String(a?.filePath ?? '')).filter(Boolean)
+      }
 
       // No automatic retry on write! If original or Drafts relocated, fail closed via fresh ACL check (only re-invoke if first call did zero mutation).
       let { data } = await runner.invoke(wire, { signal })
@@ -745,6 +751,18 @@ export function createOutlookClient(options = {}) {
       } else if (patch.bodyText !== undefined) {
         wirePatch.plainText = String(patch.bodyText)
         wirePatch.fallbackHtml = plainTextToHtml(patch.bodyText)
+      }
+      if (Array.isArray(patch.addAttachments) && patch.addAttachments.length > 0) {
+        wirePatch.addAttachmentPaths = patch.addAttachments.map((a) => String(a?.filePath ?? '')).filter(Boolean)
+      }
+      if (Array.isArray(patch.removeAttachmentIds) && patch.removeAttachmentIds.length > 0) {
+        wirePatch.removeAttachmentSpecs = patch.removeAttachmentIds.map((id) => {
+          const attParsed = parseAttachmentId(id)
+          if (!attParsed) {
+            throw mapOutlookError({ code: 'ATT_NOT_FOUND' }, { op: 'updateDraft', attachment_id: String(id ?? '') })
+          }
+          return attParsed
+        })
       }
 
       const wire = {

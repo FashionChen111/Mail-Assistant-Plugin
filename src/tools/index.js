@@ -471,6 +471,7 @@ export function createExchangeTools({
         body_text: { type: 'string', required: true, description: 'Plain-text email body.' },
         body_html: { type: 'string', description: 'Optional HTML email body.' },
         in_reply_to: { type: 'string', description: 'Optional email ID being replied to for In-Reply-To/References headers (EWS only; Local Outlook cannot write read-only headers—use exchange_reply_draft for threaded replies).' },
+        attachments: { type: 'array', items: { type: 'string' }, description: 'Optional local file paths to attach to the draft (max 10 files, max 25 MiB total).' },
       },
       output: {
         schema: DRAFT_RESULT_SCHEMA,
@@ -503,7 +504,7 @@ export function createExchangeTools({
               })
             }
             const ewsClient = await getClient()
-            const saved = await saveDraft({ ewsClient, state, args, signal: exec.signal })
+            const saved = await saveDraft({ ewsClient, state, limits: config, args, signal: exec.signal })
             setAuditMeta({ emailId: saved.draft_id })
             return saved
           },
@@ -523,6 +524,7 @@ export function createExchangeTools({
         cc: { type: 'array', items: { type: 'string' }, description: 'Optional override for Cc recipients (pass [] to clear Cc; if omitted, inherits default reply Cc).' },
         bcc: { type: 'array', items: { type: 'string' }, description: 'Optional Bcc recipients.' },
         subject: { type: 'string', description: 'Optional override for subject. Omit to keep native conversation threading (inherits RE: original subject); overriding subject may split the draft into a separate conversation in macOS Outlook while keeping quoted history.' },
+        attachments: { type: 'array', items: { type: 'string' }, description: 'Optional local file paths to attach to the reply draft (max 10 files, max 25 MiB total).' },
       },
       output: {
         schema: REPLY_DRAFT_RESULT_SCHEMA,
@@ -551,7 +553,7 @@ export function createExchangeTools({
               })
             }
             const ewsClient = await getClient()
-            const saved = await replyDraft({ ewsClient, state, args, signal: exec.signal })
+            const saved = await replyDraft({ ewsClient, state, limits: config, args, signal: exec.signal })
             setAuditMeta({ folder: '草稿箱', emailId: saved.draft_id })
             setActivitySummary({
               subject: saved.subject,
@@ -578,6 +580,8 @@ export function createExchangeTools({
         body_text: { type: 'string', description: 'Updated plain-text body.' },
         body_html: { type: 'string', description: 'Updated HTML body.' },
         in_reply_to: { type: 'string', description: 'Updated reply target email ID for In-Reply-To/References headers (EWS only; Local Outlook cannot write read-only headers—use exchange_reply_draft for threaded replies).' },
+        add_attachments: { type: 'array', items: { type: 'string' }, description: 'Optional local file paths to attach to this draft (max 10 files, max 25 MiB total).' },
+        remove_attachment_ids: { type: 'array', items: { type: 'string' }, description: 'Optional attachment IDs to remove from this draft.' },
       },
       output: {
         schema: DRAFT_RESULT_SCHEMA,
@@ -587,7 +591,7 @@ export function createExchangeTools({
         }],
       },
       async execute(args, exec) {
-        const updatedFields = ['to', 'cc', 'bcc', 'subject', 'body_text', 'body_html', 'in_reply_to']
+        const updatedFields = ['to', 'cc', 'bcc', 'subject', 'body_text', 'body_html', 'in_reply_to', 'add_attachments', 'remove_attachment_ids']
           .filter((k) => args[k] !== undefined)
         return runAudited({
           action: 'update_draft',
@@ -606,7 +610,7 @@ export function createExchangeTools({
               })
             }
             const ewsClient = await getClient()
-            return updateDraft({ ewsClient, state, args, signal: exec.signal })
+            return updateDraft({ ewsClient, state, limits: config, args, signal: exec.signal })
           },
         })
       },

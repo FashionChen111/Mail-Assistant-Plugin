@@ -904,6 +904,9 @@ export function createEwsClient(options = {}) {
         if (payload.referencesHeader) {
           msg.References = escapeXmlText(payload.referencesHeader)
         }
+        for (const att of payload.attachments ?? []) {
+          msg.Attachments.AddFileAttachment(escapeXmlText(att.name), att.base64Content)
+        }
         // Draft-only by design: ONLY Save to Drafts, NEVER Send / SendAndSaveCopy.
         await msg.Save(ews.WellKnownFolderName.Drafts)
         return {
@@ -952,7 +955,8 @@ export function createEwsClient(options = {}) {
         payload.to !== undefined ||
         payload.cc !== undefined ||
         payload.bcc !== undefined ||
-        payload.subject !== undefined
+        payload.subject !== undefined ||
+        (Array.isArray(payload.attachments) && payload.attachments.length > 0)
 
       const draftPropSet = new ews.PropertySet(ews.BasePropertySet.IdOnly, [
         ews.ItemSchema.Subject,
@@ -1001,6 +1005,10 @@ export function createEwsClient(options = {}) {
                 draft.BccRecipients.Clear()
                 dirty = true
               }
+            }
+            for (const att of payload.attachments ?? []) {
+              draft.Attachments.AddFileAttachment(escapeXmlText(att.name), att.base64Content)
+              dirty = true
             }
             if (dirty) {
               throwIfAborted(signal)
@@ -1070,6 +1078,22 @@ export function createEwsClient(options = {}) {
         }
         if (patch.referencesHeader) {
           msg.References = escapeXmlText(patch.referencesHeader)
+        }
+        if (Array.isArray(patch.removeAttachmentIds) && patch.removeAttachmentIds.length > 0) {
+          const items = msg?.Attachments?.Items ?? []
+          for (const attId of patch.removeAttachmentIds) {
+            const targetAtt = items.find((a) => String(a?.Id ?? '') === String(attId))
+            if (!targetAtt) {
+              throw new ExchangeError(ERROR_CODES.EMAIL_001, '草稿中不存在指定的附件', {
+                draft_id: draftId,
+                attachment_id: attId,
+              })
+            }
+            msg.Attachments.Remove(targetAtt)
+          }
+        }
+        for (const att of patch.addAttachments ?? []) {
+          msg.Attachments.AddFileAttachment(escapeXmlText(att.name), att.base64Content)
         }
         await msg.Update(ews.ConflictResolutionMode.AlwaysOverwrite)
         return {

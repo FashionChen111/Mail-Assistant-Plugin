@@ -2,9 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, basename } from 'node:path'
 
 import { ERROR_CODES, ExchangeError } from '../../src/errors.js'
 import { OUTLOOK_BRIDGE_SCRIPT } from '../../src/outlook/bridge-script.js'
@@ -207,7 +207,7 @@ function createDraftFakeOutlook({
       toRecipients: (partial.toRecipients ?? []).map((r) => ({ ...r })),
       ccRecipients: (partial.ccRecipients ?? []).map((r) => ({ ...r })),
       bccRecipients: (partial.bccRecipients ?? []).map((r) => ({ ...r })),
-      attachments: [],
+      attachments: (partial.attachments ?? []).map((a) => ({ ...a })),
       timeReceived: partial.timeReceived ?? null,
       timeSent: partial.timeSent ?? null,
       modificationDate: new Date('2026-12-13T05:00:00.000Z'),
@@ -291,12 +291,50 @@ function createDraftFakeOutlook({
     return fn
   }
 
-  function makeMessageProxy(msgRec) {
-    const assertAlive = () => {
-      if (msgRec.__staleAfterMove) {
-        throw makeOsaError(`Can't get outgoing message id ${msgRec.id}.`, -1728)
-      }
+  function makeAttachmentProxy(attRec, listRef) {
+    return {
+      __kind: 'attachment',
+      __rec: attRec,
+      __list: listRef,
+      name: () => attRec.name,
+      contentType: () => attRec.contentType ?? 'application/octet-stream',
+      fileSize: () => attRec.fileSize ?? 0,
     }
+  }
+
+  function makeAttachmentCollection(msgRec) {
+    const fn = () => {
+      assertAliveCheck(msgRec)
+      return msgRec.attachments.map((a) => makeAttachmentProxy(a, msgRec.attachments))
+    }
+    fn.push = (spec) => {
+      assertAliveCheck(msgRec)
+      const fileArg = spec?.__props?.file
+      const filePath = typeof fileArg === 'string' ? fileArg : String(fileArg?.toString?.() ?? '')
+      let fileSize = 0
+      try {
+        fileSize = statSync(filePath).size
+      } catch {}
+      const rec = {
+        name: basename(filePath) || 'file.bin',
+        contentType: 'application/octet-stream',
+        fileSize,
+        filePath,
+      }
+      msgRec.attachments.push(rec)
+      return makeAttachmentProxy(rec, msgRec.attachments)
+    }
+    return fn
+  }
+
+  function assertAliveCheck(msgRec) {
+    if (msgRec.__staleAfterMove) {
+      throw makeOsaError(`Can't get outgoing message id ${msgRec.id}.`, -1728)
+    }
+  }
+
+  function makeMessageProxy(msgRec) {
+    const assertAlive = () => assertAliveCheck(msgRec)
     const base = {
       __kind: 'message',
       __rec: msgRec,
@@ -337,7 +375,7 @@ function createDraftFakeOutlook({
       toRecipients: makeRecipientCollection(msgRec, 'toRecipients'),
       ccRecipients: makeRecipientCollection(msgRec, 'ccRecipients'),
       bccRecipients: makeRecipientCollection(msgRec, 'bccRecipients'),
-      attachments: () => { assertAlive(); return [] },
+      attachments: makeAttachmentCollection(msgRec),
       timeReceived: () => { assertAlive(); return msgRec.timeReceived },
       timeSent: () => { assertAlive(); return msgRec.timeSent },
       modificationDate: () => { assertAlive(); return msgRec.modificationDate },
@@ -641,6 +679,7 @@ function createDraftFakeOutlook({
       ToRecipient: (props) => ({ __kind: 'to_spec', __props: { ...props } }),
       CcRecipient: (props) => ({ __kind: 'cc_spec', __props: { ...props } }),
       BccRecipient: (props) => ({ __kind: 'bcc_spec', __props: { ...props } }),
+      Attachment: (props) => ({ __kind: 'attachment_spec', __props: { ...props } }),
       replyTo(origProxy, opts = {}) {
         metrics.replyToCalls += 1
         metrics.replyToLastOpts = { ...opts }
@@ -777,12 +816,12 @@ function createDraftFakeOutlook({
       },
       delete(obj) {
         metrics.deleteCalls += 1
-        if (obj?.__kind === 'recipient') {
+        if (obj?.__kind === 'recipient' || obj?.__kind === 'attachment') {
           const idx = obj.__list.indexOf(obj.__rec)
           if (idx >= 0) obj.__list.splice(idx, 1)
           return
         }
-        throw new Error('FORBIDDEN: delete must only be called on recipients, never messages')
+        throw new Error('FORBIDDEN: delete must only be called on recipients or attachments, never messages')
       },
       send() {
         metrics.forbiddenSendCalls += 1
@@ -818,6 +857,9 @@ function createDraftFakeOutlook({
             Application(name) {
               assert.equal(name, 'Microsoft Outlook')
               return makeOutlookApp()
+            },
+            Path(p) {
+              return { __kind: 'Path', toString() { return String(p) } }
             },
             ObjC: {
               import() {},
@@ -2084,5 +2126,72 @@ test('createReplyDraft fails closed on ambiguous, subject-only, or unverified po
     for (const m of env.messagesById.values()) {
       assert.doesNotMatch(m.content, /SECRET_SUBJ_ONLY/)
     }
+  }
+})
+
+test('Outlook local drafts support adding and removing local file attachments on saveDraft, replyDraft, and updateDraft', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-outlook-draft-att-'))
+  try {
+    const f1 = join(dir, 'spec.txt')
+    const f2 = join(dir, 'patch.log')
+    await writeFile(f1, 'spec content', 'utf8')
+    await writeFile(f2, 'patch log data', 'utf8')
+
+    const env = createDraftFakeOutlook()
+    const client = createOutlookClient({
+      email: 'work@example.test',
+      access: { mode: 'whitelist', folders: ['收件箱', '草稿箱'], emergencyLock: false },
+      runner: env.createVmRunner(),
+    })
+
+    // 1. saveDraft with attachments -> attaches filePath without putting base64 in request.json
+    const sRes = await client.saveDraft({
+      to: ['partner@example.test'],
+      subject: 'Draft with attachment',
+      bodyText: 'See attached.',
+      attachments: [{ name: 'spec.txt', filePath: f1, size: 12, base64Content: 'c3BlYyBjb250ZW50' }],
+    })
+    const savedLocalId = parseMessageId(sRes.draftId).messageLocalId
+    const savedRec = env.messagesById.get(savedLocalId)
+    assert.equal(savedRec.attachments.length, 1)
+    assert.equal(savedRec.attachments[0].name, 'spec.txt')
+    assert.equal(savedRec.attachments[0].filePath, f1)
+
+    // 2. getItem returns encoded attachment_id, updateDraft removes f1 and adds f2
+    const detail1 = await client.getItem(sRes.draftId)
+    assert.equal(detail1.attachments.length, 1)
+    const oldAttId = detail1.attachments[0].id
+
+    await client.updateDraft(sRes.draftId, {
+      addAttachments: [{ name: 'patch.log', filePath: f2, size: 14 }],
+      removeAttachmentIds: [oldAttId],
+    })
+    assert.equal(savedRec.attachments.length, 1)
+    assert.equal(savedRec.attachments[0].name, 'patch.log')
+
+    // 3. createReplyDraft with attachment
+    const origId = encodeMessageId({
+      accountId: 2,
+      folderLocalId: 201,
+      messageLocalId: 2001,
+      exchangeId: 'EX-INBOX-2001',
+    })
+    const rRes = await client.createReplyDraft({
+      emailId: origId,
+      replyAll: false,
+      bodyText: 'Reply with log',
+      attachments: [{ name: 'patch.log', filePath: f2, size: 14 }],
+    })
+    const replyRec = env.messagesById.get(parseMessageId(rRes.draftId).messageLocalId)
+    assert.equal(replyRec.attachments.length, 1)
+    assert.equal(replyRec.attachments[0].name, 'patch.log')
+
+    // 4. Removing non-existent attachment throws EMAIL_001
+    await assert.rejects(
+      () => client.updateDraft(sRes.draftId, { removeAttachmentIds: ['att:9:deadbeef1234'] }),
+      (err) => err instanceof ExchangeError && err.code === ERROR_CODES.EMAIL_001,
+    )
+  } finally {
+    await rm(dir, { recursive: true, force: true })
   }
 })

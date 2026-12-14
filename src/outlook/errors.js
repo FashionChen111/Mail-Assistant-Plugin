@@ -40,6 +40,7 @@ const ALLOWED_DRAFT_CREATE_REASONS = new Set([
   'account_mismatch',
   'folder_mismatch',
   'override_failed',
+  'attachments_failed',
   'reply_create_failed',
   'not_unsent_draft',
 ])

@@ -521,7 +521,7 @@ test('createMailClient encapsulates EWS vs local Outlook selection, platform che
   assert.equal(mapMailError(abortErr, { source: MAIL_SOURCES.OUTLOOK_LOCAL }), abortErr)
 })
 
-test('all 17 exchange_* tools run over local Outlook with zero EWS/password access, enforce ACL/@mail/lock/draft/delete boundaries, and hot-switch modes', async () => {
+test('all 14 exchange_* tools run over local Outlook with zero EWS/password access, enforce ACL/@mail/lock/draft/delete boundaries, and hot-switch modes', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-ex-17tools-local-'))
   try {
     const statePath = join(dir, 'state.json')
@@ -598,7 +598,7 @@ test('all 17 exchange_* tools run over local Outlook with zero EWS/password acce
       nowFn: () => new Date('2026-12-12T00:00:00.000Z'),
     })
 
-    // @mail session gating remains intact for all 17 tools
+    // @mail session gating remains intact for all 14 tools
     const registered = []
     const mockCtx = {
       tools: { register(def, opts) { registered.push({ def, opts }); return () => {} } },
@@ -610,12 +610,12 @@ test('all 17 exchange_* tools run over local Outlook with zero EWS/password acce
       tools,
       scope: { isSessionActivated: (s) => s === activeSession },
     })
-    assert.equal(registered.length, 17)
+    assert.equal(registered.length, 14)
     assert.equal(registered.every((r) => r.opts.when({ agent: { session: activeSession } }) === true), true)
     assert.equal(registered.every((r) => r.opts.when({ agent: { session: inactiveSession } }) === false), true)
 
     const byName = new Map(tools.map((t) => [t.name, t]))
-    assert.equal(TOOL_NAMES.length, 17)
+    assert.equal(TOOL_NAMES.length, 14)
     const exec = { signal: new AbortController().signal }
     const saveDir = `${join(dir, 'saved-local-eml')}/`
 
@@ -629,9 +629,6 @@ test('all 17 exchange_* tools run over local Outlook with zero EWS/password acce
       ['exchange_update_draft', { draft_id: 'ol-draft-1', subject: 'Updated local draft' }],
       ['exchange_delete_draft', { draft_id: 'ol-draft-1' }],
       ['exchange_get_thread', { email_id: 'ol-msg-1' }],
-      ['exchange_parse_jira_notifications', { days: 7, filter_by_user: true }],
-      ['exchange_extract_todos', { days: 7 }],
-      ['exchange_summarize_project', { project: 'Widevine', days: 30 }],
       ['exchange_download_attachment', { email_id: 'ol-msg-1', attachment_id: 'ol-att-1', save_path: dir }],
       ['exchange_save_email', { email_id: 'ol-msg-1', save_path: saveDir, include_attachments: true }],
       ['exchange_move_email', { email_id: 'ol-msg-1', target_folder: '已发送' }],
@@ -647,21 +644,16 @@ test('all 17 exchange_* tools run over local Outlook with zero EWS/password acce
       const blocks = def.output.render(args, value)
       assert.ok(Array.isArray(blocks) && blocks.length >= 1 && blocks[0].type === 'text')
 
-      if (name === 'exchange_parse_jira_notifications') {
-        // Must match localEmail ('local.user@company.com'), NOT EWS 'other.ews@company.com'
-        assert.equal(value.notifications.length, 1)
-        assert.equal(value.notifications[0].issue_key, 'CERT-202')
-      }
       if (name === 'exchange_save_email') {
         assert.equal(value.attachments.length, 1)
         assert.equal(await readFile(value.attachments[0].file_path, 'utf8'), 'local-att-ok')
       }
     }
 
-    // Zero EWS calls and zero password lookups across ALL 17 local calls!
+    // Zero EWS calls and zero password lookups across ALL 14 local calls!
     assert.equal(ewsCalls, 0)
     assert.equal(passwordCalls, 0)
-    assert.equal(outlookDouble.factoryCalls.length, 17)
+    assert.equal(outlookDouble.factoryCalls.length, 14)
 
     // Restricted folder denied with PERM_001 (read, reply_draft, save_email, search)
     await assert.rejects(
@@ -697,7 +689,7 @@ test('all 17 exchange_* tools run over local Outlook with zero EWS/password acce
     assert.doesNotMatch(auditRaw, /SHOULD_NOT_BE_READ|LOCAL_MIME_BODY_PRIVATE|TOP SECRET HR BODY|CONFIDENTIAL HR LOCAL/)
     assert.doesNotMatch(activityRaw, /SHOULD_NOT_BE_READ|LOCAL_MIME_BODY_PRIVATE|TOP SECRET HR BODY|CONFIDENTIAL HR LOCAL/)
 
-    // Global Emergency Lock blocks ALL 17 tools including exchange_list_folders BEFORE touching Outlook or EWS
+    // Global Emergency Lock blocks ALL 14 tools including exchange_list_folders BEFORE touching Outlook or EWS
     await writeState(statePath, {
       ...(await readState(statePath)),
       access: { mode: 'whitelist', folders: ['收件箱', '已发送'], emergencyLock: true },

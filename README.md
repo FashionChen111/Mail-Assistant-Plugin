@@ -17,13 +17,13 @@
 [![Delete Guard](https://img.shields.io/badge/Delete-Recoverable_Only-d97706?style=flat-square)](#safety--privacy-guarantees)
 [![Privacy](https://img.shields.io/badge/Privacy-Folder_ACL_%C2%B7_Local_0600-4f46e5?style=flat-square)](#safety--privacy-guarantees)
 [![Trigger](https://img.shields.io/badge/Trigger-%40mail_On--Demand-7c3aed?style=flat-square)](#usage)
-[![Tools](https://img.shields.io/badge/Tools-17_EWS_Actions-0ea5e9?style=flat-square)](#tool-reference-17-tools)
+[![Tools](https://img.shields.io/badge/Tools-14_Mail_Tools-0ea5e9?style=flat-square)](#tool-reference-14-tools)
 
 </div>
 
 ---
 
-Designed for enterprise and certification project management workflows (Widevine, AirPlay2, DTS, Dolby, etc.): folder-scoped email search and reading, conversation thread reconstruction, heuristic Jira notification & todo extraction, certification project summarization, lossless `.eml` export & retention-only local backup, transparent **Agent Activity History**, and **draft-only** email composition triggered on demand via `@mail`.
+Designed for enterprise and certification project management workflows (Widevine, AirPlay2, DTS, Dolby, etc.): folder-scoped email search and reading, conversation thread reconstruction, lossless `.eml` export & retention-only local backup, transparent **Agent Activity History**, and **draft-only** email composition triggered on demand via `@mail`.
 
 ---
 
@@ -43,7 +43,7 @@ Supported DeepSeek Harness (DSH) host version and active branches:
 
 > **v3.0.0 highlights:** Mail Assistant now supports two mutually exclusive mail sources — **Network Exchange (EWS)** and **Local Outlook (macOS)** (read via the locally running Microsoft Outlook for Mac; no EWS URL or password needed). Folder permissions are remembered per source and per mailbox: a first-time switch or account change defaults to an empty whitelist and requires explicit re-authorization. The success hint after loading folders now shows the correct order — select folders in **Folder Access Policy** below first, then click **Save** above.
 
-- **Dual Mail Source Switch (Network EWS / Local macOS Outlook):** Choose between **Network Exchange (EWS)** and **Local Outlook (macOS)** in settings across all 17 `exchange_*` tools and manual/scheduled backups. Local Outlook mode needs only the uniquely matched Exchange email address, never requires or mutates EWS fields/credentials, and preserves `localEmail` when switching back to EWS. Folder ACLs are remembered separately per source and mailbox identity—first-time switches or account changes default to an empty whitelist (all folders blocked) until you probe and explicitly authorize folders, while global Emergency Lock applies across all sources.
+- **Dual Mail Source Switch (Network EWS / Local macOS Outlook):** Choose between **Network Exchange (EWS)** and **Local Outlook (macOS)** in settings across all 14 `exchange_*` tools and manual/scheduled backups. Local Outlook mode needs only the uniquely matched Exchange email address, never requires or mutates EWS fields/credentials, and preserves `localEmail` when switching back to EWS. Folder ACLs are remembered separately per source and mailbox identity—first-time switches or account changes default to an empty whitelist (all folders blocked) until you probe and explicitly authorize folders, while global Emergency Lock applies across all sources.
 
 - **One-Click Global Sidebar Access:** Dedicated **Mail Assistant** entry in DSH's top-left global navigation rail (alongside **Plugins** and **Automation tasks**), toggleable anytime from Settings, Plugins, or the Mail Assistant page itself.
 - **Agent Activity History Tab:** Review every email the Agent read (subject, sender, folder), every draft it created or updated (subject, recipients, char count), searches, analyses, and blocked (`PERM_001`) attempts—with KPI counters, category filter chips, keyword search, and 2-step Clear History.
@@ -57,7 +57,7 @@ Supported DeepSeek Harness (DSH) host version and active branches:
 
 - **Draft-only (structural):** No `exchange_send_email` tool exists, and the codebase contains zero EWS `Send` / `SendAndSaveCopy` execution paths. All drafted emails are saved to Drafts in the active source (in Local Outlook mode, saved locally for Outlook to sync itself and requiring **Drafts** folder authorization) for manual review and sending in Outlook/OWA.
 - **No permanent deletion:** `exchange_delete_email` with `permanent: true` is unconditionally rejected with `PERM_001` before any EWS request. Supported deletion only moves messages to **Deleted Items**.
-- **On-demand `@mail` activation:** All 17 `exchange_*` tools and Exchange prompt instructions remain hidden from the model until the user explicitly sends a standalone `@mail` token (word-bounded; ignores `@mail2`, `user@mail.company.com`, and assistant/tool messages).
+- **On-demand `@mail` activation:** All 14 `exchange_*` tools and Exchange prompt instructions remain hidden from the model until the user explicitly sends a standalone `@mail` token (word-bounded; ignores `@mail2`, `user@mail.company.com`, and assistant/tool messages).
 - **Folder-level access control:** Supports `whitelist` (exact path match, no implicit inheritance) and `blacklist` (path + all subfolders denied), plus an instant global **Emergency Lock** switch. Folder policies are stored separately per mail source and mailbox identity (`accessPolicies`): switching sources or changing accounts never silently carries over the previous account's ACL (especially `blacklist`), defaulting to an empty whitelist (deny all) until you probe the new account and explicitly authorize folders. `state.json` (`0600`, atomic writes) is read fresh on every tool call so policy updates take effect immediately without restarting DSH.
 - **Credential & field isolation:** In EWS mode, passwords are stored exclusively in DSH's host credential service (`ctx.credentials` → `$DSH_HOME/.credentials.yaml`, mode `0600`) or supplied via the `DSH_EXCHANGE_PASSWORD` environment variable. Passwords are never written to `state.json`, config files, logs, or API responses. In **Local Outlook (macOS)** mode, no EWS URL or password is required, saving in local mode never reads/writes EWS fields or credentials, and switching back to EWS preserves your local Outlook email address.
 - **Strict source validation & HTTPS:** Historical configs without a source field default to EWS, while invalid source values fail closed instead of falling back to network EWS. Plain `http://` EWS endpoints are rejected at both save time and connect time (`NET_001`). Non-macOS environments explicitly reject Local Outlook mode.
@@ -245,7 +245,7 @@ Subsequent turns in the same session keep `exchange_*` tools enabled; unrelated 
 
 ---
 
-## Tool Reference (17 Tools)
+## Tool Reference (14 Tools)
 
 | Tool | Priority | Description |
 | --- | --- | --- |
@@ -258,9 +258,6 @@ Subsequent turns in the same session keep `exchange_*` tools enabled; unrelated 
 | `exchange_update_draft` | P0 | Update specified fields of an existing draft |
 | `exchange_delete_draft` | P0 | Move an existing draft to Deleted Items |
 | `exchange_get_thread` | P1 | Reconstruct full thread chronologically (`ConversationId` + `References`); denies whole thread if any member is in a restricted folder |
-| `exchange_parse_jira_notifications` | P1 | Heuristically extract Jira issue updates (`issue_key`, status transition, assignee, priority, comment) |
-| `exchange_extract_todos` | P1 | Heuristically extract candidate deadlines, reply requests, and action items with verbatim `context` |
-| `exchange_summarize_project` | P1 | Summarize certification project timeline, blocking issues, and next actions with traceable `source_email_id` |
 | `exchange_download_attachment` | P1 | Download attachment ≤ 25 MiB with sanitized filename (`content_base64` returned if ≤ 1 MiB) |
 | `exchange_save_email` | P1 | Save an email in its original RFC 822 (`.eml`) format to disk (≤ `max_email_export_mb`, default 50 MiB, `0600`), optionally saving non-inline attachments alongside (`include_attachments: true`) |
 | `exchange_move_email` | P1 | Move email between two permitted folders |

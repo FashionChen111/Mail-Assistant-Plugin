@@ -1468,7 +1468,7 @@ test('drafts, native reply/reply-all, updates, mark, move, recoverable delete, a
   }
 })
 
-test('all 17 exchange_* tools AND runLocalBackup execute end-to-end through createOutlookClient and the real JXA bridge script', async () => {
+test('all 14 exchange_* tools AND runLocalBackup execute end-to-end through createOutlookClient and the real JXA bridge script', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-outlook-e2e-'))
   try {
     const env = makeRichWorkFixture()
@@ -1516,7 +1516,7 @@ test('all 17 exchange_* tools AND runLocalBackup execute end-to-end through crea
       nowFn: () => new Date('2026-12-13T00:00:00.000Z'),
     })
 
-    assert.equal(tools.length, 17)
+    assert.equal(tools.length, 14)
     const byName = new Map(tools.map((t) => [t.name, t]))
     const exec = { signal: new AbortController().signal }
 
@@ -1577,24 +1577,10 @@ test('all 17 exchange_* tools AND runLocalBackup execute end-to-end through crea
     const deletedDraft = await byName.get('exchange_delete_draft').execute({ draft_id: updatedDraft.draft_id }, exec)
     assert.deepEqual(deletedDraft, { deleted: true })
     await byName.get('exchange_delete_draft').execute({ draft_id: replyDraftRes.draft_id }, exec)
-    // Remove deleted reply draft from Deleted Items before summarize_project thread check (since Deleted Items is not whitelisted)
+    // Remove deleted reply draft from Deleted Items so the thread stays within whitelisted folders (Deleted Items is not whitelisted)
     const delFolder = env.foldersById.get(204)
     const replyLocalId = parseMessageId(replyDraftRes.draft_id).messageLocalId
     delFolder.messages = delFolder.messages.filter((m) => m.id !== replyLocalId)
-
-    // 10. exchange_parse_jira_notifications
-    const jiraRes = await byName.get('exchange_parse_jira_notifications').execute({ days: 7, filter_by_user: true }, exec)
-    assert.equal(jiraRes.notifications.length, 1)
-    assert.equal(jiraRes.notifications[0].issue_key, 'CERT-101')
-
-    // 11. exchange_extract_todos
-    const todosRes = await byName.get('exchange_extract_todos').execute({ days: 7 }, exec)
-    assert.ok(todosRes.todos.length >= 1)
-
-    // 12. exchange_summarize_project
-    const summaryRes = await byName.get('exchange_summarize_project').execute({ project: 'AirPlay2', days: 30 }, exec)
-    assert.equal(summaryRes.related_emails.length, 2)
-    assert.ok(summaryRes.blocking_issues.length >= 1)
 
     // 13. exchange_download_attachment
     const attOutDir = join(dir, 'att-out')
@@ -1675,8 +1661,8 @@ test('all 17 exchange_* tools AND runLocalBackup execute end-to-end through crea
     assert.equal(b2.savedCount, 0)
     assert.equal(b2.skippedCount, 2)
 
-    // Verify all 17 TOOL_NAMES covered and zero forbidden calls
-    assert.equal(TOOL_NAMES.length, 17)
+    // Verify all 14 TOOL_NAMES covered and zero forbidden calls
+    assert.equal(TOOL_NAMES.length, 14)
     assert.equal(env.metrics.forbiddenSendCalls, 0)
     assert.equal(env.metrics.forbiddenPermanentDeleteCalls, 0)
     assert.equal(env.metrics.saveWithoutFileAttempts, 0)

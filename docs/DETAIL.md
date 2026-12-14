@@ -1,10 +1,10 @@
 # Mail Assistant
 
-Draft-only, privacy-first Microsoft Exchange mail assistant supporting **Network Exchange (HTTPS EWS + NTLM)** or **Local Outlook (macOS)** reading modes for enterprise and certification project management workflows (Widevine, AirPlay2, DTS, Dolby, etc.): folder-scoped email search and reading, conversation thread reconstruction, heuristic Jira notification and todo extraction, certification project summarization, transparent **Agent Activity History**, and **draft-only** composition triggered on demand via `@mail`.
+Draft-only, privacy-first Microsoft Exchange mail assistant supporting **Network Exchange (HTTPS EWS + NTLM)** or **Local Outlook (macOS)** reading modes for enterprise and certification project management workflows (Widevine, AirPlay2, DTS, Dolby, etc.): folder-scoped email search and reading, conversation thread reconstruction, transparent **Agent Activity History**, and **draft-only** composition triggered on demand via `@mail`.
 
 ## Highlights
 
-- **Selectable Mail Source (EWS or Local macOS Outlook):** Switch cleanly between **Network Exchange (EWS)** and **Local Outlook (macOS)** in settings across all 17 tools and manual/scheduled local backups. Local Outlook mode requires only the uniquely matched Exchange email address (no EWS URL or password, zero credential-store access, zero EWS network calls) while preserving EWS settings, credentials, per-source folder ACLs (switching to a new source or mailbox requires re-authorizing folders), and Emergency Lock across switches.
+- **Selectable Mail Source (EWS or Local macOS Outlook):** Switch cleanly between **Network Exchange (EWS)** and **Local Outlook (macOS)** in settings across all 14 tools and manual/scheduled local backups. Local Outlook mode requires only the uniquely matched Exchange email address (no EWS URL or password, zero credential-store access, zero EWS network calls) while preserving EWS settings, credentials, per-source folder ACLs (switching to a new source or mailbox requires re-authorizing folders), and Emergency Lock across switches.
 
 - **One-Click Global Sidebar Access:** Dedicated **Mail Assistant** entry in DeepSeek Harness's top-left navigation rail, toggleable anytime from Settings, this plugin page, or the Mail Assistant panel itself.
 - **Agent Activity History Panel:** Inspect which emails the Agent read (subject, sender, folder), which drafts it created or updated (subject, recipients, length), searches and analyses run, and blocked attempts (`PERM_001`), with KPI counters, category filters, keyword search, and two-step display clear.
@@ -17,7 +17,7 @@ Draft-only, privacy-first Microsoft Exchange mail assistant supporting **Network
 
 - **Draft-only by architecture:** No `exchange_send_email` tool is registered and no EWS `Send` / `SendAndSaveCopy` call exists anywhere in the source.
 - **No permanent delete:** Calling `exchange_delete_email` with `permanent: true` is unconditionally refused with `PERM_001` before any EWS request is sent.
-- **On-demand `@mail` activation:** All 17 `exchange_*` tools and mail system prompt guidance stay hidden from the model until the user explicitly types a standalone `@mail` token (word-boundary matched; ignores `@mail2`, `user@mail.company.com`, and assistant/tool messages).
+- **On-demand `@mail` activation:** All 14 `exchange_*` tools and mail system prompt guidance stay hidden from the model until the user explicitly types a standalone `@mail` token (word-boundary matched; ignores `@mail2`, `user@mail.company.com`, and assistant/tool messages).
 - **Folder-level ACLs:** Supports **Whitelist** (strict exact folder path match, zero implicit subfolder inheritance) and **Blacklist** (blocks listed folder and all descendants). Every tool call reads live `state.json` (`0600` atomic writes) so changes apply immediately.
 - **Credential isolation:** In EWS mode, passwords are stored exclusively in DSH's host credential service (`$DSH_HOME/.credentials.yaml`, mode `0600`) or injected via `DSH_EXCHANGE_PASSWORD`—never written to `state.json`, config files, logs, or API responses. In **Local Outlook (macOS)** mode, no EWS URL or password is required, the credential service is never accessed, and switching modes preserves stored EWS settings and credentials without overwriting or clearing them.
 - **Strict source validation & HTTPS:** Historical configs without a source field default to EWS, while invalid source values fail closed without silently falling back to network EWS. Plain `http://` EWS endpoints are rejected at both save time and connect time (`NET_001`). Non-macOS environments return an explicit error if Local Outlook mode is selected.
@@ -52,7 +52,7 @@ The **Configuration** tab includes a compact **Local Backup** card directly belo
 - **Manual & Scheduled Execution:** Choose **Backup Directory**, **Backup Range** (`All emails`, `Last 90 days`, `Last 365 days`), and **Auto Backup Schedule** (`Off (manual only)`, `Every 6 hours`, `Daily`, `Weekly` with local run time / weekday). Run manually via **Back Up Now** / **Stop**, or let the scheduler execute automatically while DSH is open (with automatic one-time catch-up on next launch for missed scheduled windows). Single-message `.eml` exports and scheduled/manual backup items respect `limits.max_email_export_mb` (default `50` MiB, configurable `1–100`).
 - **Dedicated Backup History Tab:** Click **View History** or open the **Backup History** tab to inspect every manual and scheduled run with KPI totals, trigger/outcome filters, search, expandable failure details, pagination, legacy `audit.jsonl` compatibility, and non-destructive two-step clear.
 
-## Tool Reference (17 Tools)
+## Tool Reference (14 Tools)
 
 | Tool | Tier | Description |
 | --- | --- | --- |
@@ -65,9 +65,6 @@ The **Configuration** tab includes a compact **Local Backup** card directly belo
 | `exchange_update_draft` | P0 | Partially update an existing draft |
 | `exchange_delete_draft` | P0 | Delete an existing draft (moves to Deleted Items) |
 | `exchange_get_thread` | P1 | Reconstruct full conversation thread chronologically (rejects whole thread if any member is in a forbidden folder) |
-| `exchange_parse_jira_notifications` | P1 | Extract Jira issue keys, status transitions, assignees, priorities, and latest comments |
-| `exchange_extract_todos` | P1 | Extract action items, deadlines, reply requests, and verbatim context snippets |
-| `exchange_summarize_project` | P1 | Summarize project timeline, blockers, and next actions with traceable `source_email_id` links |
 | `exchange_download_attachment` | P1 | Download attachments ≤ 25 MiB with sanitized filenames (returns `content_base64` when ≤ 1 MiB) |
 | `exchange_save_email` | P1 | Save an email in its original RFC 822 (`.eml`) format to disk (≤ `max_email_export_mb`, default 50 MiB, `0600`), optionally saving non-inline attachments alongside (`include_attachments: true`) |
 | `exchange_move_email` | P1 | Move an email between two permitted folders |

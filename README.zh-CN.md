@@ -17,13 +17,13 @@
 [![删除保护](https://img.shields.io/badge/%E5%88%A0%E9%99%A4%E4%BF%9D%E6%8A%A4-%E7%A6%81%E6%AD%A2%E6%B0%B8%E4%B9%85%E5%88%A0%E9%99%A4-d97706?style=flat-square)](#安全与隐私保障)
 [![隐私隔离](https://img.shields.io/badge/%E9%9A%90%E7%A7%81%E9%9A%94%E7%A6%BB-%E7%9B%AE%E5%BD%95%E7%99%BD%E9%BB%91%E5%90%8D%E5%8D%95_%C2%B7_0600-4f46e5?style=flat-square)](#安全与隐私保障)
 [![按需触发](https://img.shields.io/badge/%E6%8C%89%E9%9C%80%E8%A7%A6%E5%8F%91-%40mail_%E4%BC%9A%E8%AF%9D%E9%9A%94%E7%A6%BB-7c3aed?style=flat-square)](#日常使用示例)
-[![内置工具](https://img.shields.io/badge/%E5%86%85%E7%BD%AE%E5%B7%A5%E5%85%B7-17_%E4%B8%AA_EWS_%E8%83%BD%E5%8A%9B-0ea5e9?style=flat-square)](#工具能力速查表17-个工具)
+[![内置工具](https://img.shields.io/badge/%E5%86%85%E7%BD%AE%E5%B7%A5%E5%85%B7-14_%E4%B8%AA_%E9%82%AE%E4%BB%B6%E5%B7%A5%E5%85%B7-0ea5e9?style=flat-square)](#工具能力速查表14-个工具)
 
 </div>
 
 ---
 
-专为企业日常邮件处理及认证项目管理工作流（如 Widevine、AirPlay2、DTS、Dolby 等）打造：提供目录级隐私权限隔离、邮件精准检索与正文阅读、往来会话线程重建、启发式 Jira 工单与待办事项提取、项目排期进展汇总、原始 `.eml` 导出与只增不删本地备份、可视化 **Agent 操作历史记录**，以及通过 `@mail` 按需触发的 **仅草稿箱起草** 能力。
+专为企业日常邮件处理及认证项目管理工作流（如 Widevine、AirPlay2、DTS、Dolby 等）打造：提供目录级隐私权限隔离、邮件精准检索与正文阅读、往来会话线程重建、原始 `.eml` 导出与只增不删本地备份、可视化 **Agent 操作历史记录**，以及通过 `@mail` 按需触发的 **仅草稿箱起草** 能力。
 
 ---
 
@@ -43,7 +43,7 @@
 
 > **v3.0.0 亮点：** 新增并正式支持两种互斥的邮箱读取来源——**联网 Exchange (EWS)** 与 **本地 Outlook (macOS)**（通过本机正在运行的 Microsoft Outlook for Mac 读取，无需 EWS 地址与密码）；目录权限按来源与邮箱账号分别记忆，首次切换或更换账号默认为空白名单，需显式重新授权。加载文件夹成功后的提示也已修正操作顺序：先在下方「文件夹权限控制」勾选目录，再点击上方「保存」。
 
-- **双来源互斥切换（联网 EWS / 本地 macOS Outlook）**：设置页支持在「联网 Exchange (EWS)」与「本地 Outlook (macOS)」间互斥切换，覆盖全部 17 个工具及手动/定时本地备份。本地模式仅需填写唯一匹配的 Exchange 邮箱地址，保存时绝不写入 EWS 字段或访问凭据服务，切回 EWS 时保留本地邮箱地址；不同来源与邮箱身份的目录权限分别记住，首次切换或更换账号默认为空白名单（拒绝所有目录），需探测新账号并显式授权，全局紧急锁定跨来源即时生效。
+- **双来源互斥切换（联网 EWS / 本地 macOS Outlook）**：设置页支持在「联网 Exchange (EWS)」与「本地 Outlook (macOS)」间互斥切换，覆盖全部 14 个工具及手动/定时本地备份。本地模式仅需填写唯一匹配的 Exchange 邮箱地址，保存时绝不写入 EWS 字段或访问凭据服务，切回 EWS 时保留本地邮箱地址；不同来源与邮箱身份的目录权限分别记住，首次切换或更换账号默认为空白名单（拒绝所有目录），需探测新账号并显式授权，全局紧急锁定跨来源即时生效。
 
 - **左上角全局快捷入口**：在 DeepSeek Harness 左上角全局面板区（`插件`、`自动化任务` 与 `更多` 之间）提供一键直达的 **Mail Assistant** 入口，并支持在设置页、插件详情页或主页面内随时一键隐藏或恢复。
 - **Agent 操作历史面板**：在页面内直接查看 Agent 最近读了哪些邮件（主题、发件人、所在目录）、写了或改了哪些草稿（草稿主题、收件人、字数）、发起过哪些搜索与分析、以及被拦截的敏感访问（`PERM_001`），支持统计概览、分类筛选、关键词搜索与二次确认清空。
@@ -57,7 +57,7 @@
 
 - **仅草稿箱（架构级防误发）**：插件未注册任何 `exchange_send_email` 工具，源码中不存在任何 EWS `Send` / `SendAndSaveCopy` 调用路径，所有草稿仅保存至当前来源的「草稿箱」（本地 Outlook 模式下仅保存于本机草稿箱，由 Outlook 自行同步，且草稿操作需授权「草稿箱」），需由用户在 Outlook/OWA 人工确认后发送。
 - **禁止永久删除**：调用 `exchange_delete_email` 并传入 `permanent: true` 时，会在发起任何 EWS 请求前无条件拒绝并返回 `PERM_001`；支持的删除操作仅移至「已删除项目」，保留可恢复性。
-- **`@mail` 会话按需激活**：全部 17 个 `exchange_*` 工具与邮箱系统提示词默认对模型完全隐藏，仅在用户输入独立的 `@mail` 触发词后（严格词边界校验，自动忽略 `@mail2`、`user@mail.company.com` 以及助手/工具消息）才在当前会话激活。
+- **`@mail` 会话按需激活**：全部 14 个 `exchange_*` 工具与邮箱系统提示词默认对模型完全隐藏，仅在用户输入独立的 `@mail` 触发词后（严格词边界校验，自动忽略 `@mail2`、`user@mail.company.com` 以及助手/工具消息）才在当前会话激活。
 - **文件夹级权限隔离**：支持 **白名单**（严格精确匹配目录路径，绝不隐式继承子目录）与 **黑名单**（禁用目录及其全部子目录），搭配顶部常驻全局 **紧急访问锁定**。目录权限按来源与邮箱身份分别记忆（`accessPolicies`）：首次切换来源或更换邮箱账号时绝不静默沿用上一账号权限（特别是 `blacklist`），默认重置为空白名单（拒绝所有目录），需先加载新账号目录再显式选择授权。每次工具调用均实时读取磁盘 `state.json`（`0600` 原子写入），策略变更立即生效、无需重启 DSH。
 - **凭据与字段严格隔离**：在 EWS 模式下，Exchange 密码仅存储于 DSH 宿主凭据服务（`ctx.credentials` → `$DSH_HOME/.credentials.yaml`，权限 `0600`）或通过环境变量 `DSH_EXCHANGE_PASSWORD` 注入，绝不落盘至 `state.json`、配置文件、日志或 HTTP 接口响应。在 **本地 Outlook（macOS）** 模式下不要求 EWS 地址或密码，本地保存绝不读写 EWS 字段与密码服务，切回 EWS 时同样保留本地邮箱地址。
 - **严格来源校验与强制 HTTPS**：历史配置默认兼容走 EWS，无效来源值将严格报错而绝不静默走网；保存配置与建立 EWS 连接两处均严格拦截明文 `http://` 地址（返回 `NET_001`）；非 macOS 环境选择本地 Outlook 模式会明确报错。
@@ -248,7 +248,7 @@ dsh --profile <你的profile名称> --dump-config
 
 ---
 
-## 工具能力速查表（17 个工具）
+## 工具能力速查表（14 个工具）
 
 | 工具名称 | 优先级 | 功能说明 |
 | --- | --- | --- |
@@ -261,9 +261,6 @@ dsh --profile <你的profile名称> --dump-config
 | `exchange_update_draft` | P0 | 按字段局部更新已有草稿 |
 | `exchange_delete_draft` | P0 | 删除已有草稿（移至「已删除项目」） |
 | `exchange_get_thread` | P1 | 按时间与 `References` 重建完整邮件会话线程（若线程中任一邮件处于受限目录则整体拒绝） |
-| `exchange_parse_jira_notifications` | P1 | 启发式提取近期 Jira 通知邮件中的工单号、状态流转、负责人、优先级与最新评论 |
-| `exchange_extract_todos` | P1 | 启发式提取待办事项、截止日期、回复诉求及原文上下文 `context` |
-| `exchange_summarize_project` | P1 | 汇总认证项目时间线、阻塞问题与下一步行动，每条结论均关联可追溯的 `source_email_id` |
 | `exchange_download_attachment` | P1 | 下载 ≤ 25 MiB 附件并清洗文件名（≤ 1 MiB 时同时返回 `content_base64`） |
 | `exchange_save_email` | P1 | 将指定邮件按原始 RFC 822（`.eml`）格式保存至本地磁盘（上限由 `max_email_export_mb` 控制，默认 50 MiB，`0600` 权限），可选通过 `include_attachments: true` 同步保存非内嵌附件 |
 | `exchange_move_email` | P1 | 在两个均有权限的文件夹之间移动邮件 |

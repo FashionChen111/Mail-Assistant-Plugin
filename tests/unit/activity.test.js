@@ -13,7 +13,7 @@ import {
 } from '../../src/activity.js'
 import { createAuditLogger } from '../../src/security/audit.js'
 
-test('ACTION_CATEGORIES maps all 17 Exchange actions and formatActivityRecord strips secrets, bodies, and raw attachments', () => {
+test('ACTION_CATEGORIES maps all 14 Exchange actions and formatActivityRecord strips secrets, bodies, and raw attachments', () => {
   const expectedActions = [
     'list_folders',
     'search_emails',
@@ -24,9 +24,6 @@ test('ACTION_CATEGORIES maps all 17 Exchange actions and formatActivityRecord st
     'update_draft',
     'delete_draft',
     'get_thread',
-    'parse_jira_notifications',
-    'extract_todos',
-    'summarize_project',
     'download_attachment',
     'save_email',
     'move_email',
@@ -38,6 +35,10 @@ test('ACTION_CATEGORIES maps all 17 Exchange actions and formatActivityRecord st
       ['read', 'draft', 'search', 'analyze', 'modify'].includes(ACTION_CATEGORIES[act]),
       `action ${act} must map to a valid category`,
     )
+  }
+  // Legacy records written by the removed analysis tools must still render under the 'analyze' category
+  for (const legacy of ['parse_jira_notifications', 'extract_todos', 'summarize_project']) {
+    assert.equal(ACTION_CATEGORIES[legacy], 'analyze')
   }
   assert.equal(ACTION_CATEGORIES.reply_draft, 'draft')
   assert.equal(ACTION_CATEGORIES.save_email, 'read')

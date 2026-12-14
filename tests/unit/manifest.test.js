@@ -38,6 +38,8 @@ test('locale/en.json, locale/zh.json, cordis.patch.yml, and icon.svg satisfy DSH
   const zh = JSON.parse(await readFile(resolve(ROOT, 'locale/zh.json'), 'utf8'))
   assert.ok(en.meta.title && en.meta.description)
   assert.ok(zh.meta.title && zh.meta.description)
+  assert.doesNotMatch(en.meta.description, /Jira/i)
+  assert.doesNotMatch(zh.meta.description, /Jira/i)
   assert.equal(en.meta.detail, 'docs/DETAIL.md')
   assert.equal(zh.meta.detail, 'docs/DETAIL.zh.md')
   assert.ok(Array.isArray(pkg.files))
@@ -54,12 +56,36 @@ test('locale/en.json, locale/zh.json, cordis.patch.yml, and icon.svg satisfy DSH
     assert.ok(detailStat.size > 0 && detailStat.size <= 1024 * 1024)
   }
 
+  const expectedTools = [
+    'exchange_list_folders',
+    'exchange_create_folder',
+    'exchange_search_emails',
+    'exchange_read_email',
+    'exchange_list_recent_emails',
+    'exchange_save_draft',
+    'exchange_reply_draft',
+    'exchange_forward_draft',
+    'exchange_update_draft',
+    'exchange_delete_draft',
+    'exchange_get_thread',
+    'exchange_download_attachment',
+    'exchange_save_email',
+    'exchange_move_email',
+    'exchange_mark_email',
+    'exchange_delete_email',
+  ]
+  const removedToolsRe = /exchange_parse_jira_notifications|exchange_extract_todos|exchange_summarize_project/
+
   const enDetail = await readFile(resolve(ROOT, en.meta.detail), 'utf8')
   const zhDetail = await readFile(resolve(ROOT, zh.meta.detail), 'utf8')
   for (const doc of [enDetail, zhDetail]) {
     assert.doesNotMatch(doc, /<div\b|<img\b/i, 'detail doc should be pure Markdown without raw HTML omitted by DSH')
     assert.doesNotMatch(doc, /img\.shields\.io/i, 'detail doc should avoid external badge images')
-    assert.doesNotMatch(doc, /\.\/README(?:\.zh-CN)?\.md/, 'detail doc should avoid relative README links')
+    assert.doesNotMatch(doc, /\.\/README(?:\.zh-CN|\.en)?\.md/, 'detail doc should avoid relative README links')
+    assert.doesNotMatch(doc, removedToolsRe)
+    for (const toolName of expectedTools) {
+      assert.ok(doc.includes(toolName), `detail doc should mention ${toolName}`)
+    }
     assert.match(doc, /@mail/)
   }
   assert.match(zhDetail, /[\u4e00-\u9fff]/)
@@ -78,22 +104,39 @@ test('locale/en.json, locale/zh.json, cordis.patch.yml, and icon.svg satisfy DSH
   assert.doesNotMatch(iconBuf, /<script|<style|<text|<image|foreignObject/i)
 })
 
-test('README.md and README.zh-CN.md cross-link with Shields.io badges, exclude archived legacy lines, and are packaged in package.json files', async () => {
+test('README.md (Chinese default) and README.en.md cross-link with Shields.io badges, exclude archived legacy lines, and are packaged in package.json files', async () => {
   const pkg = JSON.parse(await readFile(resolve(ROOT, 'package.json'), 'utf8'))
-  assert.ok(Array.isArray(pkg.files) && pkg.files.includes('README.md') && pkg.files.includes('README.zh-CN.md'))
+  assert.ok(
+    Array.isArray(pkg.files)
+    && pkg.files.includes('README.md')
+    && pkg.files.includes('README.en.md')
+    && !pkg.files.includes('README.zh-CN.md'),
+  )
 
-  const enReadme = await readFile(resolve(ROOT, 'README.md'), 'utf8')
-  const zhReadme = await readFile(resolve(ROOT, 'README.zh-CN.md'), 'utf8')
-  assert.match(enReadme, /README\.zh-CN\.md/)
-  assert.match(enReadme, /img\.shields\.io/)
-  assert.match(enReadme, /Activity History/i)
-  assert.match(enReadme, /0\.2\.2-rc\.3/)
-  assert.doesNotMatch(enReadme, /0\.2\.0-rc\.?1/)
-  assert.doesNotMatch(enReadme, /0\.2\.3-alpha\.2/)
-  assert.match(zhReadme, /README\.md/)
+  const removedToolsRe = /exchange_parse_jira_notifications|exchange_extract_todos|exchange_summarize_project/
+  const zhReadme = await readFile(resolve(ROOT, 'README.md'), 'utf8')
+  const enReadme = await readFile(resolve(ROOT, 'README.en.md'), 'utf8')
+  assert.match(zhReadme, /README\.en\.md/)
+  assert.doesNotMatch(zhReadme, /README\.zh-CN\.md/)
   assert.match(zhReadme, /img\.shields\.io/)
   assert.match(zhReadme, /操作历史/)
+  assert.match(zhReadme, /16/)
   assert.match(zhReadme, /0\.2\.2-rc\.3/)
+  assert.match(zhReadme, /exchange_forward_draft/)
+  assert.match(zhReadme, /exchange_create_folder/)
+  assert.doesNotMatch(zhReadme, removedToolsRe)
   assert.doesNotMatch(zhReadme, /0\.2\.0-rc\.?1/)
   assert.doesNotMatch(zhReadme, /0\.2\.3-alpha\.2/)
+
+  assert.match(enReadme, /README\.md/)
+  assert.doesNotMatch(enReadme, /README\.zh-CN\.md/)
+  assert.match(enReadme, /img\.shields\.io/)
+  assert.match(enReadme, /Activity History/i)
+  assert.match(enReadme, /16/)
+  assert.match(enReadme, /0\.2\.2-rc\.3/)
+  assert.match(enReadme, /exchange_forward_draft/)
+  assert.match(enReadme, /exchange_create_folder/)
+  assert.doesNotMatch(enReadme, removedToolsRe)
+  assert.doesNotMatch(enReadme, /0\.2\.0-rc\.?1/)
+  assert.doesNotMatch(enReadme, /0\.2\.3-alpha\.2/)
 })

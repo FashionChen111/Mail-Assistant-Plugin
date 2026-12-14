@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Mail Assistant",
-    "description": "Exchange mail assistant supporting Network Exchange (EWS + NTLM) or Local Outlook (macOS), with folder privacy controls, thread & Jira/todo insights, local .eml backup, and draft-only composition via @mail.",
+    "description": "Exchange mail assistant supporting Network Exchange (EWS + NTLM) or Local Outlook (macOS), with folder privacy controls, thread tracking, reply/forward drafts with attachments, categories/importance & batch organization, local .eml backup, and draft-only composition via @mail.",
     "detail": "docs/DETAIL.md"
   }
 }

@@ -8,11 +8,12 @@
 - **Never** hardcode, commit, or echo plaintext tokens in repository files, git remote URLs, or command logs.
 
 ## 2. Release & Update System Invariants
-- Every release version bump must keep all 5 version references synchronized and verified via `npm test`:
+- Every release version bump must keep all 6 version references synchronized and verified via `npm test`:
   - `package.json` (`version`, `"license": "MIT"`, and `"LICENSE"` in `files`)
   - `package-lock.json`
-  - `README.md` & `README.zh-CN.md` (compatibility table and `Mail-Assistant-DSH-0.2.2-rc.3-v<ver>.tgz` references)
+  - `README.md` & `README.en.md` (compatibility table and `Mail-Assistant-DSH-0.2.2-rc.3-v<ver>.tgz` references)
   - `tests/unit/manifest.test.js`
+  - `tests/unit/changelog.test.js`
   - `src/changelog.js` (newest-first bilingual `zh`/`en` entry matching the released version so the post-upgrade "What's New" modal shows accurate notes)
 - Never commit pre-bundled `dist/ews.cjs` on `main`; it belongs only in generated `.tgz` tarballs (`npm run pack:release`) and the `dist-0.2.2-rc3` branch built by `scripts/build-dist.mjs`.
 - In `src/updater.js`, do **not** append cache-busting query params (`_ts`) to `gitee.com/.../raw/...` URLs (Gitee signed 302 redirects time out with extra query params); prefer Gitee API v5 (`encoding: "base64"`) with bare `/raw/` fallback.

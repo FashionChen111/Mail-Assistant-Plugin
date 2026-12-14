@@ -100,8 +100,8 @@ export function buildMarketIndex({
           zh: 'Mail Assistant 邮箱助理',
         },
         description: {
-          en: 'On-premises Exchange (EWS + NTLM) mail assistant with folder privacy controls, thread & Jira/todo insights, native threaded reply drafts, and draft-only composition via @mail.',
-          zh: '通过 @mail 按需启用自建 Exchange 邮箱助理，支持目录级权限控制、检索/线程追踪、Jira 与待办提取、原生线程回复草稿，以及仅保存草稿不直接发送。',
+          en: 'Privacy-first Exchange mail assistant (Network EWS + NTLM or Local macOS Outlook) with folder privacy controls, thread tracking, reply/forward drafts with attachments, categories/importance & batch organization, local .eml backup, and draft-only composition via @mail.',
+          zh: '通过 @mail 按需启用 Exchange 邮箱助理（支持联网 EWS + NTLM 或本地 macOS Outlook），提供目录权限隔离、检索与线程追踪、原生回复/转发草稿与附件、分类/重要度与批量整理、本地 .eml 备份以及仅保存草稿不直接发送。',
         },
         homepage: cleanRepo,
         repository: {

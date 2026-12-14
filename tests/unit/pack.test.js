@@ -57,7 +57,7 @@ test('package.json exposes pack:release and READMEs document the Mail-Assistant-
   assert.equal(pkg.scripts['pack:release'], 'node scripts/pack.mjs')
   const expectedName = formatReleaseTarballName(pkg)
 
-  for (const file of ['README.md', 'README.zh-CN.md']) {
+  for (const file of ['README.md', 'README.en.md']) {
     const text = await readFile(resolve(ROOT, file), 'utf8')
     assert.ok(text.includes(expectedName), `${file} should reference ${expectedName}`)
     assert.doesNotMatch(text, /local-dsh-exchange-\d+\.\d+\.\d+\.tgz/, `${file} should not use legacy local-dsh-exchange-*.tgz naming`)

@@ -641,7 +641,7 @@ export function createEwsClient(options = {}) {
   const run = (fn, signal) => withRetry(fn, { signal, delaysMs: retryDelaysMs })
 
   return {
-    async findFolders(signal) {
+    async findFolders(signal, _opts = {}) {
       return run(async () => {
         const rootFolder = await ews.Folder.Bind(service, ews.WellKnownFolderName.MsgFolderRoot)
         const rootId = String(rootFolder?.Id?.UniqueId ?? '')
@@ -656,22 +656,41 @@ export function createEwsClient(options = {}) {
             ews.FolderSchema.DisplayName,
             ews.FolderSchema.ParentFolderId,
             ews.FolderSchema.FolderClass,
+            ews.FolderSchema.UnreadCount,
+            ews.FolderSchema.TotalCount,
           ])
           const res = await service.FindFolders(ews.WellKnownFolderName.MsgFolderRoot, view)
           const batch = res?.Folders ?? []
           for (const folder of batch) {
+            const rawUnread = Number(safeProp(() => folder?.UnreadCount, 0))
+            const rawTotal = Number(safeProp(() => folder?.TotalCount, 0))
             allFolders.push({
               id: String(folder?.Id?.UniqueId ?? ''),
               parentId: String(folder?.ParentFolderId?.UniqueId ?? ''),
               name: String(folder?.DisplayName ?? ''),
               folderClass: folder?.FolderClass ? String(folder.FolderClass) : '',
               isRootChild: String(folder?.ParentFolderId?.UniqueId ?? '') === rootId,
+              unreadCount: Number.isFinite(rawUnread) && rawUnread >= 0 ? Math.trunc(rawUnread) : 0,
+              totalCount: Number.isFinite(rawTotal) && rawTotal >= 0 ? Math.trunc(rawTotal) : 0,
             })
           }
           if (!res?.MoreAvailable || batch.length === 0) break
           offset += batch.length
         }
         return { rootId, folders: allFolders }
+      }, signal)
+    },
+
+    async createFolder(parentFolderId, folderName, signal) {
+      return run(async () => {
+        const folder = new ews.Folder(service)
+        folder.DisplayName = escapeXmlText(folderName)
+        folder.FolderClass = 'IPF.Note'
+        await folder.Save(new ews.FolderId(parentFolderId))
+        return {
+          id: String(folder?.Id?.UniqueId ?? ''),
+          name: folderName,
+        }
       }, signal)
     },
 

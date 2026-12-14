@@ -172,6 +172,7 @@ window.__ModuleLoader__.load({
         historyOutcomeError: 'Failed',
         historySourceAudit: 'Audit log',
         act_list_folders: 'List Folders',
+        act_create_folder: 'Create Folder',
         act_search_emails: 'Search Emails',
         act_read_email: 'Read Email',
         act_list_recent_emails: 'Recent Emails',
@@ -208,6 +209,10 @@ window.__ModuleLoader__.load({
         histImportantOnly: 'Important only',
         histFoldersSummary: '{total} folder(s), {readable} readable',
         histFoldersCount: '{count} folder(s)',
+        histCreateFolderHeadline: 'Created folder "{folder}"',
+        histCreateFolderDenied: 'Blocked creating folder in {folder}',
+        histCreateFolderFailed: 'Failed to create folder "{folder}"',
+        histParentFolder: 'Parent: {val}',
         histThreadCount: '{count} message(s) in thread',
         histJiraSummary: 'Parsed Jira notifications ({days}d): {count} update(s)',
         histJiraNonOk: 'Jira notification scan ({days}d)',
@@ -526,6 +531,7 @@ window.__ModuleLoader__.load({
         historyOutcomeError: '失败',
         historySourceAudit: '基础审计',
         act_list_folders: '查看文件夹',
+        act_create_folder: '新建文件夹',
         act_search_emails: '搜索邮件',
         act_read_email: '阅读邮件',
         act_list_recent_emails: '浏览最近邮件',
@@ -562,6 +568,10 @@ window.__ModuleLoader__.load({
         histImportantOnly: '仅重要',
         histFoldersSummary: '共 {total} 个目录，可读 {readable} 个',
         histFoldersCount: '共 {count} 个目录',
+        histCreateFolderHeadline: '已创建文件夹「{folder}」',
+        histCreateFolderDenied: '尝试在「{folder}」下创建目录（已拦截）',
+        histCreateFolderFailed: '创建文件夹「{folder}」失败',
+        histParentFolder: '父目录：{val}',
         histThreadCount: '共 {count} 封往来邮件',
         histJiraSummary: '解析近 {days} 天 Jira 通知 · 命中 {count} 条',
         histJiraNonOk: '解析近 {days} 天 Jira 通知',
@@ -2403,6 +2413,14 @@ window.__ModuleLoader__.load({
         } else if (outcome === 'ok' && typeof item.count === 'number') {
           details.push(t('histFoldersCount', { count: String(item.count) }));
         }
+      } else if (action === 'create_folder') {
+        const targetPath = folder || s.parentFolder || '';
+        headline = outcome === 'denied'
+          ? t('histCreateFolderDenied', { folder: s.parentFolder || targetPath })
+          : outcome === 'error'
+            ? t('histCreateFolderFailed', { folder: targetPath })
+            : t('histCreateFolderHeadline', { folder: targetPath });
+        if (s.parentFolder) details.push(t('histParentFolder', { val: s.parentFolder }));
       } else if (action === 'get_thread') {
         if (outcome === 'denied') {
           headline = t('histBlockedFolder');

@@ -10,6 +10,7 @@ const MAX_ARRAY_ITEM_LEN = 120
 
 export const ACTION_CATEGORIES = Object.freeze({
   list_folders: 'search',
+  create_folder: 'modify',
   search_emails: 'search',
   read_email: 'read',
   list_recent_emails: 'search',
@@ -40,6 +41,7 @@ const SUMMARY_STRING_KEYS = new Set([
   'project',
   'fileName',
   'targetFolder',
+  'parentFolder',
   'receivedTime',
   'importance',
 ])

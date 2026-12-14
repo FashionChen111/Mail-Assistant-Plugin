@@ -212,6 +212,12 @@ export function mapOutlookError(err, context = {}) {
         '指定的邮件或文件夹不存在，可能已被移动或删除',
         buildDetails(context, { reason: code.toLowerCase() }),
       )
+    case 'FOLDER_ALREADY_EXISTS':
+      return new ExchangeError(
+        ERROR_CODES.EMAIL_001,
+        '目标文件夹下已存在同名子文件夹',
+        buildDetails(context, { reason: 'folder_already_exists' }),
+      )
     case 'PARTIALLY_DOWNLOADED':
       return new ExchangeError(
         ERROR_CODES.EMAIL_001,

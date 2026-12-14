@@ -388,11 +388,29 @@ function createFakeOutlookEnvironment({
       }
       return out
     }
+    childFolders.push = (spec) => {
+      const name = String(spec?.__props?.name ?? '').trim()
+      const id = ++nextLocalId
+      const newFolder = {
+        id,
+        accountId: folderRec.accountId,
+        parentId: folderRec.id,
+        name,
+        messages: [],
+      }
+      foldersById.set(id, newFolder)
+      return makeFolderProxy(newFolder)
+    }
     return {
       __kind: 'folder',
       __rec: folderRec,
       id: () => folderRec.id,
       name: () => folderRec.name,
+      unreadCount: () => (
+        typeof folderRec.unreadCount === 'number'
+          ? folderRec.unreadCount
+          : folderRec.messages.filter((m) => !m.isRead).length
+      ),
       account: () => makeAccountProxy(allAccounts.find((a) => a.id === folderRec.accountId)),
       container: () => {
         if (folderRec.parentId === null || folderRec.parentId === undefined) return null
@@ -554,6 +572,7 @@ function createFakeOutlookEnvironment({
       outgoingMessages,
       categories: categoriesCollection,
       Category: (props) => ({ __kind: 'category_spec', __props: { ...props } }),
+      MailFolder: (props) => ({ __kind: 'mail_folder_spec', __props: { ...props } }),
       OutgoingMessage: (props) => ({ __kind: 'outgoing_spec', __props: { ...props } }),
       ToRecipient: (props) => ({ __kind: 'to_spec', __props: { ...props } }),
       CcRecipient: (props) => ({ __kind: 'cc_spec', __props: { ...props } }),
@@ -1523,6 +1542,21 @@ test('drafts, native reply/reply-all, updates, mark, move, recoverable delete, a
   assert.equal(env.messagesById.get(1001).priority, 'priority low')
   assert.deepEqual(env.messagesById.get(1001).categories, [])
 
+  // 7b. findFolders({ includeCounts: true }) & createFolder in Outlook JXA
+  const counted = await client.findFolders(undefined, { includeCounts: true })
+  const inboxRaw = counted.folders.find((f) => f.name === '收件箱')
+  assert.equal(inboxRaw.unreadCount, 1)
+  assert.equal(inboxRaw.totalCount, 2)
+
+  const inboxFid = encodeFolderId(2, 201)
+  const createdSub = await client.createFolder(inboxFid, '2026-Q4')
+  assert.equal(createdSub.name, '2026-Q4')
+  assert.ok(createdSub.id.startsWith('ol:f:v1:2:'))
+  await assert.rejects(
+    () => client.createFolder(inboxFid, '2026-q4'),
+    (err) => err instanceof ExchangeError && err.code === ERROR_CODES.EMAIL_001,
+  )
+
   // 8. deleteItem rejects messages ALREADY in Deleted Items or its subfolder with PERM_001!
   const inTrashId = encodeMessageId({ accountId: 2, folderLocalId: 204, messageLocalId: 1006, exchangeId: 'EX-1006-TRASH' })
   const inSubTrashId = encodeMessageId({ accountId: 2, folderLocalId: 2041, messageLocalId: 1007, exchangeId: 'EX-1007-SUBTRASH' })
@@ -1573,7 +1607,7 @@ test('drafts, native reply/reply-all, updates, mark, move, recoverable delete, a
   }
 })
 
-test('all 15 exchange_* tools AND runLocalBackup execute end-to-end through createOutlookClient and the real JXA bridge script', async () => {
+test('all 16 exchange_* tools AND runLocalBackup execute end-to-end through createOutlookClient and the real JXA bridge script', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-outlook-e2e-'))
   try {
     const env = makeRichWorkFixture()
@@ -1621,14 +1655,24 @@ test('all 15 exchange_* tools AND runLocalBackup execute end-to-end through crea
       nowFn: () => new Date('2026-12-13T00:00:00.000Z'),
     })
 
-    assert.equal(tools.length, 15)
+    assert.equal(tools.length, 16)
     const byName = new Map(tools.map((t) => [t.name, t]))
     const exec = { signal: new AbortController().signal }
 
-    // 1. exchange_list_folders
-    const foldersRes = await byName.get('exchange_list_folders').execute({ readable_only: false }, exec)
-    assert.ok(foldersRes.folders.some((f) => f.path === '收件箱' && f.readable === true))
-    assert.ok(foldersRes.folders.some((f) => f.path === '人事资料' && f.readable === false))
+    // 1. exchange_list_folders (with counts on readable folders only) & exchange_create_folder
+    const foldersRes = await byName.get('exchange_list_folders').execute({ readable_only: false, include_counts: true }, exec)
+    const inboxFolderRes = foldersRes.folders.find((f) => f.path === '收件箱')
+    const hrFolderRes = foldersRes.folders.find((f) => f.path === '人事资料')
+    assert.ok(inboxFolderRes && inboxFolderRes.readable === true && typeof inboxFolderRes.unread_count === 'number')
+    assert.ok(hrFolderRes && hrFolderRes.readable === false && !('unread_count' in hrFolderRes) && !('total_count' in hrFolderRes))
+
+    const createdFolderRes = await byName.get('exchange_create_folder').execute({
+      parent_folder: '认证项目/Widevine',
+      folder_name: '2026-Q4',
+    }, exec)
+    assert.equal(createdFolderRes.path, '认证项目/Widevine/2026-Q4')
+    assert.equal(createdFolderRes.readable, false)
+    assert.ok(createdFolderRes.authorization_hint)
 
     // 2. exchange_search_emails (all permitted folders '*' + filters)
     const searchRes = await byName.get('exchange_search_emails').execute({ query: 'AirPlay2', has_attachments: true }, exec)
@@ -1781,8 +1825,8 @@ test('all 15 exchange_* tools AND runLocalBackup execute end-to-end through crea
     assert.equal(b2.savedCount, 0)
     assert.equal(b2.skippedCount, 2)
 
-    // Verify all 15 TOOL_NAMES covered and zero forbidden calls
-    assert.equal(TOOL_NAMES.length, 15)
+    // Verify all 16 TOOL_NAMES covered and zero forbidden calls
+    assert.equal(TOOL_NAMES.length, 16)
     assert.equal(env.metrics.forbiddenSendCalls, 0)
     assert.equal(env.metrics.forbiddenPermanentDeleteCalls, 0)
     assert.equal(env.metrics.saveWithoutFileAttempts, 0)

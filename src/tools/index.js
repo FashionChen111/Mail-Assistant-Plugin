@@ -3,7 +3,7 @@ import { defineTool, ToolArgsError } from '@deepseek-ai/dsh-tools'
 import { createActivityLogger } from '../activity.js'
 import { ERROR_CODES, ExchangeError, isAbortError, throwIfAborted } from '../errors.js'
 import { createEwsClient } from '../ews/connection.js'
-import { listFolders } from '../ews/folders.js'
+import { listFolders, createFolder } from '../ews/folders.js'
 import { isAllFoldersSpec, searchEmails, listRecentEmails, readEmail } from '../ews/search.js'
 import { saveDraft, replyDraft, forwardDraft, updateDraft, deleteDraft } from '../ews/draft.js'
 import { getThread } from '../ews/thread.js'
@@ -16,6 +16,7 @@ import { createAuditLogger } from '../security/audit.js'
 
 export const TOOL_NAMES = Object.freeze([
   'exchange_list_folders',
+  'exchange_create_folder',
   'exchange_search_emails',
   'exchange_read_email',
   'exchange_list_recent_emails',
@@ -41,6 +42,7 @@ export const EXCHANGE_SYSTEM_PROMPT = [
   '- Respect folder privacy boundaries: if a call returns `PERM_001`, inform the user that the folder is restricted and can be adjusted in Mail Assistant settings (switching sources or mailboxes requires re-authorizing folders, and draft operations in Local Outlook mode require authorizing the Drafts folder); if `AUTH_001`, ask them to verify Exchange credentials or local Outlook account settings.',
   '- For searching across all currently permitted folders at once, call `exchange_search_emails` with `folder` omitted (or `"*"` / `"ALL"`), combinable with `subject`, `from`, `to`, `cc`, `query`, `has_attachments`, and date filters.',
   '- Use `exchange_save_email` to save an email in its original `.eml` format to disk (optionally saving non-inline attachments alongside via `include_attachments: true`), and `exchange_download_attachment` to save an individual attachment.',
+  '- Use `exchange_list_folders` (with optional `include_counts: true`) to view folder permissions and authorized folder unread/total counts, and `exchange_create_folder` to create a child folder inside an already-authorized parent folder.',
 ].join('\n')
 
 const NULLABLE_STRING = { oneOf: [{ type: 'string' }, { type: 'null' }] }
@@ -268,12 +270,17 @@ export function createExchangeTools({
   const tools = [
     defineTool({
       name: 'exchange_list_folders',
-      description: 'List Exchange mail folders with full slash-separated paths and whether each folder is readable under the current access policy.',
+      description: 'List Exchange mail folders with full slash-separated paths and whether each folder is readable under the current access policy. When include_counts=true, unread_count and total_count are included ONLY on readable folders.',
       parameters: {
         readable_only: {
           type: 'boolean',
           default: false,
           description: 'When true, return only folders permitted by the current access policy.',
+        },
+        include_counts: {
+          type: 'boolean',
+          default: false,
+          description: 'When true, include unread_count and total_count on readable folders only (omitted on restricted folders).',
         },
       },
       output: {
@@ -291,6 +298,8 @@ export function createExchangeTools({
                   path: { type: 'string', required: true },
                   name: { type: 'string', required: true },
                   readable: { type: 'boolean', required: true },
+                  unread_count: { type: 'integer' },
+                  total_count: { type: 'integer' },
                 },
               },
             },
@@ -314,6 +323,7 @@ export function createExchangeTools({
               ewsClient,
               state,
               readableOnly: Boolean(args.readable_only),
+              includeCounts: Boolean(args.include_counts),
               signal: exec.signal,
             })
             setAuditMeta({ count: res.folders.length })
@@ -321,6 +331,50 @@ export function createExchangeTools({
               folderCount: res.folders.length,
               readableCount: res.folders.filter((f) => f.readable).length,
             })
+            return res
+          },
+        })
+      },
+    }),
+
+    defineTool({
+      name: 'exchange_create_folder',
+      description: 'Create a new child mail folder under an already-authorized parent folder. Does NOT automatically alter folder ACLs (in whitelist mode, the user authorizes the new child folder in settings if needed).',
+      parameters: {
+        parent_folder: { type: 'string', required: true, description: 'Full slash-separated path of an existing authorized parent folder.' },
+        folder_name: { type: 'string', required: true, description: 'Single child folder name (no slashes or control characters).' },
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            path: { type: 'string', required: true },
+            name: { type: 'string', required: true },
+            readable: { type: 'boolean', required: true },
+            authorization_hint: { type: 'string' },
+          },
+        },
+        render: renderJson,
+      },
+      async execute(args, exec) {
+        const parentPath = typeof args.parent_folder === 'string' ? args.parent_folder.trim() : ''
+        return runAudited({
+          action: 'create_folder',
+          folder: parentPath || null,
+          summary: { parentFolder: parentPath },
+          signal: exec.signal,
+          async handler({ state, getClient, setAuditMeta }) {
+            if (state.access.emergencyLock) {
+              throw new ExchangeError(ERROR_CODES.PERM_001, '邮箱访问已处于紧急锁定状态，Agent 无权创建文件夹', {
+                reason: 'emergency_lock',
+              })
+            }
+            const { assertFolderAllowed } = await import('../security/permissions.js')
+            assertFolderAllowed(args.parent_folder, state.access)
+            const ewsClient = await getClient()
+            const res = await createFolder({ ewsClient, state, args, signal: exec.signal })
+            setAuditMeta({ folder: res.path })
             return res
           },
         })

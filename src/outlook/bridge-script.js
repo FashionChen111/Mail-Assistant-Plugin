@@ -486,7 +486,8 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
     return { account: targetAccount, accountId: accountId };
   }
 
-  function collectAccountFolders(targetAccount, accountId) {
+  function collectAccountFolders(targetAccount, accountId, opts) {
+    var includeCounts = Boolean(opts && opts.includeCounts);
     var rootFolder = safe(function () { return targetAccount.rootFolder(); }, null);
     var rootFolderId = rootFolder ? safeInt(function () { return rootFolder.id(); }) : null;
 
@@ -545,12 +546,19 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
       if (rootFolderId === null || fid !== rootFolderId) {
         var fname = safeStr(function () { return f.name(); }, '');
         var parentLocalId = safeInt(function () { return f.container().id(); });
-        rawFolders.push({
+        var folderEntry = {
           localId: fid,
           parentLocalId: parentLocalId,
           accountId: facc,
           name: fname
-        });
+        };
+        if (includeCounts) {
+          var uc = safeInt(function () { return f.unreadCount(); });
+          var tc = safeArray(function () { return f.messages.id(); }).length;
+          folderEntry.unreadCount = uc !== null ? uc : 0;
+          folderEntry.totalCount = tc;
+        }
+        rawFolders.push(folderEntry);
       }
 
       var children = safeArray(function () { return f.mailFolders(); });
@@ -953,12 +961,72 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
 
   function handleListFolders(app, req) {
     var bound = bindTargetAccount(app, req.accountEmail);
-    var collected = collectAccountFolders(bound.account, bound.accountId);
+    var collected = collectAccountFolders(bound.account, bound.accountId, {
+      includeCounts: Boolean(req.includeCounts)
+    });
     return {
       accountId: collected.accountId,
       rootFolderId: collected.rootFolderId,
       specialFolderIds: collected.specialFolderIds,
       rawFolders: collected.rawFolders
+    };
+  }
+
+  function handleCreateFolder(app, req) {
+    var bound = bindTargetAccount(app, req.accountEmail);
+    var parentLocalId = Number(req.parentFolderLocalId);
+    var parentFolder = findFolderByLocalId(app, bound.account, bound.accountId, parentLocalId);
+    var perm = checkLiveFolderPermission(parentLocalId, req);
+    if (perm.needsFolderRecheck) {
+      return { relocatedFolderLocalId: parentLocalId };
+    }
+
+    var rawName = String(req.folderName || '');
+    var trimmedName = rawName.trim();
+    if (!trimmedName || trimmedName === '.' || trimmedName === '..' || /[/\\\0\x00-\x1f\x7f]/.test(rawName)) {
+      throw bridgeError('INTERNAL_ERROR', 'invalid folder name');
+    }
+
+    var existingChildren = safeArray(function () { return parentFolder.mailFolders(); });
+    var lowerTarget = trimmedName.toLowerCase();
+    var beforeIds = {};
+    for (var i = 0; i < existingChildren.length; i++) {
+      var child = existingChildren[i];
+      var cid = safeInt(function () { return child.id(); });
+      if (cid !== null) beforeIds[cid] = true;
+      var cname = safeStr(function () { return child.name(); }, '').trim().toLowerCase();
+      if (cname === lowerTarget) {
+        throw bridgeError('FOLDER_ALREADY_EXISTS', 'folder already exists');
+      }
+    }
+
+    var created = parentFolder.mailFolders.push(app.MailFolder({ name: trimmedName }));
+    var createdProxy = (created && typeof created.id === 'function') ? created : null;
+    var createdId = createdProxy ? safeInt(function () { return createdProxy.id(); }) : null;
+    if (createdId === null) {
+      var afterChildren = safeArray(function () { return parentFolder.mailFolders(); });
+      for (var j = 0; j < afterChildren.length; j++) {
+        var ac = afterChildren[j];
+        var aid = safeInt(function () { return ac.id(); });
+        var aname = safeStr(function () { return ac.name(); }, '').trim().toLowerCase();
+        if (aid !== null && !beforeIds[aid] && aname === lowerTarget) {
+          createdProxy = ac;
+          createdId = aid;
+          break;
+        }
+      }
+    }
+    if (!createdProxy || createdId === null) {
+      throw bridgeError('FOLDER_NOT_FOUND', 'created folder not found');
+    }
+    var createdAccId = safeInt(function () { return createdProxy.account().id(); });
+    if (createdAccId !== bound.accountId) {
+      throw bridgeError('CROSS_ACCOUNT', 'created folder account mismatch');
+    }
+    return {
+      accountId: bound.accountId,
+      folderLocalId: createdId,
+      name: safeStr(function () { return createdProxy.name(); }, trimmedName)
     };
   }
 
@@ -2777,6 +2845,9 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
     switch (req.op) {
       case 'listFolders':
         data = handleListFolders(app, req);
+        break;
+      case 'createFolder':
+        data = handleCreateFolder(app, req);
         break;
       case 'findItems':
         data = handleFindItems(app, req);

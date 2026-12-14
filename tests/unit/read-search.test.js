@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { ExchangeError, ERROR_CODES } from '../../src/errors.js'
-import { buildFolderTree, listFolders, resolveFolder } from '../../src/ews/folders.js'
+import { buildFolderTree, listFolders, resolveFolder, createFolder } from '../../src/ews/folders.js'
 import { htmlToText, makeSnippet, searchEmails, listRecentEmails, readEmail } from '../../src/ews/search.js'
 
 const RAW_FOLDERS = {
@@ -438,4 +438,125 @@ test('searchEmails, listRecentEmails, and readEmail normalize and expose email c
 
   const d = await readEmail({ ewsClient, state, limits, args: { email_id: 'cat-1' } })
   assert.deepEqual(d.categories, ['Urgent', 'Widevine'])
+})
+
+test('listFolders omits counts by default, includes unread_count/total_count ONLY on readable folders when include_counts is true, and createFolder enforces ACL & naming rules', async () => {
+  const RAW_WITH_COUNTS = {
+    rootId: 'root-1',
+    folders: [
+      { id: 'f-inbox', parentId: 'root-1', name: '收件箱', folderClass: 'IPF.Note', isRootChild: true, unreadCount: 3, totalCount: 12 },
+      { id: 'f-cert', parentId: 'root-1', name: '认证项目', folderClass: 'IPF.Note', isRootChild: true, unreadCount: 99, totalCount: 500 },
+      { id: 'f-wv', parentId: 'f-cert', name: 'Widevine', folderClass: 'IPF.Note', isRootChild: false, unreadCount: 1, totalCount: 5 },
+      { id: 'f-hr', parentId: 'root-1', name: '人事资料', folderClass: 'IPF.Note', isRootChild: true, unreadCount: 42, totalCount: 888 },
+    ],
+  }
+  const createdFolders = []
+  let createCalls = 0
+  const findFoldersArgs = []
+  const ewsClient = {
+    async findFolders(_signal, opts) {
+      findFoldersArgs.push(opts)
+      return {
+        rootId: 'root-1',
+        folders: [...RAW_WITH_COUNTS.folders, ...createdFolders],
+      }
+    },
+    async createFolder(parentFolderId, folderName) {
+      createCalls += 1
+      const id = `f-new-${createCalls}`
+      createdFolders.push({
+        id,
+        parentId: parentFolderId,
+        name: folderName,
+        folderClass: 'IPF.Note',
+        isRootChild: false,
+        unreadCount: 0,
+        totalCount: 0,
+      })
+      return { id, name: folderName }
+    },
+  }
+
+  const wlState = {
+    access: { mode: 'whitelist', folders: ['收件箱', '认证项目/Widevine'], emergencyLock: false },
+  }
+
+  // 1. Default includeCounts: false keeps exact 3 keys
+  const plain = await listFolders({ ewsClient, state: wlState, readableOnly: false })
+  for (const f of plain.folders) {
+    assert.deepEqual(Object.keys(f).sort(), ['name', 'path', 'readable'])
+  }
+
+  // 2. includeCounts: true returns unread_count & total_count ONLY on readable: true folders
+  const withCounts = await listFolders({ ewsClient, state: wlState, readableOnly: false, includeCounts: true })
+  assert.equal(findFoldersArgs.at(-1)?.includeCounts, true)
+  const inboxEntry = withCounts.folders.find((f) => f.path === '收件箱')
+  const wvEntry = withCounts.folders.find((f) => f.path === '认证项目/Widevine')
+  const hrEntry = withCounts.folders.find((f) => f.path === '人事资料')
+  const certEntry = withCounts.folders.find((f) => f.path === '认证项目')
+  assert.deepEqual(inboxEntry, { path: '收件箱', name: '收件箱', readable: true, unread_count: 3, total_count: 12 })
+  assert.deepEqual(wvEntry, { path: '认证项目/Widevine', name: 'Widevine', readable: true, unread_count: 1, total_count: 5 })
+  assert.deepEqual(Object.keys(hrEntry).sort(), ['name', 'path', 'readable'])
+  assert.equal('unread_count' in hrEntry, false)
+  assert.equal('total_count' in hrEntry, false)
+  assert.equal('unread_count' in certEntry, false)
+
+  // 3. createFolder rejects emergencyLock, invalid names, unauthorized parent, and duplicate sibling
+  await assert.rejects(
+    () => createFolder({
+      ewsClient,
+      state: { access: { mode: 'blacklist', folders: [], emergencyLock: true } },
+      args: { parent_folder: '收件箱', folder_name: '2026' },
+    }),
+    (err) => err instanceof ExchangeError && err.code === ERROR_CODES.PERM_001,
+  )
+  for (const badName of ['', '   ', 'a/b', 'a\\b', '..', '.', 'x\0y']) {
+    await assert.rejects(
+      () => createFolder({ ewsClient, state: wlState, args: { parent_folder: '收件箱', folder_name: badName } }),
+      /文件夹名称|ToolArgsError|folder_name/i,
+    )
+  }
+  await assert.rejects(
+    () => createFolder({ ewsClient, state: wlState, args: { parent_folder: '人事资料', folder_name: '子目录' } }),
+    (err) => err instanceof ExchangeError && err.code === ERROR_CODES.PERM_001,
+  )
+  await assert.rejects(
+    () => createFolder({ ewsClient, state: wlState, args: { parent_folder: '认证项目', folder_name: 'widevine' } }),
+    (err) => err instanceof ExchangeError && err.code === ERROR_CODES.PERM_001, // 认证项目 is not in whitelist!
+  )
+  assert.equal(createCalls, 0)
+
+  // Blacklist duplicate sibling rejection
+  const blState = { access: { mode: 'blacklist', folders: ['人事资料', '收件箱/已归档'], emergencyLock: false } }
+  await assert.rejects(
+    () => createFolder({ ewsClient, state: blState, args: { parent_folder: '认证项目', folder_name: 'widevine' } }),
+    (err) => err instanceof ExchangeError && err.code === ERROR_CODES.EMAIL_001,
+  )
+  // Blacklist hit on new path -> PERM_001
+  await assert.rejects(
+    () => createFolder({ ewsClient, state: blState, args: { parent_folder: '收件箱', folder_name: '已归档' } }),
+    (err) => err instanceof ExchangeError && err.code === ERROR_CODES.PERM_001,
+  )
+  assert.equal(createCalls, 0)
+
+  // 4. Valid whitelist creation under 认证项目/Widevine: does NOT mutate state.access.folders, returns readable: false + authorization_hint
+  const wlSnapshot = JSON.stringify(wlState)
+  const createdWl = await createFolder({
+    ewsClient,
+    state: wlState,
+    args: { parent_folder: '认证项目/Widevine', folder_name: '2026-Q4' },
+  })
+  assert.equal(JSON.stringify(wlState), wlSnapshot)
+  assert.equal(createdWl.path, '认证项目/Widevine/2026-Q4')
+  assert.equal(createdWl.name, '2026-Q4')
+  assert.equal(createdWl.readable, false)
+  assert.ok(typeof createdWl.authorization_hint === 'string' && createdWl.authorization_hint.length > 0)
+
+  // 5. Valid blacklist creation under 收件箱: readable: true, no authorization_hint
+  const createdBl = await createFolder({
+    ewsClient,
+    state: blState,
+    args: { parent_folder: '收件箱', folder_name: '2026-Q4' },
+  })
+  assert.deepEqual(createdBl, { path: '收件箱/2026-Q4', name: '2026-Q4', readable: true })
 })

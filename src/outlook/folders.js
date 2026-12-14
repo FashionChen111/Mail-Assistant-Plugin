@@ -57,11 +57,15 @@ export function buildValidatedOutlookFolderTree({
     }
 
     const rawName = typeof raw?.name === 'string' ? raw.name : ''
+    const unreadCount = toSafeIntOrNull(raw?.unreadCount)
+    const totalCount = toSafeIntOrNull(raw?.totalCount)
     byLocalId.set(localId, {
       localId,
       parentLocalId,
       rawName,
       name: rawName.trim(),
+      ...(unreadCount !== null ? { unreadCount } : {}),
+      ...(totalCount !== null ? { totalCount } : {}),
     })
 
     if (!isValidFolderSegmentName(rawName)) {
@@ -208,6 +212,8 @@ export function buildValidatedOutlookFolderTree({
       path,
       folderClass: 'IPF.Note',
       isRootChild,
+      ...(entry.unreadCount !== undefined ? { unreadCount: entry.unreadCount } : {}),
+      ...(entry.totalCount !== undefined ? { totalCount: entry.totalCount } : {}),
     }
     safeFolders.push(node)
     safeByLocalId.set(entry.localId, node)

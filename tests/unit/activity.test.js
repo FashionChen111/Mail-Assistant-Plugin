@@ -13,9 +13,10 @@ import {
 } from '../../src/activity.js'
 import { createAuditLogger } from '../../src/security/audit.js'
 
-test('ACTION_CATEGORIES maps all 14 Exchange actions and formatActivityRecord strips secrets, bodies, and raw attachments', () => {
+test('ACTION_CATEGORIES maps all 16 Exchange actions and formatActivityRecord strips secrets, bodies, and raw attachments', () => {
   const expectedActions = [
     'list_folders',
+    'create_folder',
     'search_emails',
     'read_email',
     'list_recent_emails',

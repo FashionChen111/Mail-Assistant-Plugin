@@ -356,7 +356,33 @@ export function createOutlookClient(options = {}) {
   }
 
   return {
-    async findFolders(signal) {
+    async findFolders(signal, opts = {}) {
+      if (opts && opts.includeCounts) {
+        assertNotEmergencyLocked()
+        throwIfAborted(signal)
+        const { data } = await runner.invoke(
+          { op: 'listFolders', accountEmail, includeCounts: true },
+          { signal },
+        )
+        const tree = buildValidatedOutlookFolderTree({
+          accountId: data.accountId,
+          rootFolderId: data.rootFolderId,
+          rawFolders: data.rawFolders,
+          specialFolderIds: data.specialFolderIds,
+        })
+        return {
+          rootId: tree.rootId,
+          folders: tree.safeFolders.map((f) => ({
+            id: f.id,
+            parentId: f.parentId,
+            name: f.name,
+            folderClass: f.folderClass,
+            isRootChild: f.isRootChild,
+            ...(typeof f.unreadCount === 'number' ? { unreadCount: f.unreadCount } : {}),
+            ...(typeof f.totalCount === 'number' ? { totalCount: f.totalCount } : {}),
+          })),
+        }
+      }
       const tree = await getFolderTree(signal)
       return {
         rootId: tree.rootId,
@@ -367,6 +393,40 @@ export function createOutlookClient(options = {}) {
           folderClass: f.folderClass,
           isRootChild: f.isRootChild,
         })),
+      }
+    },
+
+    async createFolder(parentFolderId, folderName, signal) {
+      assertNotEmergencyLocked()
+      throwIfAborted(signal)
+      let tree = await getFolderTree(signal)
+      const parsedParent = parseAndVerifyFolderId(parentFolderId, tree)
+      assertOutlookFolderAccess(tree, parsedParent.folderLocalId, access)
+      let perms = computeFolderPermissionLists(tree, access)
+
+      const wire = {
+        op: 'createFolder',
+        accountEmail,
+        parentFolderLocalId: parsedParent.folderLocalId,
+        folderName: String(folderName ?? ''),
+        ...perms,
+      }
+      let { data } = await runner.invoke(wire, { signal })
+      if (data && typeof data.relocatedFolderLocalId === 'number') {
+        tree = await getFolderTree(signal, { forceRefresh: true })
+        assertOutlookFolderAccess(tree, data.relocatedFolderLocalId, access)
+        perms = computeFolderPermissionLists(tree, access)
+        const retryRes = await runner.invoke({ ...wire, ...perms }, { signal })
+        data = retryRes.data
+        if (data && typeof data.relocatedFolderLocalId === 'number') {
+          throw mapOutlookError({ code: 'FOLDER_UNSAFE', reason: 'unknown_folder' })
+        }
+      }
+
+      cachedTree = null
+      return {
+        id: encodeFolderId(data.accountId, data.folderLocalId),
+        name: String(data.name ?? folderName),
       }
     },
 

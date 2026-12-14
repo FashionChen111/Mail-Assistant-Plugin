@@ -79,6 +79,8 @@ const SUMMARY_INTEGER_KEYS = new Set([
   'blockingCount',
   'nextActionCount',
   'size',
+  'batchCount',
+  'failedCount',
 ])
 
 const SUMMARY_ARRAY_KEYS = new Set([

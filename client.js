@@ -233,6 +233,8 @@ window.__ModuleLoader__.load({
         histMarkCategoriesCleared: 'Categories cleared',
         histPermDeleteBlocked: 'Blocked permanent delete attempt (PERM_001)',
         histDeleteRecoverable: 'Moved email to Deleted Items (recoverable)',
+        histBatchCount: '{count} succeeded',
+        histBatchFailedCount: '{count} failed',
         histDeleteEmailDenied: 'Blocked delete email attempt',
         histDeleteEmailFailed: 'Failed to delete email',
         histDeleteDraft: 'Moved draft to Deleted Items',
@@ -585,6 +587,8 @@ window.__ModuleLoader__.load({
         histMarkCategoriesCleared: '清空分类',
         histPermDeleteBlocked: '尝试永久删除邮件（已安全拦截 PERM_001）',
         histDeleteRecoverable: '移至「已删除项目」（可恢复）',
+        histBatchCount: '成功 {count} 封',
+        histBatchFailedCount: '失败 {count} 封',
         histDeleteEmailDenied: '尝试删除邮件（已拦截）',
         histDeleteEmailFailed: '删除邮件失败',
         histDeleteDraft: '删除草稿（移至已删除项目）',
@@ -2471,6 +2475,8 @@ window.__ModuleLoader__.load({
         } else {
           headline = actionLabel;
         }
+        if (typeof s.batchCount === 'number') details.push(t('histBatchCount', { count: String(s.batchCount) }));
+        if (typeof s.failedCount === 'number' && s.failedCount > 0) details.push(t('histBatchFailedCount', { count: String(s.failedCount) }));
       } else if (action === 'mark_email') {
         const marks = [];
         if (s.isRead === true) marks.push(t('histMarkRead'));
@@ -2484,6 +2490,8 @@ window.__ModuleLoader__.load({
             : t('histMarkCategoriesCleared'));
         }
         headline = marks.length > 0 ? `${actionLabel}: ${marks.join(' · ')}` : t('histMarkFallback');
+        if (typeof s.batchCount === 'number') details.push(t('histBatchCount', { count: String(s.batchCount) }));
+        if (typeof s.failedCount === 'number' && s.failedCount > 0) details.push(t('histBatchFailedCount', { count: String(s.failedCount) }));
       } else if (action === 'delete_email') {
         if (s.permanentAttempt) {
           headline = t('histPermDeleteBlocked');
@@ -2495,6 +2503,8 @@ window.__ModuleLoader__.load({
           headline = t('histDeleteRecoverable');
         }
         if (folder) details.push(t('histFolder', { val: folder }));
+        if (typeof s.batchCount === 'number') details.push(t('histBatchCount', { count: String(s.batchCount) }));
+        if (typeof s.failedCount === 'number' && s.failedCount > 0) details.push(t('histBatchFailedCount', { count: String(s.failedCount) }));
       } else {
         if (folder) details.push(t('histFolder', { val: folder }));
         if (typeof item.count === 'number') details.push(t('histReturned', { count: String(item.count) }));

@@ -9,7 +9,7 @@ import { ExchangeError, ERROR_CODES } from '../../src/errors.js'
 import { saveDraft, replyDraft, forwardDraft, updateDraft, deleteDraft, prepareDraftAttachments } from '../../src/ews/draft.js'
 import { getThread, sortThreadEmails } from '../../src/ews/thread.js'
 import { sanitizeAttachmentName, downloadAttachment } from '../../src/ews/attachment.js'
-import { moveEmail, markEmail, deleteEmail } from '../../src/ews/mutate.js'
+import { moveEmail, markEmail, deleteEmail, MAX_BATCH_EMAIL_IDS } from '../../src/ews/mutate.js'
 
 const RAW_FOLDERS = {
   rootId: 'root-1',
@@ -741,4 +741,102 @@ test('markEmail and draft operations validate and pass categories and importance
   })
   assert.equal(draftCalls[3].patch.importance, 'high')
   assert.deepEqual(draftCalls[3].patch.categories, [])
+})
+
+test('batch email_ids support on moveEmail, markEmail, and deleteEmail with dedup, 50-item cap, partial ACL isolation, and permanent guard', async () => {
+  assert.equal(MAX_BATCH_EMAIL_IDS, 50)
+  let ewsCalls = 0
+  const movedIds = []
+  const markedIds = []
+  const deletedIds = []
+
+  const ewsClient = {
+    async findFolders() { ewsCalls += 1; return RAW_FOLDERS },
+    async getItem(id) {
+      ewsCalls += 1
+      if (id === 'missing-id') {
+        throw new ExchangeError(ERROR_CODES.EMAIL_001, 'not found')
+      }
+      return { id, parentFolderId: id === 'hr-mail' ? 'f-hr' : 'f-inbox' }
+    },
+    async moveItem(id) { ewsCalls += 1; movedIds.push(id); return { moved: true } },
+    async markItem(id) { ewsCalls += 1; markedIds.push(id); return { updated: true } },
+    async deleteItem(id) { ewsCalls += 1; deletedIds.push(id); return { deleted: true } },
+  }
+  const state = {
+    access: { mode: 'whitelist', folders: ['收件箱', '已发送'], emergencyLock: false },
+  }
+
+  // Mutual exclusion, empty array, >50 limit -> ToolArgsError with 0 EWS calls
+  ewsCalls = 0
+  await assert.rejects(
+    () => moveEmail({ ewsClient, state, args: { email_id: 'e1', email_ids: ['e2'], target_folder: '已发送' } }),
+    (err) => err instanceof ToolArgsError,
+  )
+  await assert.rejects(
+    () => markEmail({ ewsClient, state, args: { is_read: true } }),
+    (err) => err instanceof ToolArgsError,
+  )
+  await assert.rejects(
+    () => deleteEmail({ ewsClient, state, args: { email_ids: [] } }),
+    (err) => err instanceof ToolArgsError,
+  )
+  await assert.rejects(
+    () => markEmail({
+      ewsClient,
+      state,
+      args: { email_ids: Array.from({ length: 51 }, (_, i) => `m-${i}`), is_read: true },
+    }),
+    (err) => err instanceof ToolArgsError,
+  )
+  // Permanent delete with batch email_ids -> PERM_001 with ZERO EWS calls
+  await assert.rejects(
+    () => deleteEmail({ ewsClient, state, args: { email_ids: ['e1', 'e2'], permanent: true } }),
+    (err) => err instanceof ExchangeError && err.code === ERROR_CODES.PERM_001,
+  )
+  assert.equal(ewsCalls, 0)
+
+  // Batch move with deduplication and partial failure (hr-mail PERM_001 + missing-id EMAIL_001)
+  const batchMove = await moveEmail({
+    ewsClient,
+    state,
+    args: { email_ids: ['e1', 'e1', 'hr-mail', 'missing-id', 'e2'], target_folder: '已发送' },
+  })
+  assert.equal(batchMove.moved, false)
+  assert.equal(batchMove.count, 2)
+  assert.deepEqual(batchMove.succeeded_ids, ['e1', 'e2'])
+  assert.deepEqual(movedIds, ['e1', 'e2'])
+  assert.equal(batchMove.failed.length, 2)
+  assert.deepEqual(batchMove.failed.map((f) => [f.email_id, f.code]), [
+    ['hr-mail', ERROR_CODES.PERM_001],
+    ['missing-id', ERROR_CODES.EMAIL_001],
+  ])
+
+  // Batch mark all succeed -> updated: true
+  const batchMark = await markEmail({
+    ewsClient,
+    state,
+    args: { email_ids: ['e1', ' e2 ', 'e1'], is_read: true, categories: ['Processed'] },
+  })
+  assert.deepEqual(batchMark, {
+    updated: true,
+    count: 2,
+    succeeded_ids: ['e1', 'e2'],
+    failed: [],
+  })
+  assert.deepEqual(markedIds, ['e1', 'e2'])
+
+  // Batch delete all succeed -> deleted: true
+  const batchDel = await deleteEmail({
+    ewsClient,
+    state,
+    args: { email_ids: ['e1', 'e2'], permanent: false },
+  })
+  assert.deepEqual(batchDel, {
+    deleted: true,
+    count: 2,
+    succeeded_ids: ['e1', 'e2'],
+    failed: [],
+  })
+  assert.deepEqual(deletedIds, ['e1', 'e2'])
 })

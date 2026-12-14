@@ -134,6 +134,30 @@ const FORWARD_DRAFT_RESULT_SCHEMA = {
   },
 }
 
+const BATCH_FAILED_ITEM_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    email_id: { type: 'string', required: true },
+    code: { type: 'string', required: true },
+    message: { type: 'string', required: true },
+  },
+}
+
+const BATCH_RESULT_PROPERTIES = {
+  count: { type: 'integer' },
+  succeeded_ids: { type: 'array', items: { type: 'string' } },
+  failed: { type: 'array', items: BATCH_FAILED_ITEM_SCHEMA },
+}
+
+function resolveAuditedEmailId(args) {
+  if (typeof args?.email_id === 'string' && args.email_id.trim()) return args.email_id.trim()
+  if (Array.isArray(args?.email_ids) && typeof args.email_ids[0] === 'string' && args.email_ids[0].trim()) {
+    return args.email_ids[0].trim()
+  }
+  return null
+}
+
 function renderJson(_args, value) {
   return [{ type: 'text', text: JSON.stringify(value, null, 2) }]
 }
@@ -909,9 +933,10 @@ export function createExchangeTools({
 
     defineTool({
       name: 'exchange_move_email',
-      description: 'Move an email to another permitted Exchange folder (both source and target folders must be allowed).',
+      description: 'Move one or more emails (up to 50) to another permitted Exchange folder (both source and target folders must be allowed).',
       parameters: {
-        email_id: { type: 'string', required: true, description: 'Email ID to move.' },
+        email_id: { type: 'string', description: 'Single email ID to move (mutually exclusive with email_ids).' },
+        email_ids: { type: 'array', items: { type: 'string' }, description: 'Batch email IDs (1-50, mutually exclusive with email_id).' },
         target_folder: { type: 'string', required: true, description: 'Full path of destination folder.' },
       },
       output: {
@@ -920,6 +945,7 @@ export function createExchangeTools({
           additionalProperties: false,
           properties: {
             moved: { type: 'boolean', required: true },
+            ...BATCH_RESULT_PROPERTIES,
           },
         },
         render: renderJson,
@@ -928,14 +954,22 @@ export function createExchangeTools({
         return runAudited({
           action: 'move_email',
           folder: args.target_folder,
-          emailId: args.email_id,
+          emailId: resolveAuditedEmailId(args),
           summary: { targetFolder: args.target_folder },
           signal: exec.signal,
-          async handler({ state, getClient }) {
+          async handler({ state, getClient, setAuditMeta, setActivitySummary }) {
             const { assertFolderAllowed } = await import('../security/permissions.js')
             assertFolderAllowed(args.target_folder, state.access)
             const ewsClient = await getClient()
-            return moveEmail({ ewsClient, state, args, signal: exec.signal })
+            const res = await moveEmail({ ewsClient, state, args, signal: exec.signal })
+            if (typeof res.count === 'number') {
+              setAuditMeta({ count: res.count })
+              setActivitySummary({
+                batchCount: res.count,
+                failedCount: Array.isArray(res.failed) ? res.failed.length : 0,
+              })
+            }
+            return res
           },
         })
       },
@@ -943,9 +977,10 @@ export function createExchangeTools({
 
     defineTool({
       name: 'exchange_mark_email',
-      description: 'Mark an email as read/unread, flagged/unflagged, and/or update its importance and categories.',
+      description: 'Mark one or more emails (up to 50) as read/unread, flagged/unflagged, and/or update importance and categories.',
       parameters: {
-        email_id: { type: 'string', required: true, description: 'Email ID to update.' },
+        email_id: { type: 'string', description: 'Single email ID to update (mutually exclusive with email_ids).' },
+        email_ids: { type: 'array', items: { type: 'string' }, description: 'Batch email IDs (1-50, mutually exclusive with email_id).' },
         is_read: { type: 'boolean', description: 'Set read status.' },
         is_flagged: { type: 'boolean', description: 'Set flag/star status.' },
         importance: { type: 'string', enum: ['low', 'normal', 'high'], description: 'Set email importance level.' },
@@ -957,6 +992,7 @@ export function createExchangeTools({
           additionalProperties: false,
           properties: {
             updated: { type: 'boolean', required: true },
+            ...BATCH_RESULT_PROPERTIES,
           },
         },
         render: renderJson,
@@ -964,7 +1000,7 @@ export function createExchangeTools({
       async execute(args, exec) {
         return runAudited({
           action: 'mark_email',
-          emailId: args.email_id,
+          emailId: resolveAuditedEmailId(args),
           summary: {
             isRead: args.is_read,
             isFlagged: args.is_flagged,
@@ -972,14 +1008,22 @@ export function createExchangeTools({
             ...(Array.isArray(args.categories) ? { categories: args.categories } : {}),
           },
           signal: exec.signal,
-          async handler({ state, getClient }) {
+          async handler({ state, getClient, setAuditMeta, setActivitySummary }) {
             if (state.access.emergencyLock) {
               throw new ExchangeError(ERROR_CODES.PERM_001, '邮箱访问已处于紧急锁定状态，Agent 无权标记邮件', {
                 reason: 'emergency_lock',
               })
             }
             const ewsClient = await getClient()
-            return markEmail({ ewsClient, state, args, signal: exec.signal })
+            const res = await markEmail({ ewsClient, state, args, signal: exec.signal })
+            if (typeof res.count === 'number') {
+              setAuditMeta({ count: res.count })
+              setActivitySummary({
+                batchCount: res.count,
+                failedCount: Array.isArray(res.failed) ? res.failed.length : 0,
+              })
+            }
+            return res
           },
         })
       },
@@ -987,9 +1031,10 @@ export function createExchangeTools({
 
     defineTool({
       name: 'exchange_delete_email',
-      description: 'Move an email to Deleted Items (recoverable). Permanent deletion (permanent=true) is unconditionally denied.',
+      description: 'Move one or more emails (up to 50) to Deleted Items (recoverable). Permanent deletion (permanent=true) is unconditionally denied.',
       parameters: {
-        email_id: { type: 'string', required: true, description: 'Email ID to delete.' },
+        email_id: { type: 'string', description: 'Single email ID to delete (mutually exclusive with email_ids).' },
+        email_ids: { type: 'array', items: { type: 'string' }, description: 'Batch email IDs (1-50, mutually exclusive with email_id).' },
         permanent: { type: 'boolean', default: false, description: 'Always rejected when true; only recoverable deletion is allowed.' },
       },
       output: {
@@ -998,6 +1043,7 @@ export function createExchangeTools({
           additionalProperties: false,
           properties: {
             deleted: { type: 'boolean', required: true },
+            ...BATCH_RESULT_PROPERTIES,
           },
         },
         render: renderJson,
@@ -1005,15 +1051,18 @@ export function createExchangeTools({
       async execute(args, exec) {
         return runAudited({
           action: 'delete_email',
-          emailId: args.email_id,
+          emailId: resolveAuditedEmailId(args),
           summary: { permanentAttempt: args.permanent === true },
           signal: exec.signal,
-          async handler({ state, getClient }) {
+          async handler({ state, getClient, setAuditMeta, setActivitySummary }) {
             if (args.permanent === true) {
               throw new ExchangeError(
                 ERROR_CODES.PERM_001,
                 '不允许永久删除邮件，仅支持移至「已删除项目」以保留可恢复性',
-                { email_id: args.email_id, permanent: true },
+                {
+                  ...(typeof args.email_id === 'string' && args.email_id.trim() ? { email_id: args.email_id.trim() } : {}),
+                  permanent: true,
+                },
               )
             }
             if (state.access.emergencyLock) {
@@ -1022,7 +1071,15 @@ export function createExchangeTools({
               })
             }
             const ewsClient = await getClient()
-            return deleteEmail({ ewsClient, state, args, signal: exec.signal })
+            const res = await deleteEmail({ ewsClient, state, args, signal: exec.signal })
+            if (typeof res.count === 'number') {
+              setAuditMeta({ count: res.count })
+              setActivitySummary({
+                batchCount: res.count,
+                failedCount: Array.isArray(res.failed) ? res.failed.length : 0,
+              })
+            }
+            return res
           },
         })
       },

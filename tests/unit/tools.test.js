@@ -237,6 +237,22 @@ test('createExchangeTools defines all 15 tools with valid DSH defineTool schemas
       () => byName.get('exchange_delete_email').execute({ email_id: 'email-1', permanent: true }, exec),
       (err) => err instanceof ExchangeError && err.code === ERROR_CODES.PERM_001,
     )
+    await assert.rejects(
+      () => byName.get('exchange_delete_email').execute({ email_ids: ['email-1'], permanent: true }, exec),
+      (err) => err instanceof ExchangeError && err.code === ERROR_CODES.PERM_001,
+    )
+
+    // Verify batch email_ids through defineTool wrappers
+    const batchMarkToolRes = await byName.get('exchange_mark_email').execute(
+      { email_ids: ['email-1'], is_read: true, categories: ['Batch'] },
+      exec,
+    )
+    assert.deepEqual(batchMarkToolRes, {
+      updated: true,
+      count: 1,
+      succeeded_ids: ['email-1'],
+      failed: [],
+    })
 
     // Verify AbortError propagates raw without wrapping (Review Focus #5)
     const ac = new AbortController()

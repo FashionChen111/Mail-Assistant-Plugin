@@ -5,6 +5,7 @@ import { ToolArgsError } from '@deepseek-ai/dsh-tools'
 import { ERROR_CODES, ExchangeError, isAbortError, throwIfAborted } from '../errors.js'
 import { assertFolderAllowed, isFolderAllowed } from '../security/permissions.js'
 import { fetchMailFolders, folderMapById } from './folders.js'
+import { validateCategories, validateImportance } from './mutate.js'
 
 export const MAX_DRAFT_ATTACHMENTS = 10
 const DEFAULT_MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
@@ -247,6 +248,8 @@ export async function saveDraft({ ewsClient, state, limits, args = {}, signal })
     throw new ToolArgsError(['body_text 必须为字符串'])
   }
 
+  const importance = args.importance !== undefined ? validateImportance(args.importance) : undefined
+  const categories = args.categories !== undefined ? validateCategories(args.categories) : undefined
   const attachments = args.attachments !== undefined
     ? await prepareDraftAttachments(args.attachments, buildAttachmentOptions(limits))
     : undefined
@@ -267,6 +270,8 @@ export async function saveDraft({ ewsClient, state, limits, args = {}, signal })
       subject: args.subject.trim(),
       bodyText: args.body_text,
       bodyHtml: typeof args.body_html === 'string' ? args.body_html : undefined,
+      ...(importance !== undefined ? { importance } : {}),
+      ...(categories !== undefined ? { categories } : {}),
       ...(attachments && attachments.length > 0 ? { attachments } : {}),
       ...replyHeaders,
     },
@@ -319,6 +324,8 @@ export async function replyDraft({ ewsClient, state, limits, args = {}, signal }
     }
     payload.subject = args.subject.trim()
   }
+  if (args.importance !== undefined) payload.importance = validateImportance(args.importance)
+  if (args.categories !== undefined) payload.categories = validateCategories(args.categories)
   if (args.attachments !== undefined) {
     const attachments = await prepareDraftAttachments(args.attachments, buildAttachmentOptions(limits))
     if (attachments.length > 0) payload.attachments = attachments
@@ -399,6 +406,8 @@ export async function forwardDraft({ ewsClient, state, limits, args = {}, signal
     }
     payload.subject = args.subject.trim()
   }
+  if (args.importance !== undefined) payload.importance = validateImportance(args.importance)
+  if (args.categories !== undefined) payload.categories = validateCategories(args.categories)
   if (args.attachments !== undefined) {
     const attachments = await prepareDraftAttachments(args.attachments, buildAttachmentOptions(limits))
     if (attachments.length > 0) payload.attachments = attachments
@@ -458,6 +467,8 @@ export async function updateDraft({ ewsClient, state, limits, args = {}, signal 
       await resolveReplyHeaders({ ewsClient, state, inReplyToId: args.in_reply_to, signal }),
     )
   }
+  if (args.importance !== undefined) patch.importance = validateImportance(args.importance)
+  if (args.categories !== undefined) patch.categories = validateCategories(args.categories)
   if (args.add_attachments !== undefined) {
     const addAtts = await prepareDraftAttachments(args.add_attachments, buildAttachmentOptions(limits))
     if (addAtts.length > 0) patch.addAttachments = addAtts

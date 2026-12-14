@@ -74,6 +74,7 @@ function createFakeOutlookEnvironment({
         sendReadReceipt: m.sendReadReceipt ?? false,
         todoFlag: m.todoFlag ?? 'not flagged',
         priority: m.priority ?? 'priority normal',
+        categories: (m.categories ?? []).map((c) => (typeof c === 'string' ? { name: c } : { ...c })),
         hasHtml: m.hasHtml ?? Boolean(m.content),
         subject: m.subject ?? '',
         plainTextContent: m.plainTextContent ?? '',
@@ -114,6 +115,11 @@ function createFakeOutlookEnvironment({
     }
     msgRec.folderId = newFolderId
     if (newFolder) newFolder.messages.push(msgRec)
+  }
+
+  const allCategories = []
+  function makeCategoryProxy(rec) {
+    return { __kind: 'category', __rec: rec, name: () => rec.name }
   }
 
   function makeRecipientProxy(rec, listRef) {
@@ -210,6 +216,7 @@ function createFakeOutlookEnvironment({
       sendReadReceipt: () => msgRec.sendReadReceipt,
       todoFlag: () => msgRec.todoFlag,
       priority: () => msgRec.priority,
+      categories: () => (msgRec.categories ?? []).map(makeCategoryProxy),
       hasHtml: () => Boolean(msgRec.hasHtml),
       subject: () => msgRec.subject,
       plainTextContent: () => {
@@ -273,6 +280,13 @@ function createFakeOutlookEnvironment({
         if (prop === 'isRead') { msgRec.isRead = Boolean(value); return true }
         if (prop === 'sendReadReceipt') { msgRec.sendReadReceipt = Boolean(value); return true }
         if (prop === 'todoFlag') { msgRec.todoFlag = String(value); return true }
+        if (prop === 'priority') { msgRec.priority = String(value); return true }
+        if (prop === 'categories') {
+          msgRec.categories = Array.isArray(value)
+            ? Array.from(value, (c) => c?.__rec ?? { name: String(c?.name?.() ?? c ?? '') })
+            : []
+          return true
+        }
         if (prop === 'account') {
           const nextAccId = value?.__rec?.id ?? value?.id?.()
           if (nextAccId !== undefined) msgRec.accountId = nextAccId
@@ -509,6 +523,12 @@ function createFakeOutlookEnvironment({
     }
 
     const appMessages = makeMessageCollection(() => [...messagesById.values()])
+    const categoriesCollection = () => allCategories.map(makeCategoryProxy)
+    categoriesCollection.push = (spec) => {
+      const rec = { name: String(spec?.__props?.name ?? '') }
+      allCategories.push(rec)
+      return makeCategoryProxy(rec)
+    }
 
     return {
       running: () => running,
@@ -532,6 +552,8 @@ function createFakeOutlookEnvironment({
       mailFolders: appMailFolders,
       messages: appMessages,
       outgoingMessages,
+      categories: categoriesCollection,
+      Category: (props) => ({ __kind: 'category_spec', __props: { ...props } }),
       OutgoingMessage: (props) => ({ __kind: 'outgoing_spec', __props: { ...props } }),
       ToRecipient: (props) => ({ __kind: 'to_spec', __props: { ...props } }),
       CcRecipient: (props) => ({ __kind: 'cc_spec', __props: { ...props } }),
@@ -1484,13 +1506,22 @@ test('drafts, native reply/reply-all, updates, mark, move, recoverable delete, a
   await client.deleteDraft(u2.draftId)
   assert.equal(env.messagesById.get(parsedDraft.messageLocalId).folderId, 204)
 
-  // 7. markItem marks read without sending read receipt + toggles todoFlag
-  await client.markItem(inboxMsgId, { isRead: true, isFlagged: true })
+  // 7. markItem marks read without sending read receipt + toggles todoFlag + sets/clears categories & importance
+  await client.markItem(inboxMsgId, { isRead: true, isFlagged: true, importance: 'high', categories: ['Widevine', 'Urgent'] })
   assert.equal(env.messagesById.get(1001).isRead, true)
   assert.equal(env.messagesById.get(1001).sendReadReceipt, false)
   assert.equal(env.messagesById.get(1001).todoFlag, 'not completed')
-  await client.markItem(inboxMsgId, { isFlagged: false })
+  assert.equal(env.messagesById.get(1001).priority, 'priority high')
+  assert.deepEqual(env.messagesById.get(1001).categories.map((c) => c.name), ['Widevine', 'Urgent'])
+
+  const detailWithCats = await client.getItem(inboxMsgId)
+  assert.deepEqual(detailWithCats.categories, ['Widevine', 'Urgent'])
+  assert.equal(detailWithCats.importance, 'high')
+
+  await client.markItem(inboxMsgId, { isFlagged: false, categories: [], importance: 'low' })
   assert.equal(env.messagesById.get(1001).todoFlag, 'not flagged')
+  assert.equal(env.messagesById.get(1001).priority, 'priority low')
+  assert.deepEqual(env.messagesById.get(1001).categories, [])
 
   // 8. deleteItem rejects messages ALREADY in Deleted Items or its subfolder with PERM_001!
   const inTrashId = encodeMessageId({ accountId: 2, folderLocalId: 204, messageLocalId: 1006, exchangeId: 'EX-1006-TRASH' })
@@ -1628,8 +1659,12 @@ test('all 15 exchange_* tools AND runLocalBackup execute end-to-end through crea
       to: ['support@apple.com'],
       subject: 'Outlook Mode Draft',
       body_text: 'Draft body',
+      importance: 'high',
+      categories: ['Cert'],
     }, exec)
     assert.ok(savedDraft.draft_id.startsWith('ol:m:v1:'))
+    const draftDetail = await byName.get('exchange_read_email').execute({ email_id: savedDraft.draft_id, mark_as_read: false }, exec)
+    assert.deepEqual(draftDetail.categories, ['Cert'])
 
     // 7. exchange_reply_draft
     const replyDraftRes = await byName.get('exchange_reply_draft').execute({

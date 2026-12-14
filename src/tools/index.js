@@ -56,6 +56,7 @@ const EMAIL_SUMMARY_SCHEMA = {
     received_time: { type: 'string', required: true },
     is_read: { type: 'boolean', required: true },
     has_attachments: { type: 'boolean', required: true },
+    categories: { type: 'array', items: { type: 'string' }, required: true },
     folder: { type: 'string', required: true },
   },
 }
@@ -91,6 +92,7 @@ const EMAIL_DETAIL_SCHEMA = {
     received_time: { type: 'string', required: true },
     is_read: { type: 'boolean', required: true },
     has_attachments: { type: 'boolean', required: true },
+    categories: { type: 'array', items: { type: 'string' }, required: true },
     attachments: { type: 'array', items: ATTACHMENT_SCHEMA, required: true },
     folder: { type: 'string', required: true },
   },
@@ -485,6 +487,8 @@ export function createExchangeTools({
         body_text: { type: 'string', required: true, description: 'Plain-text email body.' },
         body_html: { type: 'string', description: 'Optional HTML email body.' },
         in_reply_to: { type: 'string', description: 'Optional email ID being replied to for In-Reply-To/References headers (EWS only; Local Outlook cannot write read-only headers—use exchange_reply_draft for threaded replies).' },
+        importance: { type: 'string', enum: ['low', 'normal', 'high'], description: 'Optional draft importance level.' },
+        categories: { type: 'array', items: { type: 'string' }, description: 'Optional category labels to assign to the draft.' },
         attachments: { type: 'array', items: { type: 'string' }, description: 'Optional local file paths to attach to the draft (max 10 files, max 25 MiB total).' },
       },
       output: {
@@ -538,6 +542,8 @@ export function createExchangeTools({
         cc: { type: 'array', items: { type: 'string' }, description: 'Optional override for Cc recipients (pass [] to clear Cc; if omitted, inherits default reply Cc).' },
         bcc: { type: 'array', items: { type: 'string' }, description: 'Optional Bcc recipients.' },
         subject: { type: 'string', description: 'Optional override for subject. Omit to keep native conversation threading (inherits RE: original subject); overriding subject may split the draft into a separate conversation in macOS Outlook while keeping quoted history.' },
+        importance: { type: 'string', enum: ['low', 'normal', 'high'], description: 'Optional draft importance level.' },
+        categories: { type: 'array', items: { type: 'string' }, description: 'Optional category labels to assign to the draft.' },
         attachments: { type: 'array', items: { type: 'string' }, description: 'Optional local file paths to attach to the reply draft (max 10 files, max 25 MiB total).' },
       },
       output: {
@@ -593,6 +599,8 @@ export function createExchangeTools({
         subject: { type: 'string', description: 'Optional subject override (defaults to FW: original subject).' },
         body_text: { type: 'string', description: 'Optional plain-text intro note prepended above the forwarded message.' },
         body_html: { type: 'string', description: 'Optional HTML intro note prepended above the forwarded message (takes precedence over body_text when non-empty).' },
+        importance: { type: 'string', enum: ['low', 'normal', 'high'], description: 'Optional draft importance level.' },
+        categories: { type: 'array', items: { type: 'string' }, description: 'Optional category labels to assign to the draft.' },
         attachments: { type: 'array', items: { type: 'string' }, description: 'Optional extra local file paths to attach to the forward draft (max 10 files, max 25 MiB total).' },
       },
       output: {
@@ -647,6 +655,8 @@ export function createExchangeTools({
         body_text: { type: 'string', description: 'Updated plain-text body.' },
         body_html: { type: 'string', description: 'Updated HTML body.' },
         in_reply_to: { type: 'string', description: 'Updated reply target email ID for In-Reply-To/References headers (EWS only; Local Outlook cannot write read-only headers—use exchange_reply_draft for threaded replies).' },
+        importance: { type: 'string', enum: ['low', 'normal', 'high'], description: 'Updated draft importance level.' },
+        categories: { type: 'array', items: { type: 'string' }, description: 'Updated category labels (pass [] to clear).' },
         add_attachments: { type: 'array', items: { type: 'string' }, description: 'Optional local file paths to attach to this draft (max 10 files, max 25 MiB total).' },
         remove_attachment_ids: { type: 'array', items: { type: 'string' }, description: 'Optional attachment IDs to remove from this draft.' },
       },
@@ -658,7 +668,7 @@ export function createExchangeTools({
         }],
       },
       async execute(args, exec) {
-        const updatedFields = ['to', 'cc', 'bcc', 'subject', 'body_text', 'body_html', 'in_reply_to', 'add_attachments', 'remove_attachment_ids']
+        const updatedFields = ['to', 'cc', 'bcc', 'subject', 'body_text', 'body_html', 'in_reply_to', 'importance', 'categories', 'add_attachments', 'remove_attachment_ids']
           .filter((k) => args[k] !== undefined)
         return runAudited({
           action: 'update_draft',
@@ -933,11 +943,13 @@ export function createExchangeTools({
 
     defineTool({
       name: 'exchange_mark_email',
-      description: 'Mark an email as read/unread and/or flagged/unflagged.',
+      description: 'Mark an email as read/unread, flagged/unflagged, and/or update its importance and categories.',
       parameters: {
         email_id: { type: 'string', required: true, description: 'Email ID to update.' },
         is_read: { type: 'boolean', description: 'Set read status.' },
         is_flagged: { type: 'boolean', description: 'Set flag/star status.' },
+        importance: { type: 'string', enum: ['low', 'normal', 'high'], description: 'Set email importance level.' },
+        categories: { type: 'array', items: { type: 'string' }, description: 'Set category labels (pass [] to clear all categories).' },
       },
       output: {
         schema: {
@@ -953,7 +965,12 @@ export function createExchangeTools({
         return runAudited({
           action: 'mark_email',
           emailId: args.email_id,
-          summary: { isRead: args.is_read, isFlagged: args.is_flagged },
+          summary: {
+            isRead: args.is_read,
+            isFlagged: args.is_flagged,
+            ...(typeof args.importance === 'string' ? { importance: args.importance } : {}),
+            ...(Array.isArray(args.categories) ? { categories: args.categories } : {}),
+          },
           signal: exec.signal,
           async handler({ state, getClient }) {
             if (state.access.emergencyLock) {

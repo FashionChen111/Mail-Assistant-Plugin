@@ -107,6 +107,7 @@ function mapRawSummary(raw) {
     isDraft: Boolean(raw.isDraft),
     isFlagged: Boolean(raw.isFlagged),
     importance: raw.importance === 'high' || raw.importance === 'low' ? raw.importance : 'normal',
+    categories: Array.isArray(raw.categories) ? raw.categories.map((c) => String(c)).filter(Boolean) : [],
     hasAttachments: Boolean(raw.hasAttachments),
   }
 }
@@ -645,6 +646,8 @@ export function createOutlookClient(options = {}) {
         to: Array.isArray(payload.to) ? payload.to.map(parseEmailAddressInput) : [],
         cc: Array.isArray(payload.cc) ? payload.cc.map(parseEmailAddressInput) : [],
         bcc: Array.isArray(payload.bcc) ? payload.bcc.map(parseEmailAddressInput) : [],
+        ...(payload.importance !== undefined ? { importance: payload.importance } : {}),
+        ...(Array.isArray(payload.categories) ? { categories: payload.categories } : {}),
         ...(Array.isArray(payload.attachments) && payload.attachments.length > 0
           ? { attachmentPaths: payload.attachments.map((a) => String(a?.filePath ?? '')).filter(Boolean) }
           : {}),
@@ -701,6 +704,8 @@ export function createOutlookClient(options = {}) {
       if (payload.to !== undefined) wire.to = payload.to.map(parseEmailAddressInput)
       if (payload.cc !== undefined) wire.cc = payload.cc.map(parseEmailAddressInput)
       if (payload.bcc !== undefined) wire.bcc = payload.bcc.map(parseEmailAddressInput)
+      if (payload.importance !== undefined) wire.importance = payload.importance
+      if (Array.isArray(payload.categories)) wire.categories = payload.categories
       if (Array.isArray(payload.attachments) && payload.attachments.length > 0) {
         wire.attachmentPaths = payload.attachments.map((a) => String(a?.filePath ?? '')).filter(Boolean)
       }
@@ -763,6 +768,8 @@ export function createOutlookClient(options = {}) {
       if (payload.subject !== undefined) wire.subject = String(payload.subject)
       if (payload.cc !== undefined) wire.cc = payload.cc.map(parseEmailAddressInput)
       if (payload.bcc !== undefined) wire.bcc = payload.bcc.map(parseEmailAddressInput)
+      if (payload.importance !== undefined) wire.importance = payload.importance
+      if (Array.isArray(payload.categories)) wire.categories = payload.categories
       if (Array.isArray(payload.attachments) && payload.attachments.length > 0) {
         wire.attachmentPaths = payload.attachments.map((a) => String(a?.filePath ?? '')).filter(Boolean)
       }
@@ -814,6 +821,8 @@ export function createOutlookClient(options = {}) {
         wirePatch.plainText = String(patch.bodyText)
         wirePatch.fallbackHtml = plainTextToHtml(patch.bodyText)
       }
+      if (patch.importance !== undefined) wirePatch.importance = patch.importance
+      if (Array.isArray(patch.categories)) wirePatch.categories = patch.categories
       if (Array.isArray(patch.addAttachments) && patch.addAttachments.length > 0) {
         wirePatch.addAttachmentPaths = patch.addAttachments.map((a) => String(a?.filePath ?? '')).filter(Boolean)
       }
@@ -934,7 +943,7 @@ export function createOutlookClient(options = {}) {
       return { moved: true }
     },
 
-    async markItem(emailId, { isRead, isFlagged } = {}, signal) {
+    async markItem(emailId, { isRead, isFlagged, categories, importance } = {}, signal) {
       assertNotEmergencyLocked()
       throwIfAborted(signal)
       const tree = await getFolderTree(signal)
@@ -949,6 +958,8 @@ export function createOutlookClient(options = {}) {
         expectedExchangeIdHash: parsedMsg.exchangeIdHash,
         ...(typeof isRead === 'boolean' ? { isRead } : {}),
         ...(typeof isFlagged === 'boolean' ? { isFlagged } : {}),
+        ...(importance !== undefined ? { importance } : {}),
+        ...(Array.isArray(categories) ? { categories } : {}),
         ...perms,
       }
 

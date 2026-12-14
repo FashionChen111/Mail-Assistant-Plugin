@@ -376,3 +376,66 @@ test('searchEmails across all permitted folders ("*"/omitted) obeys ACLs, emerge
   assert.equal(queriedFolders.includes('f-hr'), false)
   assert.ok(queriedFolders.includes('f-inbox') && queriedFolders.includes('f-wv'))
 })
+
+test('searchEmails, listRecentEmails, and readEmail normalize and expose email categories', async () => {
+  const ewsClient = {
+    async findFolders() { return RAW_FOLDERS },
+    async findItems() {
+      return {
+        total: 2,
+        items: [
+          {
+            id: 'cat-1',
+            parentFolderId: 'f-inbox',
+            from: 'a@x.com',
+            subject: 'Tagged',
+            bodyText: 'hello',
+            receivedTime: '2026-11-25T10:00:00.000Z',
+            isRead: false,
+            hasAttachments: false,
+            categories: ['Urgent', 'Widevine'],
+          },
+          {
+            id: 'cat-2',
+            parentFolderId: 'f-inbox',
+            from: 'b@x.com',
+            subject: 'Untagged',
+            bodyText: 'world',
+            receivedTime: '2026-11-24T10:00:00.000Z',
+            isRead: true,
+            hasAttachments: false,
+          },
+        ],
+      }
+    },
+    async getItem() {
+      return {
+        id: 'cat-1',
+        parentFolderId: 'f-inbox',
+        from: 'a@x.com',
+        to: ['me@x.com'],
+        cc: [],
+        subject: 'Tagged',
+        bodyText: 'hello',
+        bodyHtml: null,
+        receivedTime: '2026-11-25T10:00:00.000Z',
+        isRead: false,
+        hasAttachments: false,
+        categories: ['Urgent', 'Widevine'],
+      }
+    },
+  }
+  const state = { access: { mode: 'whitelist', folders: ['收件箱'], emergencyLock: false } }
+  const limits = { maxSearchResults: 10, maxBodyChars: 20000 }
+
+  const s = await searchEmails({ ewsClient, state, limits, args: { folder: '收件箱' } })
+  assert.deepEqual(s.emails[0].categories, ['Urgent', 'Widevine'])
+  assert.deepEqual(s.emails[1].categories, [])
+
+  const r = await listRecentEmails({ ewsClient, state, limits, args: { days: 7 } })
+  assert.deepEqual(r.emails[0].categories, ['Urgent', 'Widevine'])
+  assert.deepEqual(r.emails[1].categories, [])
+
+  const d = await readEmail({ ewsClient, state, limits, args: { email_id: 'cat-1' } })
+  assert.deepEqual(d.categories, ['Urgent', 'Widevine'])
+})

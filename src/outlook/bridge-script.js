@@ -187,6 +187,66 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
     return 'normal';
   }
 
+  function readMessageCategories(msg) {
+    var cats = safeArray(function () { return msg.categories(); });
+    var out = [];
+    for (var i = 0; i < cats.length; i++) {
+      var name = safeStr(function () { return cats[i].name(); }, '').trim();
+      if (name) out.push(name);
+    }
+    return out;
+  }
+
+  function applyOutlookPriority(msg, imp) {
+    if (imp === 'high') {
+      msg.priority = 'priority high';
+    } else if (imp === 'low') {
+      msg.priority = 'priority low';
+    } else if (imp === 'normal') {
+      msg.priority = 'priority normal';
+    }
+  }
+
+  function applyOutlookCategories(app, msg, names) {
+    if (!Array.isArray(names)) return;
+    if (names.length === 0) {
+      msg.categories = [];
+      return;
+    }
+    var existing = safeArray(function () { return app.categories(); });
+    var byLower = {};
+    for (var i = 0; i < existing.length; i++) {
+      var cName = safeStr(function () { return existing[i].name(); }, '').trim();
+      if (cName) byLower[cName.toLowerCase()] = existing[i];
+    }
+    var createdAny = false;
+    for (var j = 0; j < names.length; j++) {
+      var targetName = String(names[j] || '').trim();
+      if (!targetName) continue;
+      var lower = targetName.toLowerCase();
+      if (!byLower[lower]) {
+        app.categories.push(app.Category({ name: targetName }));
+        createdAny = true;
+      }
+    }
+    if (createdAny) {
+      existing = safeArray(function () { return app.categories(); });
+      byLower = {};
+      for (var k = 0; k < existing.length; k++) {
+        var cName2 = safeStr(function () { return existing[k].name(); }, '').trim();
+        if (cName2) byLower[cName2.toLowerCase()] = existing[k];
+      }
+    }
+    var resolved = [];
+    for (var n = 0; n < names.length; n++) {
+      var tName = String(names[n] || '').trim();
+      if (!tName) continue;
+      var found = byLower[tName.toLowerCase()];
+      if (found) resolved.push(found);
+    }
+    msg.categories = resolved;
+  }
+
   function isFlaggedStatus(raw) {
     var s = String(raw === undefined || raw === null ? '' : raw).trim().toLowerCase();
     return s === 'not completed' || s === 'flnc' || raw === 1;
@@ -664,6 +724,7 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
       isDraft: isDraftMessage(msg, liveFolderId, draftsLocalId),
       isFlagged: isFlaggedStatus(safe(function () { return msg.todoFlag(); }, '')),
       importance: normalizePriority(safe(function () { return msg.priority(); }, '')),
+      categories: readMessageCategories(msg),
       hasAttachments: atts.length > 0,
       messageId: hdr.messageId,
       references: hdr.references,
@@ -1142,6 +1203,7 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
         isDraft: isDraftMessage(msgRef, folderLocalId, draftsLocalId),
         isFlagged: isFlaggedStatus(safe(function () { return msgRef.todoFlag(); }, '')),
         importance: sel.importance,
+        categories: readMessageCategories(msgRef),
         hasAttachments: hasAtt
       });
     }
@@ -2133,6 +2195,12 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
       addRecipients(app, realDraft, 'to', Array.isArray(req.to) ? req.to : []);
       addRecipients(app, realDraft, 'cc', Array.isArray(req.cc) ? req.cc : []);
       addRecipients(app, realDraft, 'bcc', Array.isArray(req.bcc) ? req.bcc : []);
+      if (req.importance !== undefined) {
+        applyOutlookPriority(realDraft, req.importance);
+      }
+      if (Array.isArray(req.categories)) {
+        applyOutlookCategories(app, realDraft, req.categories);
+      }
     } catch (recErr) {
       if (recErr && recErr.__bridgeCode) throw recErr;
       if (isHardRefusalOsaError(recErr)) throw recErr;
@@ -2250,6 +2318,12 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
         clearRecipients(app, safeArray(function () { return draft.bccRecipients(); }));
         addRecipients(app, draft, 'bcc', req.bcc);
       }
+      if (req.importance !== undefined) {
+        applyOutlookPriority(draft, req.importance);
+      }
+      if (Array.isArray(req.categories)) {
+        applyOutlookCategories(app, draft, req.categories);
+      }
     } catch (ovErr) {
       if (ovErr && ovErr.__bridgeCode) throw ovErr;
       if (isHardRefusalOsaError(ovErr)) throw ovErr;
@@ -2366,6 +2440,12 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
         clearRecipients(app, safeArray(function () { return draft.bccRecipients(); }));
         addRecipients(app, draft, 'bcc', req.bcc);
       }
+      if (req.importance !== undefined) {
+        applyOutlookPriority(draft, req.importance);
+      }
+      if (Array.isArray(req.categories)) {
+        applyOutlookCategories(app, draft, req.categories);
+      }
     } catch (ovErr) {
       if (ovErr && ovErr.__bridgeCode) throw ovErr;
       if (isHardRefusalOsaError(ovErr)) throw ovErr;
@@ -2452,6 +2532,12 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
     }
     if (Array.isArray(patch.addAttachmentPaths) && patch.addAttachmentPaths.length > 0) {
       attachFilesToDraft(app, loc.msg, patch.addAttachmentPaths);
+    }
+    if (patch.importance !== undefined) {
+      applyOutlookPriority(loc.msg, patch.importance);
+    }
+    if (Array.isArray(patch.categories)) {
+      applyOutlookCategories(app, loc.msg, patch.categories);
     }
 
     return {
@@ -2632,6 +2718,12 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
     }
     if (typeof req.isFlagged === 'boolean') {
       loc.msg.todoFlag = req.isFlagged ? 'not completed' : 'not flagged';
+    }
+    if (req.importance !== undefined) {
+      applyOutlookPriority(loc.msg, req.importance);
+    }
+    if (Array.isArray(req.categories)) {
+      applyOutlookCategories(app, loc.msg, req.categories);
     }
     return { updated: true };
   }

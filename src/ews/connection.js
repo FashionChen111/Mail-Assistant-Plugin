@@ -309,6 +309,32 @@ function normalizeImportance(raw) {
   return 'normal'
 }
 
+function extractCategories(item) {
+  const rawList = safeProp(() => item?.Categories?.items, null)
+    ?? safeProp(() => item?.Categories?.Items, null)
+    ?? (Array.isArray(item?.Categories) ? item.Categories : [])
+  if (!Array.isArray(rawList)) return []
+  return rawList.map((c) => String(c ?? '').trim()).filter(Boolean)
+}
+
+function applyEwsImportance(msg, imp) {
+  if (imp === 'high') msg.Importance = ews.Importance.High
+  else if (imp === 'low') msg.Importance = ews.Importance.Low
+  else if (imp === 'normal') msg.Importance = ews.Importance.Normal
+}
+
+function applyEwsCategories(msg, categories) {
+  if (!Array.isArray(categories)) return
+  if (typeof msg.Categories?.Clear === 'function') {
+    msg.Categories.Clear()
+    for (const c of categories) msg.Categories.Add(escapeXmlText(c))
+  } else {
+    const sl = new ews.StringList()
+    for (const c of categories) sl.Add(escapeXmlText(c))
+    msg.Categories = sl
+  }
+}
+
 function safeProp(getter, fallback = undefined) {
   try {
     const val = getter()
@@ -346,6 +372,7 @@ function mapRawItemSummary(item) {
     isDraft: Boolean(safeProp(() => item?.IsDraft, false)),
     isFlagged: safeProp(() => item?.Flag?.FlagStatus, null) === ews.ItemFlagStatus.Flagged,
     importance: normalizeImportance(safeProp(() => item?.Importance, null)),
+    categories: extractCategories(item),
     hasAttachments: Boolean(safeProp(() => item?.HasAttachments, false)),
   }
 }
@@ -572,6 +599,7 @@ function buildDetailPropertySet() {
     ews.ItemSchema.InReplyTo,
     ews.ItemSchema.Flag,
     ews.ItemSchema.Importance,
+    ews.ItemSchema.Categories,
     ews.ItemSchema.IsDraft,
     ews.ItemSchema.DateTimeReceived,
     ews.ItemSchema.DateTimeSent,
@@ -660,6 +688,7 @@ export function createEwsClient(options = {}) {
           ews.ItemSchema.ParentFolderId,
           ews.ItemSchema.ConversationId,
           ews.ItemSchema.Importance,
+          ews.ItemSchema.Categories,
           ews.ItemSchema.IsDraft,
           ews.ItemSchema.DisplayTo,
           ews.EmailMessageSchema.From,
@@ -904,6 +933,12 @@ export function createEwsClient(options = {}) {
         if (payload.referencesHeader) {
           msg.References = escapeXmlText(payload.referencesHeader)
         }
+        if (payload.importance !== undefined) {
+          applyEwsImportance(msg, payload.importance)
+        }
+        if (payload.categories !== undefined) {
+          applyEwsCategories(msg, payload.categories)
+        }
         for (const att of payload.attachments ?? []) {
           msg.Attachments.AddFileAttachment(escapeXmlText(att.name), att.base64Content)
         }
@@ -956,6 +991,8 @@ export function createEwsClient(options = {}) {
         payload.cc !== undefined ||
         payload.bcc !== undefined ||
         payload.subject !== undefined ||
+        payload.importance !== undefined ||
+        payload.categories !== undefined ||
         (Array.isArray(payload.attachments) && payload.attachments.length > 0)
 
       const draftPropSet = new ews.PropertySet(ews.BasePropertySet.IdOnly, [
@@ -1005,6 +1042,14 @@ export function createEwsClient(options = {}) {
                 draft.BccRecipients.Clear()
                 dirty = true
               }
+            }
+            if (payload.importance !== undefined) {
+              applyEwsImportance(draft, payload.importance)
+              dirty = true
+            }
+            if (payload.categories !== undefined) {
+              applyEwsCategories(draft, payload.categories)
+              dirty = true
             }
             for (const att of payload.attachments ?? []) {
               draft.Attachments.AddFileAttachment(escapeXmlText(att.name), att.base64Content)
@@ -1088,6 +1133,8 @@ export function createEwsClient(options = {}) {
       const { draftId, savedTime, fallbackSubject } = createdMeta
       const hasPostSaveUpdates =
         payload.subject !== undefined ||
+        payload.importance !== undefined ||
+        payload.categories !== undefined ||
         (Array.isArray(payload.attachments) && payload.attachments.length > 0)
 
       const draftPropSet = new ews.PropertySet(ews.BasePropertySet.IdOnly, [
@@ -1110,6 +1157,14 @@ export function createEwsClient(options = {}) {
             let dirty = false
             if (payload.subject !== undefined) {
               draft.Subject = escapeXmlText(payload.subject)
+              dirty = true
+            }
+            if (payload.importance !== undefined) {
+              applyEwsImportance(draft, payload.importance)
+              dirty = true
+            }
+            if (payload.categories !== undefined) {
+              applyEwsCategories(draft, payload.categories)
               dirty = true
             }
             for (const att of payload.attachments ?? []) {
@@ -1185,6 +1240,12 @@ export function createEwsClient(options = {}) {
         if (patch.referencesHeader) {
           msg.References = escapeXmlText(patch.referencesHeader)
         }
+        if (patch.importance !== undefined) {
+          applyEwsImportance(msg, patch.importance)
+        }
+        if (patch.categories !== undefined) {
+          applyEwsCategories(msg, patch.categories)
+        }
         if (Array.isArray(patch.removeAttachmentIds) && patch.removeAttachmentIds.length > 0) {
           const items = msg?.Attachments?.Items ?? []
           for (const attId of patch.removeAttachmentIds) {
@@ -1228,7 +1289,7 @@ export function createEwsClient(options = {}) {
       }, signal)
     },
 
-    async markItem(emailId, { isRead, isFlagged }, signal) {
+    async markItem(emailId, { isRead, isFlagged, categories, importance }, signal) {
       return run(async () => {
         const msg = await ews.EmailMessage.Bind(service, new ews.ItemId(emailId))
         if (typeof isRead === 'boolean') {
@@ -1238,6 +1299,12 @@ export function createEwsClient(options = {}) {
           const flag = safeProp(() => msg.Flag, null) ?? new ews.Flag()
           flag.FlagStatus = isFlagged ? ews.ItemFlagStatus.Flagged : ews.ItemFlagStatus.NotFlagged
           msg.Flag = flag
+        }
+        if (importance !== undefined) {
+          applyEwsImportance(msg, importance)
+        }
+        if (categories !== undefined) {
+          applyEwsCategories(msg, categories)
         }
         await msg.Update(ews.ConflictResolutionMode.AlwaysOverwrite)
         return { updated: true }

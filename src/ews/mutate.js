@@ -3,6 +3,50 @@ import { ERROR_CODES, ExchangeError, throwIfAborted } from '../errors.js'
 import { assertFolderAllowed } from '../security/permissions.js'
 import { fetchMailFolders, folderMapById, resolveFolder } from './folders.js'
 
+const VALID_IMPORTANCE_VALUES = new Set(['low', 'normal', 'high'])
+const MAX_CATEGORIES = 25
+const MAX_CATEGORY_LEN = 64
+
+export function validateImportance(val) {
+  if (typeof val !== 'string') {
+    throw new ToolArgsError(['importance 必须为 low、normal 或 high'])
+  }
+  const clean = val.trim().toLowerCase()
+  if (!VALID_IMPORTANCE_VALUES.has(clean)) {
+    throw new ToolArgsError(['importance 必须为 low、normal 或 high'])
+  }
+  return clean
+}
+
+export function validateCategories(val) {
+  if (!Array.isArray(val)) {
+    throw new ToolArgsError(['categories 必须为字符串数组'])
+  }
+  const out = []
+  const seen = new Set()
+  for (const item of val) {
+    if (typeof item !== 'string') {
+      throw new ToolArgsError(['categories 中的每一项都必须为字符串'])
+    }
+    if (/[\x00-\x1f\x7f]/.test(item)) {
+      throw new ToolArgsError(['categories 名称不能包含控制字符'])
+    }
+    const clean = item.trim()
+    if (!clean) continue
+    if (clean.length > MAX_CATEGORY_LEN) {
+      throw new ToolArgsError([`单个 category 名称长度不能超过 ${MAX_CATEGORY_LEN} 个字符`])
+    }
+    if (!seen.has(clean)) {
+      seen.add(clean)
+      out.push(clean)
+    }
+  }
+  if (out.length > MAX_CATEGORIES) {
+    throw new ToolArgsError([`单次最多设置 ${MAX_CATEGORIES} 个分类标签`])
+  }
+  return out
+}
+
 export async function moveEmail({ ewsClient, state, args = {}, signal }) {
   throwIfAborted(signal)
 
@@ -43,9 +87,13 @@ export async function markEmail({ ewsClient, state, args = {}, signal }) {
   }
   const hasRead = typeof args.is_read === 'boolean'
   const hasFlagged = typeof args.is_flagged === 'boolean'
-  if (!hasRead && !hasFlagged) {
-    throw new ToolArgsError(['is_read 和 is_flagged 至少需要提供一个布尔值'])
+  const hasCategories = args.categories !== undefined
+  const hasImportance = args.importance !== undefined
+  if (!hasRead && !hasFlagged && !hasCategories && !hasImportance) {
+    throw new ToolArgsError(['至少需要提供 is_read、is_flagged、categories 或 importance 中的一项'])
   }
+  const categories = hasCategories ? validateCategories(args.categories) : undefined
+  const importance = hasImportance ? validateImportance(args.importance) : undefined
   if (state.access.emergencyLock === true) {
     throw new ExchangeError(ERROR_CODES.PERM_001, '邮箱访问已处于紧急锁定状态，Agent 无权标记邮件', {
       reason: 'emergency_lock',
@@ -70,6 +118,8 @@ export async function markEmail({ ewsClient, state, args = {}, signal }) {
     {
       ...(hasRead ? { isRead: args.is_read } : {}),
       ...(hasFlagged ? { isFlagged: args.is_flagged } : {}),
+      ...(hasCategories ? { categories } : {}),
+      ...(hasImportance ? { importance } : {}),
     },
     signal,
   )

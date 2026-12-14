@@ -94,6 +94,7 @@ function buildEmailSummary(raw, folderPath) {
     received_time: String(raw.receivedTime ?? raw.received_time ?? ''),
     is_read: Boolean(raw.isRead ?? raw.is_read),
     has_attachments: Boolean(raw.hasAttachments ?? raw.has_attachments),
+    categories: Array.isArray(raw.categories) ? raw.categories.map((c) => String(c)).filter(Boolean) : [],
     folder: folderPath,
   }
 }
@@ -132,6 +133,7 @@ export function formatEmailDetail(raw, folderPath, maxBodyChars = 20000) {
     received_time: String(raw.receivedTime ?? raw.received_time ?? ''),
     is_read: Boolean(raw.isRead ?? raw.is_read),
     has_attachments: attachments.length > 0 || Boolean(raw.hasAttachments ?? raw.has_attachments),
+    categories: Array.isArray(raw.categories) ? raw.categories.map((c) => String(c)).filter(Boolean) : [],
     attachments,
     folder: folderPath,
   }

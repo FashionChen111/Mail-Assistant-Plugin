@@ -41,6 +41,7 @@ const SUMMARY_STRING_KEYS = new Set([
   'fileName',
   'targetFolder',
   'receivedTime',
+  'importance',
 ])
 
 const SUMMARY_BOOLEAN_KEYS = new Set([
@@ -86,6 +87,7 @@ const SUMMARY_ARRAY_KEYS = new Set([
   'issueKeys',
   'sampleSubjects',
   'sampleTitles',
+  'categories',
 ])
 
 // Shared per-path write queue so logger instances (tools + routes) serialize cleanly.

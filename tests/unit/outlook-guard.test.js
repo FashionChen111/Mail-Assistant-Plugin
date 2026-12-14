@@ -486,9 +486,13 @@ function buildMarkApp({
   const state = {
     isRead: isReadInitial,
     todoFlag: 'not flagged',
+    priority: 'priority normal',
+    categories: [],
     sendReadReceipt: true,
     ops: [],
   }
+  const categoriesStore = []
+  const makeCatProxy = (rec) => ({ __kind: 'category', __rec: rec, name: () => rec.name })
 
   const inboxFolder = { id: () => 201, account: () => accObj, messages: { byId: (id) => (folderId === 201 && Number(id) === 1001 ? msgProxy : null) } }
   const draftsFolder = { id: () => 202, account: () => accObj, messages: { byId: (id) => (folderId === 202 && Number(id) === 1001 ? msgProxy : null) } }
@@ -517,6 +521,8 @@ function buildMarkApp({
     exchangeId: () => 'EX-1001',
     isRead: () => state.isRead,
     isReadReceiptRequested: readReceiptRequested,
+    priority: () => state.priority,
+    categories: () => state.categories.map(makeCatProxy),
   }
   if (sendReadReceiptGetter) {
     baseMsg.sendReadReceipt = () => sendReadReceiptGetter(state)
@@ -542,10 +548,27 @@ function buildMarkApp({
         state.todoFlag = String(value)
         return true
       }
+      if (prop === 'priority') {
+        state.ops.push(`set:priority=${value}`)
+        state.priority = String(value)
+        return true
+      }
+      if (prop === 'categories') {
+        state.ops.push(`set:categories=${Array.isArray(value) ? value.map((c) => c.__rec?.name ?? c.name?.()).join(',') : ''}`)
+        state.categories = Array.isArray(value) ? value.map((c) => c.__rec ?? { name: String(c) }) : []
+        return true
+      }
       target[prop] = value
       return true
     },
   })
+
+  const categoriesCollection = () => categoriesStore.map(makeCatProxy)
+  categoriesCollection.push = (spec) => {
+    const rec = { name: String(spec?.__props?.name ?? '') }
+    categoriesStore.push(rec)
+    return makeCatProxy(rec)
+  }
 
   return {
     state,
@@ -554,6 +577,8 @@ function buildMarkApp({
       exchangeAccounts: () => [accObj],
       mailFolders: { byId: mailFolders.byId },
       messages: { byId: (id) => (Number(id) === 1001 ? msgProxy : null) },
+      categories: categoriesCollection,
+      Category: (props) => ({ __kind: 'category_spec', __props: { ...props } }),
     },
   }
 }
@@ -567,7 +592,7 @@ test('handleMarkItem never marks read when disabling requested read receipt fail
     allowedFolderLocalIds: [201, 202, 203],
   }
 
-  // 1. Requested read receipt + sendReadReceipt=false throws -> MUST abort, must NOT set isRead or todoFlag
+  // 1. Requested read receipt + sendReadReceipt=false throws -> MUST abort, must NOT set isRead, todoFlag, priority, or categories
   const failSet = buildMarkApp({
     readReceiptRequested: () => true,
     sendReadReceiptSetter() {
@@ -575,11 +600,13 @@ test('handleMarkItem never marks read when disabling requested read receipt fail
     },
   })
   assert.throws(
-    () => runBridgeMapped({ ...baseReq, isRead: true, isFlagged: true }, failSet.app),
+    () => runBridgeMapped({ ...baseReq, isRead: true, isFlagged: true, importance: 'high', categories: ['Urgent'] }, failSet.app),
     (err) => err instanceof ExchangeError,
   )
   assert.equal(failSet.state.isRead, false)
   assert.equal(failSet.state.todoFlag, 'not flagged')
+  assert.equal(failSet.state.priority, 'priority normal')
+  assert.deepEqual(failSet.state.categories, [])
 
   // 2. Requested read receipt + setter silently fails (readback still true) -> MUST abort without marking read
   const stickyReceipt = buildMarkApp({

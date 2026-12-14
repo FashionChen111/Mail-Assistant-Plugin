@@ -663,3 +663,82 @@ test('forwardDraft validates inputs, enforces emergency lock and folder ACL, rej
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+test('markEmail and draft operations validate and pass categories and importance cleanly', async () => {
+  const markCalls = []
+  const draftCalls = []
+  const ewsClient = {
+    async findFolders() { return RAW_FOLDERS },
+    async getItem(id) {
+      return { id, parentFolderId: 'f-inbox', isDraft: false, messageId: '<m@c>', references: [] }
+    },
+    async markItem(id, flags) { markCalls.push({ id, flags }); return { updated: true } },
+    async saveDraft(payload) { draftCalls.push({ op: 'save', payload }); return { draftId: 'd-1', savedTime: '2026-12-14T00:00:00Z' } },
+    async createReplyDraft(payload) { draftCalls.push({ op: 'reply', payload }); return { draftId: 'd-2', savedTime: '2026-12-14T00:00:00Z', subject: 'RE: x', to: ['a@b.com'], cc: [] } },
+    async createForwardDraft(payload) { draftCalls.push({ op: 'forward', payload }); return { draftId: 'd-3', savedTime: '2026-12-14T00:00:00Z', subject: 'FW: x', to: ['a@b.com'], cc: [] } },
+    async updateDraft(id, patch) { draftCalls.push({ op: 'update', id, patch }); return { draftId: id, savedTime: '2026-12-14T00:00:00Z' } },
+  }
+  const state = { access: { mode: 'whitelist', folders: ['收件箱', '草稿箱'], emergencyLock: false } }
+
+  // Invalid importance or categories -> ToolArgsError before calling ewsClient
+  await assert.rejects(
+    () => markEmail({ ewsClient, state, args: { email_id: 'e1', importance: 'urgent' } }),
+    (err) => err instanceof ToolArgsError,
+  )
+  await assert.rejects(
+    () => markEmail({ ewsClient, state, args: { email_id: 'e1', categories: ['bad\nname'] } }),
+    (err) => err instanceof ToolArgsError,
+  )
+  await assert.rejects(
+    () => markEmail({ ewsClient, state, args: { email_id: 'e1', categories: 'NotArray' } }),
+    (err) => err instanceof ToolArgsError,
+  )
+  assert.equal(markCalls.length, 0)
+
+  // Valid mark with categories + importance only (no is_read / is_flagged), and clearing categories: []
+  await markEmail({
+    ewsClient,
+    state,
+    args: { email_id: 'e1', categories: [' Widevine ', 'Urgent', 'Widevine', '  '], importance: 'HIGH' },
+  })
+  assert.deepEqual(markCalls[0], {
+    id: 'e1',
+    flags: { categories: ['Widevine', 'Urgent'], importance: 'high' },
+  })
+
+  await markEmail({ ewsClient, state, args: { email_id: 'e1', categories: [] } })
+  assert.deepEqual(markCalls[1], { id: 'e1', flags: { categories: [] } })
+
+  // Draft operations accept importance & categories
+  await saveDraft({
+    ewsClient,
+    state,
+    args: { to: ['a@b.com'], subject: 'Hi', body_text: 'Body', importance: 'high', categories: ['ProjectA'] },
+  })
+  assert.equal(draftCalls[0].payload.importance, 'high')
+  assert.deepEqual(draftCalls[0].payload.categories, ['ProjectA'])
+
+  await replyDraft({
+    ewsClient,
+    state,
+    args: { email_id: 'e1', body_text: 'Reply', importance: 'low', categories: ['FollowUp'] },
+  })
+  assert.equal(draftCalls[1].payload.importance, 'low')
+  assert.deepEqual(draftCalls[1].payload.categories, ['FollowUp'])
+
+  await forwardDraft({
+    ewsClient,
+    state,
+    args: { email_id: 'e1', to: ['b@b.com'], importance: 'normal', categories: ['Shared'] },
+  })
+  assert.equal(draftCalls[2].payload.importance, 'normal')
+  assert.deepEqual(draftCalls[2].payload.categories, ['Shared'])
+
+  await updateDraft({
+    ewsClient,
+    state,
+    args: { draft_id: 'd-1', importance: 'high', categories: [] },
+  })
+  assert.equal(draftCalls[3].patch.importance, 'high')
+  assert.deepEqual(draftCalls[3].patch.categories, [])
+})

@@ -228,6 +228,9 @@ window.__ModuleLoader__.load({
         histMarkUnread: 'Unread',
         histMarkFlagged: 'Flagged',
         histMarkUnflagged: 'Unflagged',
+        histMarkImportance: 'Importance: {val}',
+        histMarkCategories: 'Categories: {val}',
+        histMarkCategoriesCleared: 'Categories cleared',
         histPermDeleteBlocked: 'Blocked permanent delete attempt (PERM_001)',
         histDeleteRecoverable: 'Moved email to Deleted Items (recoverable)',
         histDeleteEmailDenied: 'Blocked delete email attempt',
@@ -577,6 +580,9 @@ window.__ModuleLoader__.load({
         histMarkUnread: '标为未读',
         histMarkFlagged: '加星标',
         histMarkUnflagged: '取消星标',
+        histMarkImportance: '重要度：{val}',
+        histMarkCategories: '分类：{val}',
+        histMarkCategoriesCleared: '清空分类',
         histPermDeleteBlocked: '尝试永久删除邮件（已安全拦截 PERM_001）',
         histDeleteRecoverable: '移至「已删除项目」（可恢复）',
         histDeleteEmailDenied: '尝试删除邮件（已拦截）',
@@ -2471,6 +2477,12 @@ window.__ModuleLoader__.load({
         if (s.isRead === false) marks.push(t('histMarkUnread'));
         if (s.isFlagged === true) marks.push(t('histMarkFlagged'));
         if (s.isFlagged === false) marks.push(t('histMarkUnflagged'));
+        if (s.importance) marks.push(t('histMarkImportance', { val: s.importance }));
+        if (Array.isArray(s.categories)) {
+          marks.push(s.categories.length > 0
+            ? t('histMarkCategories', { val: s.categories.join(', ') })
+            : t('histMarkCategoriesCleared'));
+        }
         headline = marks.length > 0 ? `${actionLabel}: ${marks.join(' · ')}` : t('histMarkFallback');
       } else if (action === 'delete_email') {
         if (s.permanentAttempt) {

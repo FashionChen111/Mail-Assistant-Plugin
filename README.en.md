@@ -33,7 +33,7 @@ Supported DeepSeek Harness (DSH) host versions and active branches:
 
 | Target DSH Version | Branch | Node.js | Notes |
 | :--- | :--- | :--- | :--- |
-| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) | `^22.19.0 \|\| >=24` | Only active development & release trunk (base release `v3.1.0-preview.5`), pre-bundled EWS, zero runtime npm dependencies |
+| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) | `^22.19.0 \|\| >=24` | Only active development & release trunk (base release `v3.1.0`), pre-bundled EWS, zero runtime npm dependencies |
 
 > On every `v*` tag, CI automatically updates [`dist-0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/dist-0.2.2-rc3) with the pre-bundled runtime artifact and updates the plugin market index on [`market`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/market). Older snapshot branches are archived and unmaintained.
 
@@ -94,14 +94,14 @@ Supported DeepSeek Harness (DSH) host versions and active branches:
 
 ### Option 1: GitHub Release Tarball (Recommended)
 
-Download `Mail-Assistant-DSH-0.2.2-rc.3-v3.1.0-preview.5.tgz` from [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) (or build locally via `npm run pack:release`), then install via either method:
+Download `Mail-Assistant-DSH-0.2.2-rc.3-v3.1.0.tgz` from [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) (or build locally via `npm run pack:release`), then install via either method:
 
 #### 1. DSH Web UI (Recommended)
 
 1. Open **Plugins → Add plugin** in DSH.
 2. Paste the **full absolute path** to the `.tgz` file:
    ```text
-   /Users/<your-username>/Downloads/Mail-Assistant-DSH-0.2.2-rc.3-v3.1.0-preview.5.tgz
+   /Users/<your-username>/Downloads/Mail-Assistant-DSH-0.2.2-rc.3-v3.1.0.tgz
    ```
    > **Note:** Do **not** use `~/Downloads/...`; the Web UI does not expand `~` like a shell.
 3. Keep the default registry option (**do not** switch to Custom URL)—EWS is pre-bundled with zero runtime npm dependencies.
@@ -110,7 +110,7 @@ Download `Mail-Assistant-DSH-0.2.2-rc.3-v3.1.0-preview.5.tgz` from [GitHub Relea
 #### 2. CLI
 
 ```bash
-dsh plugin --profile <your-profile> add /path/to/Mail-Assistant-DSH-0.2.2-rc.3-v3.1.0-preview.5.tgz
+dsh plugin --profile <your-profile> add /path/to/Mail-Assistant-DSH-0.2.2-rc.3-v3.1.0.tgz
 ```
 
 ### Option 2: GitHub Market Index / Pinned Git URL (In-Panel One-Click Updates)

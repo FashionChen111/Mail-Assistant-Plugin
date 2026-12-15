@@ -33,7 +33,7 @@
 
 | 目标 DSH 版本 | 对应分支 | Node.js 要求 | 说明 |
 | :--- | :--- | :--- | :--- |
-| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) | `^22.19.0 \|\| >=24` | 唯一活跃开发与发布主干（当前发布基准 `v3.1.0-preview.5`），预打包 EWS，零运行时外部依赖 |
+| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) | `^22.19.0 \|\| >=24` | 唯一活跃开发与发布主干（当前发布基准 `v3.1.0`），预打包 EWS，零运行时外部依赖 |
 
 > 每次发布 `v*` Tag 时，CI 会自动构建并同步预打包运行时分支 [`dist-0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/dist-0.2.2-rc3) 与插件市场索引分支 [`market`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/market)。其他历史快照分支已归档，不再维护。
 
@@ -95,14 +95,14 @@
 
 ### 方式一：通过 GitHub Release 离线包安装（推荐）
 
-前往 [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) 下载 `Mail-Assistant-DSH-0.2.2-rc.3-v3.1.0-preview.5.tgz`（或在本地源码目录运行 `npm run pack:release` 生成），然后按以下任一方式安装：
+前往 [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) 下载 `Mail-Assistant-DSH-0.2.2-rc.3-v3.1.0.tgz`（或在本地源码目录运行 `npm run pack:release` 生成），然后按以下任一方式安装：
 
 #### 1. 通过 DSH Web 端图形界面安装（推荐）
 
 1. 打开 DSH 左上角 **插件 → 添加插件**。
 2. 在插件包名/路径输入框中填入该 `.tgz` 文件的**完整绝对路径**，例如：
    ```text
-   /Users/<你的用户名>/Downloads/Mail-Assistant-DSH-0.2.2-rc.3-v3.1.0-preview.5.tgz
+   /Users/<你的用户名>/Downloads/Mail-Assistant-DSH-0.2.2-rc.3-v3.1.0.tgz
    ```
    > **注意**：请勿使用 `~/` 简写（如 `~/Downloads/...`），Web 端输入框不会像终端一样自动展开 `~`，会将其误判为非法 npm 包名。
 3. 下方 **安装源** 保持默认即可，**无需切换到「自定义地址」**——本插件已预打包 EWS，运行时外部 npm 依赖为 0。
@@ -111,7 +111,7 @@
 #### 2. 通过命令行安装
 
 ```bash
-dsh plugin --profile <你的profile名称> add /path/to/Mail-Assistant-DSH-0.2.2-rc.3-v3.1.0-preview.5.tgz
+dsh plugin --profile <你的profile名称> add /path/to/Mail-Assistant-DSH-0.2.2-rc.3-v3.1.0.tgz
 ```
 
 ### 方式二：GitHub 市场索引 / 锁定 Commit Git 地址安装（支持面板内一键热更新）
@@ -191,7 +191,7 @@ dsh --profile <你的profile名称> --dump-config
 
 ### 1.「配置与权限」标签页
 
-1. **顶部版本与检查更新栏**：展示当前插件版本（如 `v3.1.0-preview.5`）与「更新内容」弹窗，支持自动/手动检查 GitHub 或 Gitee 镜像最新版；Git 安装支持一键热更新，`.tgz` 安装提供可复制的 Git 安装地址与 GitHub Releases 链接。
+1. **顶部版本与检查更新栏**：展示当前插件版本（如 `v3.1.0`）与「更新内容」弹窗，支持自动/手动检查 GitHub 或 Gitee 镜像最新版；Git 安装支持一键热更新，`.tgz` 安装提供可复制的 Git 安装地址与 GitHub Releases 链接。
 2. **顶部紧急访问锁定栏**：跨标签页与全部来源常驻，点击 **立即紧急锁定** 即刻阻断全部 Agent 邮箱工具调用（`PERM_001`）。
 3. **邮箱读取来源与连接**：互斥选择 **联网 Exchange (EWS)**（HTTPS URL、登录账号、可选域、密码或 `DSH_EXCHANGE_PASSWORD`）、**旧版 Outlook（经典版，macOS）**（仅填写唯一匹配的 Exchange 邮箱地址，授予 macOS 自动化权限）或 **新 Outlook（只读，macOS）**（仅填写唯一匹配的 Exchange 邮箱地址，授予 FDA；界面显示旧/新版区分说明及不可用工具列表，不会要求 EWS 地址/密码）。
 4. **加载文件夹与文件夹权限控制**：点击 **连接并加载文件夹** / **读取旧版 Outlook 文件夹** / **读取新 Outlook 文件夹** 后，**先在下方「文件夹权限控制」选择白名单或黑名单并勾选目标目录，再去上方点击「保存」**。不同来源与邮箱账号独立记忆目录权限；切换新来源或新账号默认为空白名单（拒绝所有目录），需加载目录后重新勾选授权。在旧版 Outlook 模式下执行草稿操作需授权「草稿箱」；新 Outlook 模式不支持草稿工具。

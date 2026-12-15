@@ -1,23 +1,23 @@
 export const RELEASE_NOTES = Object.freeze([
   {
-    version: '3.1.0-preview.5',
+    version: '3.1.0',
     date: '2026-12-15',
     title: {
-      zh: 'Preview V3.1.5：修复新 Outlook 目录层级被拍平的问题',
-      en: 'V3.1 Preview.5: Fix Flat Folder Hierarchy in New Outlook Cache',
+      zh: 'V3.1.0：本地索引（Preview）、新 Outlook 只读来源与目录层级修复',
+      en: 'V3.1.0: Local Index (Preview), New Outlook Read-Only Source, and Folder Hierarchy Fixes',
     },
     highlights: {
       zh: [
-        '修复新 Outlook 本地缓存中文件夹全部显示为根级的问题：不再把 HxObject 存储归属键当成父目录，改为解析 HxView.ParentView 的 GUID 对象引用来还原真实父子层级。',
-        '通过 MailAccountData.RootView 识别并排除邮箱根容器，避免多出一层“信息存储顶部”包裹；嵌套目录现按完整 / 路径返回，设置页与工具均按目录级别缩进展示。',
-        '保留旧版 0x4D0 布局及无 ParentView 引用缓存/样本的父键回退逻辑，旧缓存仍可正常解析。',
-        '本地索引（Preview）仍仅适用于联网 Exchange (EWS) 来源。',
+        '新增「本地索引（Preview）」可选开关（默认关闭）：联网 Exchange (EWS) 来源下通过增量同步将已授权目录的邮件头、正文与附件元数据写入本机 node:sqlite（FTS5 trigram）索引，无需联网即可快速检索；查询与线程重建时继续实时校验白/黑名单与紧急锁定。',
+        '「邮箱读取来源」新增「新 Outlook（只读，macOS）」，原「本地 Outlook」明确标注为「旧版 Outlook（经典版，macOS）」；新 Outlook 仅只读访问本机 HxStore.hxd 缓存，不连接 EWS、不读取 EWS 密码，写操作、附件下载与本地 .eml 备份均明确拒绝。',
+        '修复新 Outlook 文件夹缺失与层级拍平：正确排除虚拟视图，并通过 HxView.ParentView 的 GUID 引用与 MailAccountData.RootView 还原真实目录树，设置页与工具按完整 / 路径逐级缩进显示。',
+        '旧版与新版 Outlook 的「读取文件夹」操作会写入 Agent 操作历史；README（中/英文）新增工具与读取来源支持范围表格，逐项说明 16 个工具及本地 .eml 备份在各来源下的可用性。',
       ],
       en: [
-        'Fixed New Outlook folders all appearing at root level: folder parents now come from HxView.ParentView GUID object references instead of the HxObject storage-owner key.',
-        'Mailbox root containers are identified via MailAccountData.RootView and hidden, avoiding a synthetic top wrapper; nested folders now return full / paths and render indented by level in Settings and tools.',
-        'Kept parent-key fallback for legacy 0x4D0 layouts and caches/samples without ParentView references.',
-        'Local Index (Preview) remains EWS-only.',
+        'Added an opt-in Local Index (Preview) toggle (off by default): for Network Exchange (EWS), incrementally syncs authorized folder headers, bodies, and attachment metadata into a local node:sqlite (FTS5 trigram) index for fast search; queries and thread reconstruction re-verify live whitelist/blacklist ACLs and Emergency Lock.',
+        'Added a New Outlook (Read-only, macOS) mail source and relabeled the former Local Outlook as Old Outlook — Classic (macOS); New Outlook only reads the local HxStore.hxd cache, never touches EWS or EWS credentials, and rejects writes, attachment downloads, and local .eml backup.',
+        'Fixed missing New Outlook folders and flattened hierarchy by filtering virtual views and resolving the real folder tree via HxView.ParentView GUID references and MailAccountData.RootView, so Settings and tools render nested / paths indented by level.',
+        'Folder reads in both Old and New Outlook are recorded in Agent Activity History; both READMEs now include a Tool & Mail Source Support Matrix covering all 16 tools plus local .eml backup.',
       ],
     },
   },

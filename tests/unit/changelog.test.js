@@ -4,7 +4,7 @@ import { RELEASE_NOTES, getReleaseNote } from '../../src/changelog.js'
 
 test('RELEASE_NOTES entries define valid bilingual titles and highlights newest-first', () => {
   assert.ok(Array.isArray(RELEASE_NOTES) && RELEASE_NOTES.length >= 10)
-  assert.equal(RELEASE_NOTES[0].version, '3.1.0-preview.5')
+  assert.equal(RELEASE_NOTES[0].version, '3.1.0')
 
   for (const entry of RELEASE_NOTES) {
     assert.ok(entry.version && entry.date)
@@ -16,9 +16,9 @@ test('RELEASE_NOTES entries define valid bilingual titles and highlights newest-
 })
 
 test('getReleaseNote returns cloned entries for known versions and falls back safely for unknown versions', () => {
-  const v310pre = getReleaseNote('3.1.0-preview.5')
-  assert.equal(v310pre.version, '3.1.0-preview.5')
-  assert.match(v310pre.highlights.zh.join('\n'), /目录层级|ParentView/)
+  const v310 = getReleaseNote('3.1.0')
+  assert.equal(v310.version, '3.1.0')
+  assert.match(v310.highlights.zh.join('\n'), /本地索引|目录层级|ParentView/)
 
   const v200 = getReleaseNote('2.0.0')
   assert.equal(v200.version, '2.0.0')

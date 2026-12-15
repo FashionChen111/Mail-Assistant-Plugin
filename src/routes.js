@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path'
 import { createActivityLogger, readActivityHistory } from './activity.js'
 import { createBackupHistoryLogger, readBackupHistory } from './backup/history.js'
 import { createBackupController } from './backup/scheduler.js'
+import { createLocalIndexController } from './local-index/controller.js'
 import { ERROR_CODES, ExchangeError } from './errors.js'
 import { createEwsClient, mapEwsError } from './ews/connection.js'
 import { fetchMailFolders } from './ews/folders.js'
@@ -22,6 +23,7 @@ import {
   getAccountAccessKey,
   getBackupSourceFingerprint,
   getRememberedAccessPolicy,
+  isOutlookSource,
   normalizeBackupState,
   normalizeFolderList,
   readState,
@@ -48,6 +50,8 @@ export const ROUTE_PATHS = Object.freeze({
   backupStop: '/dsh-exchange/api/backup/stop',
   backupHistory: '/dsh-exchange/api/backup/history',
   backupHistoryClear: '/dsh-exchange/api/backup/history/clear',
+  indexStatus: '/dsh-exchange/api/index/status',
+  indexSync: '/dsh-exchange/api/index/sync',
 })
 
 const MAX_BODY_BYTES = 64 * 1024
@@ -168,8 +172,8 @@ function httpStatusForError(err) {
 
 function withSourceDetails(details, source) {
   const base = details && typeof details === 'object' ? { ...details } : {}
-  if (source === MAIL_SOURCES.OUTLOOK_LOCAL && !base.source) {
-    base.source = MAIL_SOURCES.OUTLOOK_LOCAL
+  if (isOutlookSource(source) && !base.source) {
+    base.source = source
   }
   return base
 }
@@ -185,10 +189,12 @@ export function registerExchangeRoutes(
     env = process.env,
     clientFactory = createEwsClient,
     outlookClientFactory,
+    outlookNewClientFactory,
     platform = process.platform,
     updateFetchFn = globalThis.fetch,
     pluginVersion = readCurrentPluginVersion(),
     backupController,
+    localIndexController,
     nowFn = () => new Date(),
   },
 ) {
@@ -216,6 +222,17 @@ export function registerExchangeRoutes(
     env,
     clientFactory,
     outlookClientFactory,
+    outlookNewClientFactory,
+    platform,
+    nowFn,
+  })
+  const ownsLocalIndexController = !localIndexController
+  const indexController = localIndexController ?? createLocalIndexController({
+    ctx,
+    config,
+    statePath,
+    env,
+    clientFactory,
     platform,
     nowFn,
   })
@@ -309,6 +326,7 @@ export function registerExchangeRoutes(
         const passDesc = shouldCheckPassword
           ? await describePassword(ctx, env)
           : { configured: false, source: 'none' }
+        const localIndex = await indexController.getSnapshot(state)
         sendJson(res, 200, {
           ok: true,
           version: state.version,
@@ -316,6 +334,7 @@ export function registerExchangeRoutes(
           releaseNote: getReleaseNote(pluginVersion),
           platform,
           outlookLocalSupported: isLocalOutlookSupported(platform),
+          outlookNewSupported: isLocalOutlookSupported(platform),
           account: state.account,
           access: state.access,
           accessPolicies: state.accessPolicies,
@@ -325,6 +344,7 @@ export function registerExchangeRoutes(
           defaultBackupDir: defaultBackupDir(),
           backupStatus,
           backupHistoryCount,
+          localIndex,
           passwordSet: passDesc.configured,
           passwordSource: passDesc.source,
           passwordChecked: shouldCheckPassword,
@@ -362,7 +382,9 @@ export function registerExchangeRoutes(
       const body = await readBoundedJsonBody(req, res)
       if (!body) return
 
+      const probeStartedAt = Date.now()
       let effectiveSource = MAIL_SOURCES.EWS
+      let probeLogged = false
       try {
         const current = await readState(statePath)
         const source = Object.hasOwn(body, 'source')
@@ -372,7 +394,7 @@ export function registerExchangeRoutes(
 
         let probeAccount
         let submittedPassword
-        if (source === MAIL_SOURCES.OUTLOOK_LOCAL) {
+        if (isOutlookSource(source)) {
           const localEmail = Object.hasOwn(body, 'localEmail')
             ? body.localEmail
             : current.account.localEmail
@@ -414,23 +436,49 @@ export function registerExchangeRoutes(
           timeoutMs: config.requestTimeoutMs,
           ewsClientFactory: clientFactory,
           outlookClientFactory,
+          outlookNewClientFactory,
           platform,
           requireEwsHttpsValidation: source === MAIL_SOURCES.EWS,
           missingPasswordMessage: '请输入 Exchange 密码或先保存密码后再连接',
         })
         const tree = await fetchMailFolders(client)
+        await activityLogger.log({
+          ts: new Date().toISOString(),
+          action: 'list_folders',
+          folder: null,
+          emailId: null,
+          outcome: 'ok',
+          code: null,
+          count: tree.length,
+          elapsedMs: Date.now() - probeStartedAt,
+          summary: { folderCount: tree.length, readableCount: tree.length },
+        }).catch(() => {})
+        probeLogged = true
         const probeToken = probedAccountKey
           ? recordProbeGrant(probedAccountKey, tree.map((f) => f.path))
           : ''
         sendJson(res, 200, {
           ok: true,
           source,
-          ...(source === MAIL_SOURCES.OUTLOOK_LOCAL ? { email: resolvedEmail } : {}),
+          ...(isOutlookSource(source) ? { email: resolvedEmail } : {}),
           ...(probeToken ? { probeToken, accountKey: probedAccountKey } : {}),
           folders: tree.map((f) => ({ path: f.path, name: f.name })),
         })
       } catch (err) {
         const mapped = mapMailError(err, { source: effectiveSource })
+        if (!probeLogged) {
+          await activityLogger.log({
+            ts: new Date().toISOString(),
+            action: 'list_folders',
+            folder: null,
+            emailId: null,
+            outcome: mapped.code === ERROR_CODES.PERM_001 ? 'denied' : 'error',
+            code: mapped.code,
+            count: undefined,
+            elapsedMs: Date.now() - probeStartedAt,
+            summary: {},
+          }).catch(() => {})
+        }
         sendJson(res, httpStatusForError(mapped), {
           ok: false,
           error: mapped.code,
@@ -475,6 +523,7 @@ export function registerExchangeRoutes(
             accessPolicies: nextPolicies,
             ui: current.ui,
             backup: current.backup,
+            localIndex: current.localIndex,
           }
         } else {
           const hasAccountPatch = Boolean(
@@ -488,15 +537,15 @@ export function registerExchangeRoutes(
           let nextAccount
           if (!hasAccountPatch) {
             nextAccount = { ...current.account }
-          } else if (nextSource === MAIL_SOURCES.OUTLOOK_LOCAL) {
-            assertLocalOutlookSupported(platform)
+          } else if (isOutlookSource(nextSource)) {
+            assertLocalOutlookSupported(platform, nextSource)
             const rawLocalEmail = Object.hasOwn(body.account, 'localEmail')
               ? body.account.localEmail
               : current.account.localEmail
-            const nextLocalEmail = validateLocalEmail(rawLocalEmail, { required: true })
-            // Local Outlook save never reads or writes EWS fields or credentials.
+            const nextLocalEmail = validateLocalEmail(rawLocalEmail, { required: true, source: nextSource })
+            // Local Outlook modes never read or write EWS fields or credentials.
             nextAccount = {
-              source: MAIL_SOURCES.OUTLOOK_LOCAL,
+              source: nextSource,
               serverUrl: current.account.serverUrl,
               email: current.account.email,
               domain: current.account.domain,
@@ -680,6 +729,12 @@ export function registerExchangeRoutes(
             }
           }
 
+          const nextLocalIndex = {
+            enabled: typeof body.localIndex?.enabled === 'boolean'
+              ? body.localIndex.enabled === true
+              : current.localIndex?.enabled === true,
+          }
+
           nextState = {
             version: current.version,
             account: nextAccount,
@@ -687,6 +742,7 @@ export function registerExchangeRoutes(
             accessPolicies: nextPolicies,
             ui: nextUi,
             backup: nextBackup,
+            localIndex: nextLocalIndex,
           }
         }
 
@@ -705,6 +761,18 @@ export function registerExchangeRoutes(
         }
         if (getBackupSourceFingerprint(current) !== getBackupSourceFingerprint(saved)) {
           controller.stop()
+        }
+        const localIndexChanged =
+          (current.localIndex?.enabled === true) !== (saved.localIndex?.enabled === true)
+          || JSON.stringify(current.access) !== JSON.stringify(saved.access)
+          || getAccountAccessKey(current.account) !== getAccountAccessKey(saved.account)
+        if (
+          localIndexChanged
+          && saved.localIndex?.enabled === true
+          && saved.account.source === MAIL_SOURCES.EWS
+          && saved.access.emergencyLock !== true
+        ) {
+          indexController.trigger({ trigger: 'settings' })
         }
         const shouldCheckPassword = saved.account.source === MAIL_SOURCES.EWS
         const [passDesc, backupStatus] = await Promise.all([
@@ -1037,12 +1105,106 @@ export function registerExchangeRoutes(
     },
   })
 
+  // 13. GET /dsh-exchange/api/index/status
+  registerRoute('dsh-exchange: GET /dsh-exchange/api/index/status', {
+    kind: 'exact',
+    path: ROUTE_PATHS.indexStatus,
+    async handler(req, res) {
+      if (checkTrustFence(ctx, req, res)) return
+      if (req.method !== 'GET') {
+        sendMethodNotAllowed(res, 'GET')
+        return
+      }
+      try {
+        const snapshot = await indexController.getSnapshot()
+        sendJson(res, 200, {
+          ok: true,
+          ...snapshot,
+        })
+      } catch (err) {
+        const mapped = err instanceof ExchangeError ? err : mapEwsError(err)
+        sendJson(res, httpStatusForError(mapped), {
+          ok: false,
+          error: mapped.code,
+          message: mapped.message,
+          details: mapped.details,
+        })
+      }
+    },
+  })
+
+  // 14. POST /dsh-exchange/api/index/sync
+  registerRoute('dsh-exchange: POST /dsh-exchange/api/index/sync', {
+    kind: 'exact',
+    path: ROUTE_PATHS.indexSync,
+    async handler(req, res) {
+      if (checkTrustFence(ctx, req, res)) return
+      if (req.method !== 'POST') {
+        sendMethodNotAllowed(res, 'POST')
+        return
+      }
+      const body = await readBoundedJsonBody(req, res)
+      if (!body) return
+      try {
+        const state = await readState(statePath)
+        if (state.access?.emergencyLock === true) {
+          throw new ExchangeError(ERROR_CODES.PERM_001, '邮箱访问已处于紧急锁定状态，已拒绝同步本地索引', {
+            reason: 'emergency_lock',
+          })
+        }
+        if (state.account.source !== MAIL_SOURCES.EWS) {
+          sendJson(res, 400, {
+            ok: false,
+            error: 'BAD_REQUEST',
+            message: '本地索引仅支持联网 Exchange (EWS) 来源',
+          })
+          return
+        }
+        if (state.localIndex?.enabled !== true) {
+          sendJson(res, 400, {
+            ok: false,
+            error: 'BAD_REQUEST',
+            message: '请先在 Mail Assistant 设置中启用本地索引（Preview）',
+          })
+          return
+        }
+        const result = indexController.trigger({ trigger: 'manual' })
+        if (result.reason === 'disposed') {
+          sendJson(res, 409, {
+            ok: false,
+            error: 'CONTROLLER_DISPOSED',
+            message: '本地索引控制器已停止',
+          })
+          return
+        }
+        const snapshot = await indexController.getSnapshot(state)
+        sendJson(res, 202, {
+          ok: true,
+          accepted: true,
+          alreadyRunning: result.reason === 'already_running',
+          ...snapshot,
+        })
+      } catch (err) {
+        const mapped = err instanceof ExchangeError ? err : mapEwsError(err)
+        sendJson(res, httpStatusForError(mapped), {
+          ok: false,
+          error: mapped.code,
+          message: mapped.message,
+          details: mapped.details,
+        })
+      }
+    },
+  })
+
   return () => {
     for (const dispose of disposers.splice(0)) {
       try { dispose() } catch {}
     }
     if (ownsBackupController) {
       try { controller.dispose() } catch {}
+    }
+    if (ownsLocalIndexController) {
+      try { indexController.dispose() } catch {}
     }
   }
 }

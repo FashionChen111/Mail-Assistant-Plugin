@@ -210,6 +210,20 @@ export async function searchEmails({ ewsClient, state, limits, args = {}, signal
     if (state.access.mode === 'whitelist' && (!Array.isArray(state.access.folders) || state.access.folders.length === 0)) {
       return { emails: [], total: 0 }
     }
+    if (typeof ewsClient.searchAllItems === 'function') {
+      const { items, total } = await ewsClient.searchAllItems(filterOpts, signal)
+      let emails = (Array.isArray(items) ? items : [])
+        .filter((item) => item && item.id)
+        .map((item) => buildEmailSummary(item, item.folderPath || item.folder || ''))
+      if (args.has_attachments === true) emails = emails.filter((e) => e.has_attachments)
+      emails.sort(compareDescByReceivedTime)
+      return {
+        emails: emails.slice(0, limit),
+        total: args.has_attachments === true
+          ? emails.length
+          : Math.max(emails.length, Number.isFinite(Number(total)) ? Number(total) : 0),
+      }
+    }
     const folders = await fetchMailFolders(ewsClient, signal)
     const readableFolders = folders.filter((f) => isFolderAllowed(f.path, state.access).allowed)
     const seenIds = new Set()
@@ -274,6 +288,36 @@ export async function listRecentEmails({ ewsClient, state, limits, args = {}, si
   }
   const limit = clampLimit(args.limit, limits.maxSearchResults, 20)
   const sinceIso = new Date(now.getTime() - days * 86400 * 1000).toISOString()
+
+  if (typeof ewsClient.searchAllItems === 'function') {
+    const { items } = await ewsClient.searchAllItems(
+      {
+        sinceIso,
+        unreadOnly: Boolean(args.unread_only),
+        importantOnly: Boolean(args.important_only),
+        unreadOrImportant: Boolean(args.unread_or_important),
+        limit,
+      },
+      signal,
+    )
+    const seen = new Set()
+    const merged = []
+    for (const item of Array.isArray(items) ? items : []) {
+      if (!item || !item.id || seen.has(item.id)) continue
+      const isRead = Boolean(item.isRead ?? item.is_read)
+      const isHigh = String(item.importance ?? '').toLowerCase() === 'high'
+      if (args.unread_or_important) {
+        if (isRead && !isHigh) continue
+      } else {
+        if (args.unread_only && isRead) continue
+        if (args.important_only && !isHigh) continue
+      }
+      seen.add(item.id)
+      merged.push(buildEmailSummary(item, item.folderPath || item.folder || ''))
+    }
+    merged.sort(compareDescByReceivedTime)
+    return { emails: merged.slice(0, limit) }
+  }
 
   const folders = await fetchMailFolders(ewsClient, signal)
   const readableFolders = folders.filter((f) => isFolderAllowed(f.path, state.access).allowed)

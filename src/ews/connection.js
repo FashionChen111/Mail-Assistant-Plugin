@@ -119,6 +119,15 @@ export function mapEwsError(err, context = {}) {
     )
   }
 
+  if (/ErrorInvalidSyncStateData|ErrorInvalidSyncState/i.test(text)) {
+    return new ExchangeError(
+      ERROR_CODES.EMAIL_001,
+      'Exchange 同步状态已失效，需要重新建立本地索引',
+      { ...context, reason: 'invalid_sync_state' },
+      { cause: err },
+    )
+  }
+
   if (
     /ErrorItemNotFound|ErrorFolderNotFound|ErrorInvalidIdMalformed|ErrorInvalidId|ErrorInvalidChangeKey/i.test(text)
   ) {
@@ -1336,6 +1345,129 @@ export function createEwsClient(options = {}) {
         // Recoverable delete ONLY: MoveToDeletedItems. Never HardDelete.
         await msg.Delete(ews.DeleteMode.MoveToDeletedItems)
         return { deleted: true }
+      }, signal)
+    },
+
+    async getRootFolderId(signal) {
+      return run(async () => {
+        const propSet = new ews.PropertySet(ews.BasePropertySet.IdOnly)
+        const rootFolder = await ews.Folder.Bind(service, ews.WellKnownFolderName.MsgFolderRoot, propSet)
+        return String(rootFolder?.Id?.UniqueId ?? '')
+      }, signal)
+    },
+
+    async syncFolderHierarchy(syncState, signal) {
+      return run(async () => {
+        const propSet = new ews.PropertySet(ews.BasePropertySet.IdOnly, [
+          ews.FolderSchema.DisplayName,
+          ews.FolderSchema.ParentFolderId,
+          ews.FolderSchema.FolderClass,
+          ews.FolderSchema.UnreadCount,
+          ews.FolderSchema.TotalCount,
+        ])
+        const changes = await service.SyncFolderHierarchy(propSet, syncState || null)
+        const list = []
+        for (const change of changes?.GetEnumerator?.() ?? []) {
+          const changeType = change?.ChangeType
+          if (changeType === ews.ChangeType.Delete) {
+            const id = String(
+              safeProp(() => change.FolderId?.UniqueId, '') || safeProp(() => change.Id?.UniqueId, ''),
+            )
+            if (id) list.push({ type: 'delete', id })
+            continue
+          }
+          const folder = change?.Folder
+          const id = String(
+            safeProp(() => folder?.Id?.UniqueId, '') || safeProp(() => change?.Id?.UniqueId, ''),
+          )
+          if (!id) continue
+          list.push({
+            type: changeType === ews.ChangeType.Create ? 'create' : 'update',
+            folder: {
+              id,
+              parentId: String(safeProp(() => folder?.ParentFolderId?.UniqueId, '')),
+              name: String(safeProp(() => folder?.DisplayName, '')),
+              folderClass: String(safeProp(() => folder?.FolderClass, '')),
+              unreadCount: Number(safeProp(() => folder?.UnreadCount, 0)) || 0,
+              totalCount: Number(safeProp(() => folder?.TotalCount, 0)) || 0,
+            },
+          })
+        }
+        return {
+          changes: list,
+          syncState: changes?.SyncState ? String(changes.SyncState) : null,
+          moreChangesAvailable: Boolean(changes?.MoreChangesAvailable),
+        }
+      }, signal)
+    },
+
+    async syncFolderItems(folderId, syncState, signal) {
+      return run(async () => {
+        const propSet = new ews.PropertySet(ews.BasePropertySet.IdOnly)
+        const changes = await service.SyncFolderItems(
+          new ews.FolderId(String(folderId)),
+          propSet,
+          null,
+          512,
+          ews.SyncFolderItemsScope.NormalItems,
+          syncState || null,
+        )
+        const list = []
+        for (const change of changes?.GetEnumerator?.() ?? []) {
+          const changeType = change?.ChangeType
+          if (changeType === ews.ChangeType.Delete) {
+            const id = String(
+              safeProp(() => change.ItemId?.UniqueId, '') || safeProp(() => change.Id?.UniqueId, ''),
+            )
+            if (id) list.push({ type: 'delete', id })
+          } else if (changeType === ews.ChangeType.ReadFlagChange) {
+            const id = String(
+              safeProp(() => change.ItemId?.UniqueId, '') || safeProp(() => change.Id?.UniqueId, ''),
+            )
+            if (id) {
+              list.push({
+                type: 'readFlag',
+                id,
+                isRead: Boolean(safeProp(() => change.IsRead, false)),
+              })
+            }
+          } else {
+            const id = String(
+              safeProp(() => change?.Item?.Id?.UniqueId, '') || safeProp(() => change?.ItemId?.UniqueId, ''),
+            )
+            if (id) list.push({ type: changeType === ews.ChangeType.Create ? 'create' : 'update', id })
+          }
+        }
+        return {
+          changes: list,
+          syncState: changes?.SyncState ? String(changes.SyncState) : null,
+          moreChangesAvailable: Boolean(changes?.MoreChangesAvailable),
+        }
+      }, signal)
+    },
+
+    async getItemsDetails(itemIds, signal) {
+      return run(async () => {
+        const clean = Array.from(new Set((Array.isArray(itemIds) ? itemIds : [])
+          .map((id) => String(id ?? '').trim())
+          .filter(Boolean)))
+        if (clean.length === 0) return []
+        const propSet = buildDetailPropertySet()
+        const out = []
+        const batchSize = 25
+        for (let index = 0; index < clean.length; index += batchSize) {
+          throwIfAborted(signal)
+          const batch = clean.slice(index, index + batchSize).map((id) => new ews.ItemId(id))
+          const responses = await service.BindToItems(batch, propSet)
+          for (const response of responses?.GetEnumerator?.() ?? []) {
+            if (response?.Result === ews.ServiceResult.Error) continue
+            const item = response?.Item
+            if (!item) continue
+            const detail = mapRawItemDetail(item)
+            if (detail.id) out.push(detail)
+          }
+        }
+        return out
       }, signal)
     },
   }

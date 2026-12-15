@@ -1,5 +1,115 @@
 export const RELEASE_NOTES = Object.freeze([
   {
+    version: '3.1.0-preview.5',
+    date: '2026-12-15',
+    title: {
+      zh: 'Preview V3.1.5：修复新 Outlook 目录层级被拍平的问题',
+      en: 'V3.1 Preview.5: Fix Flat Folder Hierarchy in New Outlook Cache',
+    },
+    highlights: {
+      zh: [
+        '修复新 Outlook 本地缓存中文件夹全部显示为根级的问题：不再把 HxObject 存储归属键当成父目录，改为解析 HxView.ParentView 的 GUID 对象引用来还原真实父子层级。',
+        '通过 MailAccountData.RootView 识别并排除邮箱根容器，避免多出一层“信息存储顶部”包裹；嵌套目录现按完整 / 路径返回，设置页与工具均按目录级别缩进展示。',
+        '保留旧版 0x4D0 布局及无 ParentView 引用缓存/样本的父键回退逻辑，旧缓存仍可正常解析。',
+        '本地索引（Preview）仍仅适用于联网 Exchange (EWS) 来源。',
+      ],
+      en: [
+        'Fixed New Outlook folders all appearing at root level: folder parents now come from HxView.ParentView GUID object references instead of the HxObject storage-owner key.',
+        'Mailbox root containers are identified via MailAccountData.RootView and hidden, avoiding a synthetic top wrapper; nested folders now return full / paths and render indented by level in Settings and tools.',
+        'Kept parent-key fallback for legacy 0x4D0 layouts and caches/samples without ParentView references.',
+        'Local Index (Preview) remains EWS-only.',
+      ],
+    },
+  },
+  {
+    version: '3.1.0-preview.4',
+    date: '2026-12-15',
+    title: {
+      zh: 'Preview V3.1.4：修复新 Outlook 目录缺失与层级显示异常',
+      en: 'V3.1 Preview.4: Fix Missing Folders and Flat Hierarchy in New Outlook Cache',
+    },
+    highlights: {
+      zh: [
+        '修复新 Outlook 本地来源中部分真实目录被误判为虚拟视图而缺失的问题：仅当视图内全部会话头都指向其他物理目录、且该视图没有子目录时才视为虚拟视图，真实目录即使含已移动邮件的陈旧会话头也会保留。',
+        '目录列表现由本地缓存直接返回父目录 ID 与根级标记，设置页与工具按完整 '/' 路径正确缩进展示各级目录结构，不再因父目录缺失而把子目录平铺到根级。',
+        '本地索引（Preview）仍仅适用于联网 Exchange (EWS) 来源。',
+      ],
+      en: [
+        'Fixed real New Outlook folders being misclassified as virtual views and disappearing: a 0x7a view is now treated as virtual only when every conversation header points to another physical folder and it has no child folders, preserving real folders that contain stale headers for moved messages.',
+        'Folder listing now carries explicit parent folder IDs and root-child flags from the local cache, so Settings and tools render nested folder paths with proper hierarchy instead of flattening children to root when a parent was absent.',
+        'Local Index (Preview) remains EWS-only.',
+      ],
+    },
+  },
+  {
+    version: '3.1.0-preview.3',
+    date: '2026-12-15',
+    title: {
+      zh: 'Preview V3.1.3：精简新 Outlook 说明、本地文件夹读取写入操作历史、补充来源支持表',
+      en: 'V3.1 Preview.3: Simpler New Outlook Notice, Local Folder Reads in Activity History, Source Support Matrix',
+    },
+    highlights: {
+      zh: [
+        '精简「新 Outlook（只读，macOS）」说明：仅用通俗语言列出当前来源可以做什么、不可以做什么，不再展示专业化的工具名列表；旧版/新版 Outlook 区分说明同步缩短。',
+        '旧版与新版 Outlook 的「读取文件夹」操作现会写入「Agent 操作历史」；读取标签页打开时每 3 秒自动刷新，Agent 读取操作无需手动刷新即可看到。',
+        'README（中/英文）新增「工具与读取来源支持范围」表格，逐项列明 16 个工具与本地 .eml 备份在联网 EWS、旧版 Outlook、新 Outlook 只读来源下的可用性。',
+        '本地索引（Preview）仍仅适用于联网 Exchange (EWS) 来源。',
+      ],
+      en: [
+        'Simplified the New Outlook (Read-only, macOS) notice to plain-language can-do / cannot-do bullets instead of listing specialized tool names; shortened the Old vs New Outlook guide.',
+        'Loading folders from Old or New Outlook is now recorded in Agent Activity History, and the History tab auto-refreshes every 3 seconds while open so Agent reads appear without manual refresh.',
+        'Added a Tool & Mail Source Support Matrix to both READMEs mapping all 16 tools plus local .eml backup across Network EWS, Old Outlook, and New Outlook read-only.',
+        'Local Index (Preview) remains EWS-only.',
+      ],
+    },
+  },
+  {
+    version: '3.1.0-preview.2',
+    date: '2026-12-15',
+    title: {
+      zh: 'Preview V3.1.2：拆分旧版 / 新版 Outlook 本地来源，新 Outlook 只读且不连 EWS',
+      en: 'V3.1 Preview.2: Split Old vs New Outlook Sources; New Outlook Stays Local Read-Only',
+    },
+    highlights: {
+      zh: [
+        '「邮箱读取来源」新增「新 Outlook（只读，macOS）」选项，并在 UI 中提供旧版与新版 Outlook 的区分判断说明；原「本地 Outlook」明确标注为「旧版 Outlook（经典版，macOS）」，仍通过 macOS 自动化读写草稿等全部 16 个工具。',
+        '新 Outlook 模式只读取本机 HxStore.hxd 本地缓存，绝不连接 EWS、不读取 EWS 地址/密码，也不会静默回退到联网模式；设置页明确列出该模式下不可用的工具（11 个写入/导出/附件下载工具）。',
+        '新 Outlook 模式严格只读：仅 exchange_list_folders / exchange_search_emails / exchange_read_email / exchange_list_recent_emails / exchange_get_thread 可用；其余工具与 mark_as_read、本地 .eml 备份会明确返回只读不可用错误。',
+        '新 Outlook 本地缓存读取需授予宿主应用完全磁盘访问权限（FDA），且受缓存完整性限制：未打开邮件可能只有摘要预览、附件仅元数据、无原始 MIME；目录 ACL 与跨目录线程整条拒绝策略继续生效。',
+        '原有「本地索引（Preview）」仍仅适用于联网 Exchange (EWS) 来源，新 Outlook 与旧版 Outlook 均不会启用本地索引或访问 EWS 网络。',
+      ],
+      en: [
+        'Added a New Outlook (Read-only, macOS) option under Mail Source, with in-UI guidance on telling Old vs New Outlook apart; the former Local Outlook is now explicitly labeled Old Outlook — Classic (macOS) and keeps all 16 tools via macOS Automation.',
+        'New Outlook mode only reads the local HxStore.hxd cache: it never connects to EWS, never reads EWS URL/password, and never silently falls back to network mode; Settings lists the 11 unavailable write/export/attachment-download tools.',
+        'New Outlook mode is strictly read-only: only exchange_list_folders / exchange_search_emails / exchange_read_email / exchange_list_recent_emails / exchange_get_thread work; all other tools, mark_as_read, and local .eml backup return explicit read-only unsupported errors.',
+        'Reading the New Outlook cache requires Full Disk Access for the host app and inherits cache limits (unopened messages may have preview only, metadata-only attachments, no raw MIME); folder ACLs and all-or-nothing thread rejection remain enforced.',
+        'The existing Local Index (Preview) remains EWS-only; neither New Outlook nor Old Outlook enables it or touches EWS networking.',
+      ],
+    },
+  },
+  {
+    version: '3.1.0-preview.1',
+    date: '2026-12-15',
+    title: {
+      zh: 'Preview V3.1：新增本地索引（EWS 增量同步 + SQLite FTS5 离线检索）',
+      en: 'V3.1 Preview: Local Index (EWS Incremental Sync + SQLite FTS5 Offline Search)',
+    },
+    highlights: {
+      zh: [
+        '新增「本地索引（Preview）」可选开关（默认关闭）：联网 Exchange (EWS) 来源下，通过 SyncFolderHierarchy / SyncFolderItems 将已授权目录的邮件头、正文与附件元数据增量同步至本机 node:sqlite（FTS5 trigram）索引，不增加任何第三方运行时依赖。',
+        '启用并完成首次同步后，exchange_list_folders / exchange_search_emails / exchange_list_recent_emails / exchange_read_email / exchange_get_thread 优先由本地索引提供离线毫秒级中文检索（短于 3 字符关键词自动回退 LIKE 匹配）；未同步或索引不可用时透明回退实时 EWS。',
+        '全部写操作（草稿、移动、标记、可恢复删除、新建目录）仍直连 EWS，成功后自动触发后台增量刷新；本地索引库按 EWS 账号哈希隔离存储于插件数据目录（目录 0700 / 文件 0600）。',
+        '读取与线程重建在查询时实时校验当前白/黑名单与紧急锁定；跨目录会话包含任一受限邮件时整条拒绝（PERM_001），撤权或收紧权限后已索引内容在下次同步时清除。',
+      ],
+      en: [
+        'Added an opt-in Local Index (Preview) toggle (off by default): for Network Exchange (EWS), incrementally syncs authorized folders headers, bodies, and attachment metadata via SyncFolderHierarchy / SyncFolderItems into a local node:sqlite (FTS5 trigram) index with zero third-party runtime dependencies.',
+        'Once enabled and initially synced, exchange_list_folders / exchange_search_emails / exchange_list_recent_emails / exchange_read_email / exchange_get_thread prefer the local index for fast offline Chinese search (keywords shorter than 3 characters fall back to parameterized LIKE); unsynced or unavailable indexes transparently fall back to live EWS.',
+        'All write operations (drafts, moves, flags, recoverable delete, folder creation) remain direct EWS calls and trigger a background incremental refresh on success; per-account index databases live in the plugin data directory (0700 directory / 0600 files).',
+        'Queries and thread reconstruction re-verify live whitelist/blacklist ACLs and Emergency Lock; any thread containing a restricted-folder member is rejected as a whole (PERM_001), and revoked folders are pruned on the next sync.',
+      ],
+    },
+  },
+  {
     version: '3.0.0',
     date: '2026-12-14',
     title: {

@@ -11,8 +11,16 @@ import { downloadAttachment } from '../ews/attachment.js'
 import { exportEmailMime } from '../ews/export.js'
 import { moveEmail, markEmail, deleteEmail } from '../ews/mutate.js'
 import { createMailClient } from '../mail-client.js'
-import { getActiveAccountIdentity, getPassword, readState } from '../state.js'
+import { MAIL_SOURCES, getActiveAccountIdentity, getPassword, readState } from '../state.js'
 import { createAuditLogger } from '../security/audit.js'
+import {
+  getThreadLocal,
+  listFoldersLocal,
+  listRecentEmailsLocal,
+  readEmailLocal,
+  runLocalIndexQuery,
+  searchEmailsLocal,
+} from '../local-index/query.js'
 
 export const TOOL_NAMES = Object.freeze([
   'exchange_list_folders',
@@ -43,7 +51,22 @@ export const EXCHANGE_SYSTEM_PROMPT = [
   '- For searching across all currently permitted folders at once, call `exchange_search_emails` with `folder` omitted (or `"*"` / `"ALL"`), combinable with `subject`, `from`, `to`, `cc`, `query`, `has_attachments`, and date filters.',
   '- Use `exchange_save_email` to save an email in its original `.eml` format to disk (optionally saving non-inline attachments alongside via `include_attachments: true`), and `exchange_download_attachment` to save an individual attachment.',
   '- Use `exchange_list_folders` (with optional `include_counts: true`) to view folder permissions and authorized folder unread/total counts, and `exchange_create_folder` to create a child folder inside an already-authorized parent folder.',
+  '- In New Outlook (macOS, read-only) mode only `exchange_list_folders`, `exchange_search_emails`, `exchange_read_email`, `exchange_list_recent_emails`, and `exchange_get_thread` are available; all write/export/attachment-download tools return a read-only error. `exchange_read_email` with `mark_as_read: true` is also unsupported. New Outlook mode reads only the local cache and never connects to EWS; bodies not previously opened may contain only a preview, and raw .eml export is unavailable.',
 ].join('\n')
+
+const NEW_OUTLOOK_BLOCKED_TOOL_BY_ACTION = Object.freeze({
+  create_folder: 'exchange_create_folder',
+  save_draft: 'exchange_save_draft',
+  reply_draft: 'exchange_reply_draft',
+  forward_draft: 'exchange_forward_draft',
+  update_draft: 'exchange_update_draft',
+  delete_draft: 'exchange_delete_draft',
+  download_attachment: 'exchange_download_attachment',
+  save_email: 'exchange_save_email',
+  move_email: 'exchange_move_email',
+  mark_email: 'exchange_mark_email',
+  delete_email: 'exchange_delete_email',
+})
 
 const NULLABLE_STRING = { oneOf: [{ type: 'string' }, { type: 'null' }] }
 
@@ -173,12 +196,30 @@ export function createExchangeTools({
   env = process.env,
   clientFactory = createEwsClient,
   outlookClientFactory,
+  outlookNewClientFactory,
   getPasswordFn = getPassword,
   platform = process.platform,
   nowFn = () => new Date(),
+  localIndexController,
 }) {
   const audit = createAuditLogger(auditPath)
   const activity = createActivityLogger(activityPath)
+
+  const tryLocalIndex = (state, handler) => runLocalIndexQuery({ statePath, state, handler })
+
+  const canTriggerLocalIndex = (state) => Boolean(state?.localIndex?.enabled)
+    && state.account?.source === MAIL_SOURCES.EWS
+    && state.access?.emergencyLock !== true
+
+  const triggerLocalIndexAfterWrite = (state) => {
+    if (!canTriggerLocalIndex(state)) return
+    localIndexController?.trigger?.({ trigger: 'after_write' })
+  }
+
+  const triggerLocalIndexForRead = (state) => {
+    if (!canTriggerLocalIndex(state)) return
+    localIndexController?.triggerStale?.()
+  }
 
   async function buildClientFromState(state) {
     const { client } = await createMailClient({
@@ -188,6 +229,7 @@ export function createExchangeTools({
       timeoutMs: config.requestTimeoutMs,
       ewsClientFactory: clientFactory,
       outlookClientFactory,
+      outlookNewClientFactory,
       getPasswordFn,
       platform,
     })
@@ -206,6 +248,16 @@ export function createExchangeTools({
 
     try {
       const state = await readState(statePath)
+      if (state.account?.source === MAIL_SOURCES.OUTLOOK_NEW) {
+        const blockedTool = NEW_OUTLOOK_BLOCKED_TOOL_BY_ACTION[action]
+        if (blockedTool) {
+          throw new ExchangeError(
+            ERROR_CODES.NET_001,
+            `新 Outlook 模式仅支持本地只读访问，无法使用 ${blockedTool}`,
+            { source: MAIL_SOURCES.OUTLOOK_NEW, reason: 'new_outlook_read_only', tool: blockedTool },
+          )
+        }
+      }
       const result = await handler({
         state,
         getClient: () => buildClientFromState(state),
@@ -318,6 +370,21 @@ export function createExchangeTools({
                 reason: 'emergency_lock',
               })
             }
+            const local = await tryLocalIndex(state, (store) => listFoldersLocal({
+              store,
+              state,
+              readableOnly: Boolean(args.readable_only),
+              includeCounts: Boolean(args.include_counts),
+            }))
+            if (local !== undefined) {
+              setAuditMeta({ count: local.folders.length })
+              setActivitySummary({
+                folderCount: local.folders.length,
+                readableCount: local.folders.filter((f) => f.readable).length,
+              })
+              triggerLocalIndexForRead(state)
+              return local
+            }
             const ewsClient = await getClient()
             const res = await listFolders({
               ewsClient,
@@ -375,6 +442,7 @@ export function createExchangeTools({
             const ewsClient = await getClient()
             const res = await createFolder({ ewsClient, state, args, signal: exec.signal })
             setAuditMeta({ folder: res.path })
+            triggerLocalIndexAfterWrite(state)
             return res
           },
         })
@@ -443,6 +511,20 @@ export function createExchangeTools({
               const allowedPath = assertFolderAllowed(args.folder, state.access)
               setAuditMeta({ folder: allowedPath })
             }
+            const local = await tryLocalIndex(state, (store) => searchEmailsLocal({
+              store,
+              state,
+              limits: config,
+              args,
+              signal: exec.signal,
+              now: nowFn(),
+            }))
+            if (local !== undefined) {
+              setAuditMeta({ count: local.emails.length })
+              setActivitySummary({ total: local.total })
+              triggerLocalIndexForRead(state)
+              return local
+            }
             const ewsClient = await getClient()
             const res = await searchEmails({
               ewsClient,
@@ -481,6 +563,37 @@ export function createExchangeTools({
               throw new ExchangeError(ERROR_CODES.PERM_001, '邮箱访问已处于紧急锁定状态，Agent 无权访问任何文件夹', {
                 reason: 'emergency_lock',
               })
+            }
+            if (state.account?.source === MAIL_SOURCES.OUTLOOK_NEW && args.mark_as_read === true) {
+              throw new ExchangeError(ERROR_CODES.NET_001, '新 Outlook 模式为只读，不支持 mark_as_read=true', {
+                source: MAIL_SOURCES.OUTLOOK_NEW,
+                reason: 'new_outlook_read_only',
+                tool: 'exchange_read_email',
+              })
+            }
+            const localDetail = await tryLocalIndex(state, async (store) => {
+              const found = await readEmailLocal({
+                store,
+                state,
+                limits: config,
+                args,
+                signal: exec.signal,
+                getClient,
+              })
+              return found === null ? undefined : found
+            })
+            if (localDetail !== undefined) {
+              setAuditMeta({ folder: localDetail.folder, emailId: localDetail.id })
+              setActivitySummary({
+                subject: localDetail.subject,
+                from: localDetail.from,
+                receivedTime: localDetail.received_time,
+                hasAttachments: localDetail.has_attachments,
+                attachmentCount: Array.isArray(localDetail.attachments) ? localDetail.attachments.length : 0,
+                markAsRead: Boolean(args.mark_as_read),
+              })
+              triggerLocalIndexForRead(state)
+              return localDetail
             }
             const ewsClient = await getClient()
             const detail = await readEmail({
@@ -533,6 +646,23 @@ export function createExchangeTools({
               throw new ExchangeError(ERROR_CODES.PERM_001, '邮箱访问已处于紧急锁定状态，Agent 无权访问任何文件夹', {
                 reason: 'emergency_lock',
               })
+            }
+            const local = await tryLocalIndex(state, (store) => listRecentEmailsLocal({
+              store,
+              state,
+              limits: config,
+              args,
+              signal: exec.signal,
+              now: nowFn(),
+            }))
+            if (local !== undefined) {
+              setAuditMeta({ count: local.emails.length })
+              setActivitySummary({
+                returnedCount: local.emails.length,
+                sampleSubjects: local.emails.slice(0, 3).map((e) => e.subject),
+              })
+              triggerLocalIndexForRead(state)
+              return local
             }
             const ewsClient = await getClient()
             const res = await listRecentEmails({
@@ -602,6 +732,7 @@ export function createExchangeTools({
             const ewsClient = await getClient()
             const saved = await saveDraft({ ewsClient, state, limits: config, args, signal: exec.signal })
             setAuditMeta({ emailId: saved.draft_id })
+            triggerLocalIndexAfterWrite(state)
             return saved
           },
         })
@@ -660,6 +791,7 @@ export function createExchangeTools({
               ccCount: saved.cc.length,
               bccCount: Array.isArray(args.bcc) ? args.bcc.length : 0,
             })
+            triggerLocalIndexAfterWrite(state)
             return saved
           },
         })
@@ -715,6 +847,7 @@ export function createExchangeTools({
               ccCount: saved.cc.length,
               bccCount: Array.isArray(args.bcc) ? args.bcc.length : 0,
             })
+            triggerLocalIndexAfterWrite(state)
             return saved
           },
         })
@@ -765,7 +898,9 @@ export function createExchangeTools({
               })
             }
             const ewsClient = await getClient()
-            return updateDraft({ ewsClient, state, limits: config, args, signal: exec.signal })
+            const updated = await updateDraft({ ewsClient, state, limits: config, args, signal: exec.signal })
+            triggerLocalIndexAfterWrite(state)
+            return updated
           },
         })
       },
@@ -801,7 +936,9 @@ export function createExchangeTools({
               })
             }
             const ewsClient = await getClient()
-            return deleteDraft({ ewsClient, state, args, signal: exec.signal })
+            const deleted = await deleteDraft({ ewsClient, state, args, signal: exec.signal })
+            triggerLocalIndexAfterWrite(state)
+            return deleted
           },
         })
       },
@@ -833,6 +970,26 @@ export function createExchangeTools({
               throw new ExchangeError(ERROR_CODES.PERM_001, '邮箱访问已处于紧急锁定状态，Agent 无权访问任何文件夹', {
                 reason: 'emergency_lock',
               })
+            }
+            const localThread = await tryLocalIndex(state, (store) => {
+              const found = getThreadLocal({
+                store,
+                state,
+                limits: config,
+                args,
+                signal: exec.signal,
+              })
+              return found === null ? undefined : found
+            })
+            if (localThread !== undefined) {
+              setAuditMeta({ count: localThread.emails.length, folder: localThread.emails[0]?.folder ?? null })
+              const localLatest = localThread.emails[localThread.emails.length - 1] ?? localThread.emails[0]
+              setActivitySummary({
+                subject: localLatest?.subject,
+                messageCount: localThread.emails.length,
+              })
+              triggerLocalIndexForRead(state)
+              return localThread
             }
             const ewsClient = await getClient()
             const res = await getThread({
@@ -1023,6 +1180,7 @@ export function createExchangeTools({
                 failedCount: Array.isArray(res.failed) ? res.failed.length : 0,
               })
             }
+            triggerLocalIndexAfterWrite(state)
             return res
           },
         })
@@ -1077,6 +1235,7 @@ export function createExchangeTools({
                 failedCount: Array.isArray(res.failed) ? res.failed.length : 0,
               })
             }
+            triggerLocalIndexAfterWrite(state)
             return res
           },
         })
@@ -1133,6 +1292,7 @@ export function createExchangeTools({
                 failedCount: Array.isArray(res.failed) ? res.failed.length : 0,
               })
             }
+            triggerLocalIndexAfterWrite(state)
             return res
           },
         })

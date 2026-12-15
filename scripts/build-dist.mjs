@@ -119,7 +119,9 @@ export function buildMarketIndex({
 }
 
 async function collectFilesMatchingPattern(rootDir, pattern) {
-  if (pattern === 'src/**/*.js') {
+  const srcExtMatch = /^src\/\*\*\/\*\.([A-Za-z0-9]+)$/.exec(pattern)
+  if (srcExtMatch) {
+    const ext = `.${srcExtMatch[1]}`
     const out = []
     async function walk(dir) {
       const entries = await readdir(dir, { withFileTypes: true })
@@ -127,7 +129,7 @@ async function collectFilesMatchingPattern(rootDir, pattern) {
         const full = join(dir, entry.name)
         if (entry.isDirectory()) {
           await walk(full)
-        } else if (entry.isFile() && entry.name.endsWith('.js')) {
+        } else if (entry.isFile() && entry.name.endsWith(ext)) {
           out.push(relative(rootDir, full))
         }
       }

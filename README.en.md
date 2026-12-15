@@ -4,7 +4,7 @@
 
 # Mail Assistant (`@local/dsh-exchange`)
 
-**Privacy-first, draft-only Microsoft Exchange foundational email plugin for DeepSeek Harness (`>=0.2.2-rc.3 <0.3.0`), supporting Network EWS + NTLM and Local macOS Outlook**
+**Privacy-first, draft-only Microsoft Exchange foundational email plugin for DeepSeek Harness (`>=0.2.2-rc.3 <0.3.0`), supporting Network EWS + NTLM, Old/Classic Outlook, and New Outlook (read-only)**
 
 [简体中文](./README.md) | **English**
 
@@ -33,7 +33,7 @@ Supported DeepSeek Harness (DSH) host versions and active branches:
 
 | Target DSH Version | Branch | Node.js | Notes |
 | :--- | :--- | :--- | :--- |
-| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) | `^22.19.0 \|\| >=24` | Only active development & release trunk (base release `v3.0.0`), pre-bundled EWS, zero runtime npm dependencies |
+| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) | `^22.19.0 \|\| >=24` | Only active development & release trunk (base release `v3.1.0-preview.5`), pre-bundled EWS, zero runtime npm dependencies |
 
 > On every `v*` tag, CI automatically updates [`dist-0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/dist-0.2.2-rc3) with the pre-bundled runtime artifact and updates the plugin market index on [`market`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/market). Older snapshot branches are archived and unmaintained.
 
@@ -41,7 +41,13 @@ Supported DeepSeek Harness (DSH) host versions and active branches:
 
 ## Highlights
 
-- **Mutually Exclusive Mail Sources (Network EWS / Local macOS Outlook):** Switch cleanly between **Network Exchange (EWS)** and **Local Outlook (macOS)** across all 16 tools and manual/scheduled local backups. Local Outlook mode requires only the exact Exchange email address, never reads/writes EWS fields or host credentials, and preserves per-mode settings across switches. After loading folders, the setup hint clearly guides the right save sequence: **select folder permissions below first, then click Save above**.
+- **Three Mutually Exclusive Mail Sources (Network EWS / Old Outlook / New Outlook read-only):**
+  - **Network Exchange (EWS):** HTTPS URL + account/password; all 16 tools, Local Index, and local backup are available.
+  - **Old Outlook — Classic (macOS):** the former Local Outlook source, using macOS Automation with classic Outlook for Mac; all 16 tools (including local draft writes) and manual/scheduled local backup work, with no EWS URL/password.
+  - **New Outlook (Read-only, macOS):** reads only the local `HxStore.hxd` cache, **never connects to EWS, never reads EWS URL/password, and never falls back to network mode**; requires Full Disk Access (FDA). Only 5 read-only tools work: `exchange_list_folders`, `exchange_search_emails`, `exchange_read_email`, `exchange_list_recent_emails`, `exchange_get_thread`. Unavailable: `exchange_create_folder`, `exchange_save_draft`, `exchange_reply_draft`, `exchange_forward_draft`, `exchange_update_draft`, `exchange_delete_draft`, `exchange_move_email`, `exchange_mark_email`, `exchange_delete_email`, `exchange_download_attachment`, `exchange_save_email` (plus `mark_as_read` and local `.eml` backup). Unopened messages may have preview only, attachments metadata only, and raw MIME is unavailable.
+  - **Old vs New Outlook guide:** Classic/Old Outlook shows the classic Mail/Calendar/Contacts tabs and folder sidebar with a top-right "New Outlook" switch; New Outlook uses the modern top search/toolbar layout without that switch (the Outlook menu has "Revert to Legacy Outlook") and stores its cache in `HxStore.hxd`. Both local source panels show this guide.
+  - Local sources never read/write EWS fields or host credentials; settings are preserved across switches. After loading folders, follow the clear order: **select folder permissions below first, then click Save above**.
+- **Local Index (Preview, off by default):** For Network Exchange (EWS), enable it in Settings to incrementally sync authorized folders' headers, bodies, and attachment metadata via EWS `SyncFolderHierarchy` / `SyncFolderItems` into a local `node:sqlite` (FTS5 trigram) index for fast offline Chinese search with zero third-party runtime dependencies. All writes remain direct EWS calls; queries and thread reconstruction re-check live folder ACLs and Emergency Lock, and transparently fall back to live EWS when unsynced or unavailable.
 - **Complete Draft-Only Composition Workflow:** Create standalone drafts (`exchange_save_draft`), native quoted Reply / Reply All drafts (`exchange_reply_draft`), native Forward drafts preserving original attachments and quoted threads (`exchange_forward_draft`), field-level updates (`exchange_update_draft`), and add/remove local file attachments—always saved to Drafts and never sent automatically.
 - **Categories, Importance, Batch Organization & Subfolder Creation:** Read and update `categories` and `importance` levels; batch move (`exchange_move_email`), mark (`exchange_mark_email`), or recoverably delete (`exchange_delete_email`) up to 50 messages per call; request unread/total counts on **authorized folders only** (`include_counts`); and create child folders under authorized parents (`exchange_create_folder`).
 - **Lossless `.eml` Export & Retention-Only Local Backup:** Save individual emails as RFC 822 `.eml` files via `exchange_save_email` (with optional non-inline attachments), or schedule automatic/manual local `.eml` backups (every 6h, daily, or weekly with startup catch-up) that remain untouched even if server emails are deleted or moved.
@@ -51,7 +57,7 @@ Supported DeepSeek Harness (DSH) host versions and active branches:
 
 ## Safety & Privacy Guarantees
 
-- **Draft-only by architecture:** No send-mail tool exists and the codebase contains zero EWS send execution paths. Drafts save strictly to **Drafts** in the active source (in Local Outlook mode, saved locally and synced by Outlook itself, requiring **Drafts** authorization) for human review before sending.
+- **Draft-only by architecture:** No send-mail tool exists and the codebase contains zero EWS send execution paths. Drafts save strictly to **Drafts** in the active source (in Old Outlook mode, saved locally and synced by Outlook itself, requiring **Drafts** authorization; New Outlook is read-only and has no draft tools) for human review before sending.
 - **No permanent deletion:** Passing `permanent: true` to `exchange_delete_email` fails closed unconditionally with `PERM_001` before any backend call; deletions only move messages to **Deleted Items**.
 - **On-demand `@mail` activation:** All 16 `exchange_*` tools and Exchange system instructions remain hidden until the user sends a standalone `@mail` token (word-bounded; ignores `@mail2`, `user@mail.company.com`, and assistant/tool messages).
 - **Per-account folder ACLs & instant Emergency Lock:**
@@ -60,9 +66,10 @@ Supported DeepSeek Harness (DSH) host versions and active branches:
   - Zero count leakage for forbidden folders: `exchange_list_folders` with `include_counts: true` returns `unread_count` and `total_count` **strictly on `readable: true` folders only**.
   - Controlled folder creation: `exchange_create_folder` requires an authorized parent folder and never alters whitelist rules automatically.
   - Reads live `state.json` (`0600` atomic writes) on every call, alongside a top-pinned global **Emergency Access Lock**.
+- **Local Index (Preview) isolated storage:** Only when explicitly enabled, each EWS account gets its own SQLite index under `$DSH_HOME/dsh-exchange/local-index/` (directory `0700` / files `0600`). Queries re-check live whitelist/blacklist ACLs and Emergency Lock; revoked or tightened folders are pruned on the next sync, and any thread containing a restricted-folder member is rejected as a whole (`PERM_001`).
 - **Attachment path confinement & credential isolation:**
   - Draft attachments are capped at **10** files and total size limits, resolved via `realpath`, and blocked from reading `$DSH_HOME/dsh-exchange` or `.credentials.yaml` (`PERM_001`).
-  - EWS passwords stay in `$DSH_HOME/.credentials.yaml` (`0600`) or `DSH_EXCHANGE_PASSWORD`—never stored in `state.json`, logs, or HTTP responses; Local Outlook mode never asks for EWS URLs or accesses credential storage.
+  - EWS passwords stay in `$DSH_HOME/.credentials.yaml` (`0600`) or `DSH_EXCHANGE_PASSWORD`—never stored in `state.json`, logs, or HTTP responses; Old/New Outlook modes never ask for EWS URLs or access credential storage.
   - Plain `http://` EWS URLs are rejected (`NET_001`) at save and connect time.
 - **Dual-layer `0600` local logs:**
   - Security Audit Log (`$DSH_HOME/dsh-exchange/audit.jsonl`, append-only): strict metadata allowlist (`ts`, `action`, `folder`, `emailId`, `outcome`, `code`, `count`, `elapsedMs`) with zero subjects, bodies, or secrets, preserved across UI clear.
@@ -76,7 +83,8 @@ Supported DeepSeek Harness (DSH) host versions and active branches:
 - **DeepSeek Harness (DSH):** `>=0.2.2-rc.3 <0.3.0`
 - **Node.js:** `^22.19.0 || >=24`
 - **Network Exchange (EWS) mode:** On-premises Microsoft Exchange Server with HTTPS EWS + NTLM (2013/2016/2019/SE; verified on Exchange Server SE `15.2.2562.49`). Microsoft 365 / OAuth2 is out of scope.
-- **Local Outlook (macOS) mode:** macOS (`darwin`) with Microsoft Outlook for Mac synced to the target Exchange account and Automation permission granted (reads already-synced local content only; unsupported on Windows/Linux).
+- **Old Outlook — Classic (macOS) mode:** macOS (`darwin`) with classic Microsoft Outlook for Mac synced to the target Exchange account and Automation permission granted (reads already-synced local content only; unsupported on Windows/Linux).
+- **New Outlook (Read-only, macOS) mode:** macOS (`darwin`) with New Outlook synced to the target account, Full Disk Access granted to the host app, and a system `python3` available on PATH (macOS typically provides `/usr/bin/python3`; override with `DSH_OUTLOOK_NEW_PYTHON`); reads only the local `HxStore.hxd` cache, supports the 5 read-only tools above, and does not support drafts/move/mark/delete/export/backup or EWS connectivity.
 
 ---
 
@@ -86,14 +94,14 @@ Supported DeepSeek Harness (DSH) host versions and active branches:
 
 ### Option 1: GitHub Release Tarball (Recommended)
 
-Download `Mail-Assistant-DSH-0.2.2-rc.3-v3.0.0.tgz` from [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) (or build locally via `npm run pack:release`), then install via either method:
+Download `Mail-Assistant-DSH-0.2.2-rc.3-v3.1.0-preview.5.tgz` from [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) (or build locally via `npm run pack:release`), then install via either method:
 
 #### 1. DSH Web UI (Recommended)
 
 1. Open **Plugins → Add plugin** in DSH.
 2. Paste the **full absolute path** to the `.tgz` file:
    ```text
-   /Users/<your-username>/Downloads/Mail-Assistant-DSH-0.2.2-rc.3-v3.0.0.tgz
+   /Users/<your-username>/Downloads/Mail-Assistant-DSH-0.2.2-rc.3-v3.1.0-preview.5.tgz
    ```
    > **Note:** Do **not** use `~/Downloads/...`; the Web UI does not expand `~` like a shell.
 3. Keep the default registry option (**do not** switch to Custom URL)—EWS is pre-bundled with zero runtime npm dependencies.
@@ -102,7 +110,7 @@ Download `Mail-Assistant-DSH-0.2.2-rc.3-v3.0.0.tgz` from [GitHub Releases](https
 #### 2. CLI
 
 ```bash
-dsh plugin --profile <your-profile> add /path/to/Mail-Assistant-DSH-0.2.2-rc.3-v3.0.0.tgz
+dsh plugin --profile <your-profile> add /path/to/Mail-Assistant-DSH-0.2.2-rc.3-v3.1.0-preview.5.tgz
 ```
 
 ### Option 2: GitHub Market Index / Pinned Git URL (In-Panel One-Click Updates)
@@ -175,7 +183,7 @@ If you hit `failed to import: Error: ENOENT: ...\.dsh\plugins\dsh-exchange\index
 
 Open **Mail Assistant** from the top-left global sidebar, **Settings → Mail Assistant**, or **Plugins → Mail Assistant**:
 
-1. **Configuration Tab:** Includes the header Version & Update bar, global **Emergency Access Lock**, **Mail Source & Connection** switcher (EWS vs. Local Outlook), folder probing, **Folder Access Policy** (configure folder selections below before clicking **Save** above; Local Outlook drafts require authorizing **Drafts**), the compact **Local Backup** card (directory, range, schedule, live Run/Stop, dual-key deduplication), and the sidebar shortcut toggle.
+1. **Configuration Tab:** Includes the header Version & Update bar, global **Emergency Access Lock**, **Mail Source & Connection** switcher (EWS / Old Outlook — Classic / New Outlook read-only), folder probing, **Folder Access Policy** (configure folder selections below before clicking **Save** above; Old Outlook drafts require authorizing **Drafts**), the compact **Local Backup** card (directory, range, schedule, live Run/Stop, dual-key deduplication; unavailable for New Outlook), and the sidebar shortcut toggle. The New Outlook panel shows the Old vs New distinction guide and the unavailable-tools list and never shows EWS URL/password fields.
 2. **Activity History Tab:** KPI cards, category filter chips (`All`, `Read`, `Drafts`, `Search`, `Organize`, `Blocked`), keyword search, legacy `audit.jsonl` merge, and two-step non-destructive display clear.
 3. **Backup History Tab:** Dedicated audit of manual and scheduled `.eml` backup runs with expandable failure summaries and non-destructive clear (never deletes `.eml` files, deduplication index, schedule slots, or `audit.jsonl`).
 4. **Tunable Limits (`~/.dsh/profiles/<profile>/cordis.patch.yml`):** Configure `limits.max_search_results` (`100`), `limits.max_attachment_mb` (`25`), `limits.max_email_export_mb` (`50`), `limits.max_body_chars` (`20000`), `limits.request_timeout_seconds` (`30`), and `trigger.explicit_prefix` (`'@mail'`).
@@ -195,6 +203,30 @@ Type `@mail` (or choose `mail` from the `@` menu) in any DSH conversation:
 Follow-up turns in the same session keep `exchange_*` tools active; conversations without `@mail` remain completely isolated.
 
 ---
+
+## Tool & Mail Source Support Matrix
+
+| Tool | Network Exchange (EWS) | Old Outlook — Classic | New Outlook (Read-only) |
+| --- | :---: | :---: | :---: |
+| `exchange_list_folders` | ✅ | ✅ | ✅ |
+| `exchange_search_emails` | ✅ | ✅ | ✅ |
+| `exchange_read_email` | ✅ | ✅ | ✅ (`mark_as_read` unsupported) |
+| `exchange_list_recent_emails` | ✅ | ✅ | ✅ |
+| `exchange_get_thread` | ✅ | ✅ | ✅ |
+| `exchange_create_folder` | ✅ | ✅ | ❌ |
+| `exchange_save_draft` | ✅ | ✅ | ❌ |
+| `exchange_reply_draft` | ✅ | ✅ | ❌ |
+| `exchange_forward_draft` | ✅ | ✅ | ❌ |
+| `exchange_update_draft` | ✅ | ✅ | ❌ |
+| `exchange_delete_draft` | ✅ | ✅ | ❌ |
+| `exchange_move_email` | ✅ | ✅ | ❌ |
+| `exchange_mark_email` | ✅ | ✅ | ❌ |
+| `exchange_delete_email` | ✅ | ✅ | ❌ |
+| `exchange_download_attachment` | ✅ | ✅ | ❌ |
+| `exchange_save_email` | ✅ | ✅ | ❌ |
+| Local `.eml` backup | ✅ | ✅ | ❌ |
+
+> Old Outlook means classic Microsoft Outlook for Mac via macOS Automation; New Outlook reads only the local synced cache, never connects to EWS, and requires Full Disk Access (FDA).
 
 ## Tool Reference (16 Tools)
 
@@ -217,7 +249,7 @@ Follow-up turns in the same session keep `exchange_*` tools active; conversation
 | `exchange_mark_email` | P1 | Mark one email (`email_id`) or up to 50 emails (`email_ids`) read/unread, flagged/unflagged, `importance`, and/or `categories` |
 | `exchange_delete_email` | P1 | Move one email (`email_id`) or up to 50 emails (`email_ids`) to Deleted Items (`permanent: true` is always rejected with `PERM_001`) |
 
-> **Draft & Local Outlook notes:** To keep native conversation threading in macOS Outlook, use `exchange_reply_draft` without overriding `subject`. In Local Outlook mode, `in_reply_to` on standalone drafts cannot write read-only headers, drafts save locally for Outlook to sync, and draft tools require authorizing the **Drafts** folder.
+> **Draft & Local Outlook notes:** To keep native conversation threading in macOS Outlook, use `exchange_reply_draft` without overriding `subject`. In Old Outlook mode, `in_reply_to` on standalone drafts cannot write read-only headers, drafts save locally for Outlook to sync, and draft tools require authorizing the **Drafts** folder. In **New Outlook (read-only)** mode only `exchange_list_folders`, `exchange_search_emails`, `exchange_read_email`, `exchange_list_recent_emails`, and `exchange_get_thread` are available; the other 11 tools (plus `mark_as_read`) and local `.eml` backup are unavailable.
 
 ---
 

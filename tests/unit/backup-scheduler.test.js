@@ -936,9 +936,9 @@ test('Cordis Context activates plugin cleanly and disposes scheduler timers and 
     }
 
     const fork = ctx.plugin(entry, { data_dir: dir })
-    await waitUntil(() => registeredRoutes.has(ROUTE_PATHS.status) && createdTimers.length === 2)
+    await waitUntil(() => registeredRoutes.has(ROUTE_PATHS.status) && createdTimers.length === 3)
     assert.equal(registeredTools.length, 16)
-    assert.equal(registeredRoutes.size, 12)
+    assert.equal(registeredRoutes.size, 14)
 
     await fork.dispose()
     for (const h of createdTimers) {

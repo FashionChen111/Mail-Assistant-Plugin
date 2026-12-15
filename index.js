@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { createBackupController } from './src/backup/scheduler.js'
 import { Config, resolveConfig } from './src/config.js'
+import { createLocalIndexController } from './src/local-index/controller.js'
 import { registerExchangeRoutes } from './src/routes.js'
 import { createSessionScope } from './src/scope.js'
 import { createExchangeTools, registerExchangeTools } from './src/tools/index.js'
@@ -18,18 +19,21 @@ export async function apply(ctx, rawConfig = {}) {
   const activityPath = join(config.dataDir, 'activity.jsonl')
 
   const scope = await createSessionScope(ctx, { explicitPrefix: config.explicitPrefix })
+  const localIndexController = createLocalIndexController({ ctx, config, statePath })
   const tools = createExchangeTools({
     ctx,
     config,
     statePath,
     auditPath,
     activityPath,
+    localIndexController,
   })
 
   const disposeTools = registerExchangeTools(ctx, { tools, scope })
   if (typeof ctx.effect === 'function') {
     ctx.effect(() => () => {
       disposeTools()
+      localIndexController.dispose()
       void scope.dispose()
     }, 'dsh-exchange: tools and scope')
   }
@@ -44,6 +48,7 @@ export async function apply(ctx, rawConfig = {}) {
       backupHistoryPath,
     })
     const stopScheduler = backupController.startScheduler()
+    const stopLocalIndexScheduler = localIndexController.startScheduler()
     const disposeRoutes = registerExchangeRoutes(webCtx, {
       statePath,
       auditPath,
@@ -51,10 +56,13 @@ export async function apply(ctx, rawConfig = {}) {
       backupHistoryPath,
       config,
       backupController,
+      localIndexController,
     })
     const cleanup = () => {
       stopScheduler()
+      stopLocalIndexScheduler()
       backupController.dispose()
+      localIndexController.dispose()
       if (typeof disposeRoutes === 'function') {
         disposeRoutes()
       }

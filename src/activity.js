@@ -10,11 +10,13 @@ const MAX_ARRAY_ITEM_LEN = 120
 
 export const ACTION_CATEGORIES = Object.freeze({
   list_folders: 'search',
+  create_folder: 'modify',
   search_emails: 'search',
   read_email: 'read',
   list_recent_emails: 'search',
   save_draft: 'draft',
   reply_draft: 'draft',
+  forward_draft: 'draft',
   update_draft: 'draft',
   delete_draft: 'draft',
   get_thread: 'read',
@@ -39,7 +41,9 @@ const SUMMARY_STRING_KEYS = new Set([
   'project',
   'fileName',
   'targetFolder',
+  'parentFolder',
   'receivedTime',
+  'importance',
 ])
 
 const SUMMARY_BOOLEAN_KEYS = new Set([
@@ -77,6 +81,8 @@ const SUMMARY_INTEGER_KEYS = new Set([
   'blockingCount',
   'nextActionCount',
   'size',
+  'batchCount',
+  'failedCount',
 ])
 
 const SUMMARY_ARRAY_KEYS = new Set([
@@ -85,6 +91,7 @@ const SUMMARY_ARRAY_KEYS = new Set([
   'issueKeys',
   'sampleSubjects',
   'sampleTitles',
+  'categories',
 ])
 
 // Shared per-path write queue so logger instances (tools + routes) serialize cleanly.

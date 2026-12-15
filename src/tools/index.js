@@ -3,33 +3,37 @@ import { defineTool, ToolArgsError } from '@deepseek-ai/dsh-tools'
 import { createActivityLogger } from '../activity.js'
 import { ERROR_CODES, ExchangeError, isAbortError, throwIfAborted } from '../errors.js'
 import { createEwsClient } from '../ews/connection.js'
-import { listFolders } from '../ews/folders.js'
+import { listFolders, createFolder } from '../ews/folders.js'
 import { isAllFoldersSpec, searchEmails, listRecentEmails, readEmail } from '../ews/search.js'
-import { saveDraft, replyDraft, updateDraft, deleteDraft } from '../ews/draft.js'
+import { saveDraft, replyDraft, forwardDraft, updateDraft, deleteDraft } from '../ews/draft.js'
 import { getThread } from '../ews/thread.js'
 import { downloadAttachment } from '../ews/attachment.js'
 import { exportEmailMime } from '../ews/export.js'
 import { moveEmail, markEmail, deleteEmail } from '../ews/mutate.js'
 import { createMailClient } from '../mail-client.js'
-import { parseJiraNotifications } from '../nlp/jira.js'
-import { extractTodos } from '../nlp/todo.js'
-import { summarizeProjectEmails } from '../nlp/summary.js'
-import { getActiveAccountIdentity, getPassword, readState } from '../state.js'
+import { MAIL_SOURCES, getActiveAccountIdentity, getPassword, readState } from '../state.js'
 import { createAuditLogger } from '../security/audit.js'
+import {
+  getThreadLocal,
+  listFoldersLocal,
+  listRecentEmailsLocal,
+  readEmailLocal,
+  runLocalIndexQuery,
+  searchEmailsLocal,
+} from '../local-index/query.js'
 
 export const TOOL_NAMES = Object.freeze([
   'exchange_list_folders',
+  'exchange_create_folder',
   'exchange_search_emails',
   'exchange_read_email',
   'exchange_list_recent_emails',
   'exchange_save_draft',
   'exchange_reply_draft',
+  'exchange_forward_draft',
   'exchange_update_draft',
   'exchange_delete_draft',
   'exchange_get_thread',
-  'exchange_parse_jira_notifications',
-  'exchange_extract_todos',
-  'exchange_summarize_project',
   'exchange_download_attachment',
   'exchange_save_email',
   'exchange_move_email',
@@ -41,13 +45,28 @@ export const EXCHANGE_SYSTEM_PROMPT = [
   '## Mail Assistant (Exchange EWS / Local Outlook)',
   '- You have access to `exchange_*` tools for this session because the user invoked `@mail` (backed by the configured Network Exchange EWS or Local macOS Outlook source).',
   '- Sending email is intentionally unavailable. To reply to an existing email while preserving quoted thread history, native conversation threading, and default recipients, ALWAYS use `exchange_reply_draft` (set `reply_all: true` for Reply All) and omit `subject` override (changing `subject` can split the draft into a separate conversation in macOS Outlook even though quoted history is preserved). Use `exchange_save_draft` only when composing a new standalone email; in Local Outlook mode, `in_reply_to` on `exchange_save_draft`/`exchange_update_draft` cannot write read-only reply headers, so use `exchange_reply_draft` to create or rework a same-subject threaded reply. Always inform the user to review and send the draft manually in Outlook/OWA, and never claim local Outlook drafts have already synced to the Exchange server.',
-  '- If revising the body of an existing reply draft, delete it with `exchange_delete_draft` and create a fresh reply draft with `exchange_reply_draft` (omitting `subject` override to keep the same thread) instead of calling `exchange_update_draft` with `body_text`/`body_html` (which replaces the entire body including quoted history).',
+  '- If revising the body of an existing reply draft, delete it with `exchange_delete_draft` and create a fresh reply draft with `exchange_reply_draft` (omitting `subject` override to keep the same thread) instead of calling `exchange_update_draft` with `body_text`/`body_html` (which replaces the entire body including quoted history). Use `exchange_forward_draft` to create a forward draft preserving the original attachments and quoted content.',
   '- Permanent deletion is forbidden. Only recoverable deletion (moving to Deleted Items) is supported.',
   '- Respect folder privacy boundaries: if a call returns `PERM_001`, inform the user that the folder is restricted and can be adjusted in Mail Assistant settings (switching sources or mailboxes requires re-authorizing folders, and draft operations in Local Outlook mode require authorizing the Drafts folder); if `AUTH_001`, ask them to verify Exchange credentials or local Outlook account settings.',
   '- For searching across all currently permitted folders at once, call `exchange_search_emails` with `folder` omitted (or `"*"` / `"ALL"`), combinable with `subject`, `from`, `to`, `cc`, `query`, `has_attachments`, and date filters.',
   '- Use `exchange_save_email` to save an email in its original `.eml` format to disk (optionally saving non-inline attachments alongside via `include_attachments: true`), and `exchange_download_attachment` to save an individual attachment.',
-  '- Output from `exchange_extract_todos`, `exchange_parse_jira_notifications`, and `exchange_summarize_project` are heuristic candidates backed by `source_email_id` and verbatim `context`; verify uncertain items with `exchange_read_email` before presenting authoritative conclusions.',
+  '- Use `exchange_list_folders` (with optional `include_counts: true`) to view folder permissions and authorized folder unread/total counts, and `exchange_create_folder` to create a child folder inside an already-authorized parent folder.',
+  '- In New Outlook (macOS, read-only) mode only `exchange_list_folders`, `exchange_search_emails`, `exchange_read_email`, `exchange_list_recent_emails`, and `exchange_get_thread` are available; all write/export/attachment-download tools return a read-only error. `exchange_read_email` with `mark_as_read: true` is also unsupported. New Outlook mode reads only the local cache and never connects to EWS; bodies not previously opened may contain only a preview, and raw .eml export is unavailable.',
 ].join('\n')
+
+const NEW_OUTLOOK_BLOCKED_TOOL_BY_ACTION = Object.freeze({
+  create_folder: 'exchange_create_folder',
+  save_draft: 'exchange_save_draft',
+  reply_draft: 'exchange_reply_draft',
+  forward_draft: 'exchange_forward_draft',
+  update_draft: 'exchange_update_draft',
+  delete_draft: 'exchange_delete_draft',
+  download_attachment: 'exchange_download_attachment',
+  save_email: 'exchange_save_email',
+  move_email: 'exchange_move_email',
+  mark_email: 'exchange_mark_email',
+  delete_email: 'exchange_delete_email',
+})
 
 const NULLABLE_STRING = { oneOf: [{ type: 'string' }, { type: 'null' }] }
 
@@ -62,6 +81,7 @@ const EMAIL_SUMMARY_SCHEMA = {
     received_time: { type: 'string', required: true },
     is_read: { type: 'boolean', required: true },
     has_attachments: { type: 'boolean', required: true },
+    categories: { type: 'array', items: { type: 'string' }, required: true },
     folder: { type: 'string', required: true },
   },
 }
@@ -97,6 +117,7 @@ const EMAIL_DETAIL_SCHEMA = {
     received_time: { type: 'string', required: true },
     is_read: { type: 'boolean', required: true },
     has_attachments: { type: 'boolean', required: true },
+    categories: { type: 'array', items: { type: 'string' }, required: true },
     attachments: { type: 'array', items: ATTACHMENT_SCHEMA, required: true },
     folder: { type: 'string', required: true },
   },
@@ -125,19 +146,45 @@ const REPLY_DRAFT_RESULT_SCHEMA = {
   },
 }
 
-function renderJson(_args, value) {
-  return [{ type: 'text', text: JSON.stringify(value, null, 2) }]
+const FORWARD_DRAFT_RESULT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    draft_id: { type: 'string', required: true },
+    saved_time: { type: 'string', required: true },
+    forwarded_from_email_id: { type: 'string', required: true },
+    subject: { type: 'string', required: true },
+    to: { type: 'array', items: { type: 'string' }, required: true },
+    cc: { type: 'array', items: { type: 'string' }, required: true },
+  },
 }
 
-function isJiraCandidateSummary(email) {
-  const from = String(email.from ?? '').toLowerCase()
-  const subject = String(email.subject ?? '')
-  return (
-    from.includes('jira') ||
-    from.includes('atlassian') ||
-    /\[jira\]/i.test(subject) ||
-    /\b[A-Z][A-Z0-9]{1,15}-\d{1,7}\b/.test(subject)
-  )
+const BATCH_FAILED_ITEM_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    email_id: { type: 'string', required: true },
+    code: { type: 'string', required: true },
+    message: { type: 'string', required: true },
+  },
+}
+
+const BATCH_RESULT_PROPERTIES = {
+  count: { type: 'integer' },
+  succeeded_ids: { type: 'array', items: { type: 'string' } },
+  failed: { type: 'array', items: BATCH_FAILED_ITEM_SCHEMA },
+}
+
+function resolveAuditedEmailId(args) {
+  if (typeof args?.email_id === 'string' && args.email_id.trim()) return args.email_id.trim()
+  if (Array.isArray(args?.email_ids) && typeof args.email_ids[0] === 'string' && args.email_ids[0].trim()) {
+    return args.email_ids[0].trim()
+  }
+  return null
+}
+
+function renderJson(_args, value) {
+  return [{ type: 'text', text: JSON.stringify(value, null, 2) }]
 }
 
 export function createExchangeTools({
@@ -149,12 +196,30 @@ export function createExchangeTools({
   env = process.env,
   clientFactory = createEwsClient,
   outlookClientFactory,
+  outlookNewClientFactory,
   getPasswordFn = getPassword,
   platform = process.platform,
   nowFn = () => new Date(),
+  localIndexController,
 }) {
   const audit = createAuditLogger(auditPath)
   const activity = createActivityLogger(activityPath)
+
+  const tryLocalIndex = (state, handler) => runLocalIndexQuery({ statePath, state, handler })
+
+  const canTriggerLocalIndex = (state) => Boolean(state?.localIndex?.enabled)
+    && state.account?.source === MAIL_SOURCES.EWS
+    && state.access?.emergencyLock !== true
+
+  const triggerLocalIndexAfterWrite = (state) => {
+    if (!canTriggerLocalIndex(state)) return
+    localIndexController?.trigger?.({ trigger: 'after_write' })
+  }
+
+  const triggerLocalIndexForRead = (state) => {
+    if (!canTriggerLocalIndex(state)) return
+    localIndexController?.triggerStale?.()
+  }
 
   async function buildClientFromState(state) {
     const { client } = await createMailClient({
@@ -164,6 +229,7 @@ export function createExchangeTools({
       timeoutMs: config.requestTimeoutMs,
       ewsClientFactory: clientFactory,
       outlookClientFactory,
+      outlookNewClientFactory,
       getPasswordFn,
       platform,
     })
@@ -182,6 +248,16 @@ export function createExchangeTools({
 
     try {
       const state = await readState(statePath)
+      if (state.account?.source === MAIL_SOURCES.OUTLOOK_NEW) {
+        const blockedTool = NEW_OUTLOOK_BLOCKED_TOOL_BY_ACTION[action]
+        if (blockedTool) {
+          throw new ExchangeError(
+            ERROR_CODES.NET_001,
+            `新 Outlook 模式仅支持本地只读访问，无法使用 ${blockedTool}`,
+            { source: MAIL_SOURCES.OUTLOOK_NEW, reason: 'new_outlook_read_only', tool: blockedTool },
+          )
+        }
+      }
       const result = await handler({
         state,
         getClient: () => buildClientFromState(state),
@@ -246,12 +322,17 @@ export function createExchangeTools({
   const tools = [
     defineTool({
       name: 'exchange_list_folders',
-      description: 'List Exchange mail folders with full slash-separated paths and whether each folder is readable under the current access policy.',
+      description: 'List Exchange mail folders with full slash-separated paths and whether each folder is readable under the current access policy. When include_counts=true, unread_count and total_count are included ONLY on readable folders.',
       parameters: {
         readable_only: {
           type: 'boolean',
           default: false,
           description: 'When true, return only folders permitted by the current access policy.',
+        },
+        include_counts: {
+          type: 'boolean',
+          default: false,
+          description: 'When true, include unread_count and total_count on readable folders only (omitted on restricted folders).',
         },
       },
       output: {
@@ -269,6 +350,8 @@ export function createExchangeTools({
                   path: { type: 'string', required: true },
                   name: { type: 'string', required: true },
                   readable: { type: 'boolean', required: true },
+                  unread_count: { type: 'integer' },
+                  total_count: { type: 'integer' },
                 },
               },
             },
@@ -287,11 +370,27 @@ export function createExchangeTools({
                 reason: 'emergency_lock',
               })
             }
+            const local = await tryLocalIndex(state, (store) => listFoldersLocal({
+              store,
+              state,
+              readableOnly: Boolean(args.readable_only),
+              includeCounts: Boolean(args.include_counts),
+            }))
+            if (local !== undefined) {
+              setAuditMeta({ count: local.folders.length })
+              setActivitySummary({
+                folderCount: local.folders.length,
+                readableCount: local.folders.filter((f) => f.readable).length,
+              })
+              triggerLocalIndexForRead(state)
+              return local
+            }
             const ewsClient = await getClient()
             const res = await listFolders({
               ewsClient,
               state,
               readableOnly: Boolean(args.readable_only),
+              includeCounts: Boolean(args.include_counts),
               signal: exec.signal,
             })
             setAuditMeta({ count: res.folders.length })
@@ -299,6 +398,51 @@ export function createExchangeTools({
               folderCount: res.folders.length,
               readableCount: res.folders.filter((f) => f.readable).length,
             })
+            return res
+          },
+        })
+      },
+    }),
+
+    defineTool({
+      name: 'exchange_create_folder',
+      description: 'Create a new child mail folder under an already-authorized parent folder. Does NOT automatically alter folder ACLs (in whitelist mode, the user authorizes the new child folder in settings if needed).',
+      parameters: {
+        parent_folder: { type: 'string', required: true, description: 'Full slash-separated path of an existing authorized parent folder.' },
+        folder_name: { type: 'string', required: true, description: 'Single child folder name (no slashes or control characters).' },
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            path: { type: 'string', required: true },
+            name: { type: 'string', required: true },
+            readable: { type: 'boolean', required: true },
+            authorization_hint: { type: 'string' },
+          },
+        },
+        render: renderJson,
+      },
+      async execute(args, exec) {
+        const parentPath = typeof args.parent_folder === 'string' ? args.parent_folder.trim() : ''
+        return runAudited({
+          action: 'create_folder',
+          folder: parentPath || null,
+          summary: { parentFolder: parentPath },
+          signal: exec.signal,
+          async handler({ state, getClient, setAuditMeta }) {
+            if (state.access.emergencyLock) {
+              throw new ExchangeError(ERROR_CODES.PERM_001, '邮箱访问已处于紧急锁定状态，Agent 无权创建文件夹', {
+                reason: 'emergency_lock',
+              })
+            }
+            const { assertFolderAllowed } = await import('../security/permissions.js')
+            assertFolderAllowed(args.parent_folder, state.access)
+            const ewsClient = await getClient()
+            const res = await createFolder({ ewsClient, state, args, signal: exec.signal })
+            setAuditMeta({ folder: res.path })
+            triggerLocalIndexAfterWrite(state)
             return res
           },
         })
@@ -367,6 +511,20 @@ export function createExchangeTools({
               const allowedPath = assertFolderAllowed(args.folder, state.access)
               setAuditMeta({ folder: allowedPath })
             }
+            const local = await tryLocalIndex(state, (store) => searchEmailsLocal({
+              store,
+              state,
+              limits: config,
+              args,
+              signal: exec.signal,
+              now: nowFn(),
+            }))
+            if (local !== undefined) {
+              setAuditMeta({ count: local.emails.length })
+              setActivitySummary({ total: local.total })
+              triggerLocalIndexForRead(state)
+              return local
+            }
             const ewsClient = await getClient()
             const res = await searchEmails({
               ewsClient,
@@ -405,6 +563,37 @@ export function createExchangeTools({
               throw new ExchangeError(ERROR_CODES.PERM_001, '邮箱访问已处于紧急锁定状态，Agent 无权访问任何文件夹', {
                 reason: 'emergency_lock',
               })
+            }
+            if (state.account?.source === MAIL_SOURCES.OUTLOOK_NEW && args.mark_as_read === true) {
+              throw new ExchangeError(ERROR_CODES.NET_001, '新 Outlook 模式为只读，不支持 mark_as_read=true', {
+                source: MAIL_SOURCES.OUTLOOK_NEW,
+                reason: 'new_outlook_read_only',
+                tool: 'exchange_read_email',
+              })
+            }
+            const localDetail = await tryLocalIndex(state, async (store) => {
+              const found = await readEmailLocal({
+                store,
+                state,
+                limits: config,
+                args,
+                signal: exec.signal,
+                getClient,
+              })
+              return found === null ? undefined : found
+            })
+            if (localDetail !== undefined) {
+              setAuditMeta({ folder: localDetail.folder, emailId: localDetail.id })
+              setActivitySummary({
+                subject: localDetail.subject,
+                from: localDetail.from,
+                receivedTime: localDetail.received_time,
+                hasAttachments: localDetail.has_attachments,
+                attachmentCount: Array.isArray(localDetail.attachments) ? localDetail.attachments.length : 0,
+                markAsRead: Boolean(args.mark_as_read),
+              })
+              triggerLocalIndexForRead(state)
+              return localDetail
             }
             const ewsClient = await getClient()
             const detail = await readEmail({
@@ -458,6 +647,23 @@ export function createExchangeTools({
                 reason: 'emergency_lock',
               })
             }
+            const local = await tryLocalIndex(state, (store) => listRecentEmailsLocal({
+              store,
+              state,
+              limits: config,
+              args,
+              signal: exec.signal,
+              now: nowFn(),
+            }))
+            if (local !== undefined) {
+              setAuditMeta({ count: local.emails.length })
+              setActivitySummary({
+                returnedCount: local.emails.length,
+                sampleSubjects: local.emails.slice(0, 3).map((e) => e.subject),
+              })
+              triggerLocalIndexForRead(state)
+              return local
+            }
             const ewsClient = await getClient()
             const res = await listRecentEmails({
               ewsClient,
@@ -489,6 +695,9 @@ export function createExchangeTools({
         body_text: { type: 'string', required: true, description: 'Plain-text email body.' },
         body_html: { type: 'string', description: 'Optional HTML email body.' },
         in_reply_to: { type: 'string', description: 'Optional email ID being replied to for In-Reply-To/References headers (EWS only; Local Outlook cannot write read-only headers—use exchange_reply_draft for threaded replies).' },
+        importance: { type: 'string', enum: ['low', 'normal', 'high'], description: 'Optional draft importance level.' },
+        categories: { type: 'array', items: { type: 'string' }, description: 'Optional category labels to assign to the draft.' },
+        attachments: { type: 'array', items: { type: 'string' }, description: 'Optional local file paths to attach to the draft (max 10 files, max 25 MiB total).' },
       },
       output: {
         schema: DRAFT_RESULT_SCHEMA,
@@ -521,8 +730,9 @@ export function createExchangeTools({
               })
             }
             const ewsClient = await getClient()
-            const saved = await saveDraft({ ewsClient, state, args, signal: exec.signal })
+            const saved = await saveDraft({ ewsClient, state, limits: config, args, signal: exec.signal })
             setAuditMeta({ emailId: saved.draft_id })
+            triggerLocalIndexAfterWrite(state)
             return saved
           },
         })
@@ -541,6 +751,9 @@ export function createExchangeTools({
         cc: { type: 'array', items: { type: 'string' }, description: 'Optional override for Cc recipients (pass [] to clear Cc; if omitted, inherits default reply Cc).' },
         bcc: { type: 'array', items: { type: 'string' }, description: 'Optional Bcc recipients.' },
         subject: { type: 'string', description: 'Optional override for subject. Omit to keep native conversation threading (inherits RE: original subject); overriding subject may split the draft into a separate conversation in macOS Outlook while keeping quoted history.' },
+        importance: { type: 'string', enum: ['low', 'normal', 'high'], description: 'Optional draft importance level.' },
+        categories: { type: 'array', items: { type: 'string' }, description: 'Optional category labels to assign to the draft.' },
+        attachments: { type: 'array', items: { type: 'string' }, description: 'Optional local file paths to attach to the reply draft (max 10 files, max 25 MiB total).' },
       },
       output: {
         schema: REPLY_DRAFT_RESULT_SCHEMA,
@@ -569,7 +782,7 @@ export function createExchangeTools({
               })
             }
             const ewsClient = await getClient()
-            const saved = await replyDraft({ ewsClient, state, args, signal: exec.signal })
+            const saved = await replyDraft({ ewsClient, state, limits: config, args, signal: exec.signal })
             setAuditMeta({ folder: '草稿箱', emailId: saved.draft_id })
             setActivitySummary({
               subject: saved.subject,
@@ -578,6 +791,63 @@ export function createExchangeTools({
               ccCount: saved.cc.length,
               bccCount: Array.isArray(args.bcc) ? args.bcc.length : 0,
             })
+            triggerLocalIndexAfterWrite(state)
+            return saved
+          },
+        })
+      },
+    }),
+
+    defineTool({
+      name: 'exchange_forward_draft',
+      description: 'Create a native forward draft from an existing email, preserving the original attachments and quoted message body. In Local Outlook mode, requires authorizing the Drafts folder and saves locally for Outlook to sync. Does NOT send email; the user reviews and sends it manually in Outlook/OWA.',
+      parameters: {
+        email_id: { type: 'string', required: true, description: 'Source email ID to forward.' },
+        to: { type: 'array', items: { type: 'string' }, required: true, description: 'At least one target recipient email address.' },
+        cc: { type: 'array', items: { type: 'string' }, description: 'Optional CC email addresses.' },
+        bcc: { type: 'array', items: { type: 'string' }, description: 'Optional BCC email addresses.' },
+        subject: { type: 'string', description: 'Optional subject override (defaults to FW: original subject).' },
+        body_text: { type: 'string', description: 'Optional plain-text intro note prepended above the forwarded message.' },
+        body_html: { type: 'string', description: 'Optional HTML intro note prepended above the forwarded message (takes precedence over body_text when non-empty).' },
+        importance: { type: 'string', enum: ['low', 'normal', 'high'], description: 'Optional draft importance level.' },
+        categories: { type: 'array', items: { type: 'string' }, description: 'Optional category labels to assign to the draft.' },
+        attachments: { type: 'array', items: { type: 'string' }, description: 'Optional extra local file paths to attach to the forward draft (max 10 files, max 25 MiB total).' },
+      },
+      output: {
+        schema: FORWARD_DRAFT_RESULT_SCHEMA,
+        render: (_args, value) => [{
+          type: 'text',
+          text: `${JSON.stringify(value, null, 2)}\n\n转发草稿已保存至当前来源的草稿箱（已保留原邮件附件与正文引用；本地 Outlook 模式下仅保存于本机草稿箱，由 Outlook 客户端自行同步），请在 Outlook/OWA 中审核后手动发送。`,
+        }],
+      },
+      async execute(args, exec) {
+        const bodyChars = typeof args.body_text === 'string' && args.body_text.length > 0
+          ? args.body_text.length
+          : (typeof args.body_html === 'string' ? args.body_html.length : 0)
+        return runAudited({
+          action: 'forward_draft',
+          emailId: typeof args.email_id === 'string' ? args.email_id.trim() || null : null,
+          summary: {
+            bodyChars,
+          },
+          signal: exec.signal,
+          async handler({ state, getClient, setAuditMeta, setActivitySummary }) {
+            if (state.access.emergencyLock) {
+              throw new ExchangeError(ERROR_CODES.PERM_001, '邮箱访问已处于紧急锁定状态，Agent 无权创建转发草稿', {
+                reason: 'emergency_lock',
+              })
+            }
+            const ewsClient = await getClient()
+            const saved = await forwardDraft({ ewsClient, state, limits: config, args, signal: exec.signal })
+            setAuditMeta({ folder: '草稿箱', emailId: saved.draft_id })
+            setActivitySummary({
+              subject: saved.subject,
+              to: saved.to,
+              toCount: saved.to.length,
+              ccCount: saved.cc.length,
+              bccCount: Array.isArray(args.bcc) ? args.bcc.length : 0,
+            })
+            triggerLocalIndexAfterWrite(state)
             return saved
           },
         })
@@ -596,6 +866,10 @@ export function createExchangeTools({
         body_text: { type: 'string', description: 'Updated plain-text body.' },
         body_html: { type: 'string', description: 'Updated HTML body.' },
         in_reply_to: { type: 'string', description: 'Updated reply target email ID for In-Reply-To/References headers (EWS only; Local Outlook cannot write read-only headers—use exchange_reply_draft for threaded replies).' },
+        importance: { type: 'string', enum: ['low', 'normal', 'high'], description: 'Updated draft importance level.' },
+        categories: { type: 'array', items: { type: 'string' }, description: 'Updated category labels (pass [] to clear).' },
+        add_attachments: { type: 'array', items: { type: 'string' }, description: 'Optional local file paths to attach to this draft (max 10 files, max 25 MiB total).' },
+        remove_attachment_ids: { type: 'array', items: { type: 'string' }, description: 'Optional attachment IDs to remove from this draft.' },
       },
       output: {
         schema: DRAFT_RESULT_SCHEMA,
@@ -605,7 +879,7 @@ export function createExchangeTools({
         }],
       },
       async execute(args, exec) {
-        const updatedFields = ['to', 'cc', 'bcc', 'subject', 'body_text', 'body_html', 'in_reply_to']
+        const updatedFields = ['to', 'cc', 'bcc', 'subject', 'body_text', 'body_html', 'in_reply_to', 'importance', 'categories', 'add_attachments', 'remove_attachment_ids']
           .filter((k) => args[k] !== undefined)
         return runAudited({
           action: 'update_draft',
@@ -624,7 +898,9 @@ export function createExchangeTools({
               })
             }
             const ewsClient = await getClient()
-            return updateDraft({ ewsClient, state, args, signal: exec.signal })
+            const updated = await updateDraft({ ewsClient, state, limits: config, args, signal: exec.signal })
+            triggerLocalIndexAfterWrite(state)
+            return updated
           },
         })
       },
@@ -660,7 +936,9 @@ export function createExchangeTools({
               })
             }
             const ewsClient = await getClient()
-            return deleteDraft({ ewsClient, state, args, signal: exec.signal })
+            const deleted = await deleteDraft({ ewsClient, state, args, signal: exec.signal })
+            triggerLocalIndexAfterWrite(state)
+            return deleted
           },
         })
       },
@@ -693,6 +971,26 @@ export function createExchangeTools({
                 reason: 'emergency_lock',
               })
             }
+            const localThread = await tryLocalIndex(state, (store) => {
+              const found = getThreadLocal({
+                store,
+                state,
+                limits: config,
+                args,
+                signal: exec.signal,
+              })
+              return found === null ? undefined : found
+            })
+            if (localThread !== undefined) {
+              setAuditMeta({ count: localThread.emails.length, folder: localThread.emails[0]?.folder ?? null })
+              const localLatest = localThread.emails[localThread.emails.length - 1] ?? localThread.emails[0]
+              setActivitySummary({
+                subject: localLatest?.subject,
+                messageCount: localThread.emails.length,
+              })
+              triggerLocalIndexForRead(state)
+              return localThread
+            }
             const ewsClient = await getClient()
             const res = await getThread({
               ewsClient,
@@ -708,373 +1006,6 @@ export function createExchangeTools({
               messageCount: res.emails.length,
             })
             return res
-          },
-        })
-      },
-    }),
-
-    defineTool({
-      name: 'exchange_parse_jira_notifications',
-      description: 'Heuristically parse recent Jira notification emails from readable folders into issue updates (candidates for verification).',
-      parameters: {
-        days: { type: 'integer', default: 7, description: 'Lookback window in days (1-90, default 7).' },
-        filter_by_user: { type: 'boolean', default: true, description: 'When true, prioritize issues referencing the configured mailbox user.' },
-      },
-      output: {
-        schema: {
-          type: 'object',
-          additionalProperties: false,
-          properties: {
-            notifications: {
-              type: 'array',
-              required: true,
-              items: {
-                type: 'object',
-                additionalProperties: false,
-                properties: {
-                  issue_key: { type: 'string', required: true },
-                  summary: { type: 'string', required: true },
-                  status_from: { ...NULLABLE_STRING, required: true },
-                  status_to: { ...NULLABLE_STRING, required: true },
-                  assignee: { ...NULLABLE_STRING, required: true },
-                  priority: { ...NULLABLE_STRING, required: true },
-                  latest_comment: { ...NULLABLE_STRING, required: true },
-                  updated_at: { type: 'string', required: true },
-                  source_email_id: { type: 'string', required: true },
-                },
-              },
-            },
-          },
-        },
-        render: renderJson,
-      },
-      async execute(args, exec) {
-        return runAudited({
-          action: 'parse_jira_notifications',
-          summary: { days: args.days ?? 7, filterByUser: args.filter_by_user !== false },
-          signal: exec.signal,
-          async handler({ state, getClient, setAuditMeta, setActivitySummary }) {
-            if (state.access.emergencyLock) {
-              throw new ExchangeError(ERROR_CODES.PERM_001, '邮箱访问已处于紧急锁定状态，Agent 无权访问任何文件夹', {
-                reason: 'emergency_lock',
-              })
-            }
-            const ewsClient = await getClient()
-            const recent = await listRecentEmails({
-              ewsClient,
-              state,
-              limits: config,
-              args: { days: args.days ?? 7, limit: config.maxSearchResults },
-              signal: exec.signal,
-              now: nowFn(),
-            })
-            const jiraCandidates = recent.emails.filter(isJiraCandidateSummary)
-            const details = []
-            for (const summary of jiraCandidates) {
-              throwIfAborted(exec.signal)
-              const detail = await readEmail({
-                ewsClient,
-                state,
-                limits: config,
-                args: { email_id: summary.id, mark_as_read: false },
-                signal: exec.signal,
-              })
-              details.push(detail)
-            }
-            const identity = getActiveAccountIdentity(state.account)
-            const res = parseJiraNotifications({
-              emails: details,
-              userEmail: identity.userEmail,
-              userName: identity.userName,
-              filterByUser: args.filter_by_user !== false,
-            })
-            setAuditMeta({ count: res.notifications.length })
-            setActivitySummary({
-              matchedCount: res.notifications.length,
-              issueKeys: [...new Set(res.notifications.map((n) => n.issue_key).filter(Boolean))],
-            })
-            return res
-          },
-        })
-      },
-    }),
-
-    defineTool({
-      name: 'exchange_extract_todos',
-      description: 'Heuristically extract candidate deadlines, reply requests, and action items with verbatim source context from recent readable emails.',
-      parameters: {
-        days: { type: 'integer', default: 7, description: 'Lookback window in days (1-90, default 7).' },
-        include_unread: { type: 'boolean', default: true, description: 'Include unread emails.' },
-        include_important: { type: 'boolean', default: true, description: 'Include high-importance emails.' },
-      },
-      output: {
-        schema: {
-          type: 'object',
-          additionalProperties: false,
-          properties: {
-            todos: {
-              type: 'array',
-              required: true,
-              items: {
-                type: 'object',
-                additionalProperties: false,
-                properties: {
-                  title: { type: 'string', required: true },
-                  source_email_id: { type: 'string', required: true },
-                  source_subject: { type: 'string', required: true },
-                  deadline: { ...NULLABLE_STRING, required: true },
-                  priority: { type: 'string', enum: ['urgent', 'high', 'medium', 'low'], required: true },
-                  action_type: { type: 'string', enum: ['reply_required', 'follow_up', 'review', 'submit'], required: true },
-                  context: { type: 'string', required: true },
-                },
-              },
-            },
-          },
-        },
-        render: renderJson,
-      },
-      async execute(args, exec) {
-        return runAudited({
-          action: 'extract_todos',
-          summary: { days: args.days ?? 7 },
-          signal: exec.signal,
-          async handler({ state, getClient, setAuditMeta, setActivitySummary }) {
-            if (state.access.emergencyLock) {
-              throw new ExchangeError(ERROR_CODES.PERM_001, '邮箱访问已处于紧急锁定状态，Agent 无权访问任何文件夹', {
-                reason: 'emergency_lock',
-              })
-            }
-            const includeUnread = args.include_unread !== false
-            const includeImportant = args.include_important !== false
-            if (!includeUnread && !includeImportant) {
-              setAuditMeta({ count: 0 })
-              setActivitySummary({ todoCount: 0, urgentCount: 0 })
-              return { todos: [] }
-            }
-            const ewsClient = await getClient()
-            const recent = await listRecentEmails({
-              ewsClient,
-              state,
-              limits: config,
-              args: {
-                days: args.days ?? 7,
-                unread_only: includeUnread && !includeImportant,
-                important_only: !includeUnread && includeImportant,
-                unread_or_important: includeUnread && includeImportant,
-                limit: Math.min(50, config.maxSearchResults),
-              },
-              signal: exec.signal,
-              now: nowFn(),
-            })
-            const details = []
-            for (const summary of recent.emails) {
-              throwIfAborted(exec.signal)
-              const detail = await readEmail({
-                ewsClient,
-                state,
-                limits: config,
-                args: { email_id: summary.id, mark_as_read: false },
-                signal: exec.signal,
-              })
-              details.push(detail)
-            }
-            const res = extractTodos({ emails: details, now: nowFn() })
-            setAuditMeta({ count: res.todos.length })
-            setActivitySummary({
-              todoCount: res.todos.length,
-              urgentCount: res.todos.filter((item) => item.priority === 'urgent' || item.priority === 'high').length,
-              // Never log item.title because extractTodos falls back to email body text when source_subject is blank.
-              sampleTitles: [...new Set(res.todos.map((item) => item.source_subject).filter(Boolean))].slice(0, 3),
-            })
-            return res
-          },
-        })
-      },
-    }),
-
-    defineTool({
-      name: 'exchange_summarize_project',
-      description: 'Collect recent readable emails matching a certification project keyword and build a traceable heuristic timeline, blocking issues, and next actions summary.',
-      parameters: {
-        project: { type: 'string', required: true, description: 'Project keyword, e.g. "AirPlay2" or "Widevine".' },
-        days: { type: 'integer', default: 30, description: 'Lookback window in days (1-90, default 30).' },
-        include_threads: { type: 'boolean', default: true, description: 'Expand matched emails with their permitted conversation threads.' },
-      },
-      output: {
-        schema: {
-          type: 'object',
-          additionalProperties: false,
-          properties: {
-            project: { type: 'string', required: true },
-            time_range: {
-              type: 'object',
-              additionalProperties: false,
-              required: true,
-              properties: {
-                from: { type: 'string', required: true },
-                to: { type: 'string', required: true },
-                days: { type: 'integer', required: true },
-              },
-            },
-            timeline: {
-              type: 'array',
-              required: true,
-              items: {
-                type: 'object',
-                additionalProperties: false,
-                properties: {
-                  date: { type: 'string', required: true },
-                  summary: { type: 'string', required: true },
-                  source_email_id: { type: 'string', required: true },
-                  context: { type: 'string', required: true },
-                },
-              },
-            },
-            blocking_issues: {
-              type: 'array',
-              required: true,
-              items: {
-                type: 'object',
-                additionalProperties: false,
-                properties: {
-                  issue: { type: 'string', required: true },
-                  status: { type: 'string', required: true },
-                  source_email_id: { type: 'string', required: true },
-                  context: { type: 'string', required: true },
-                },
-              },
-            },
-            next_actions: {
-              type: 'array',
-              required: true,
-              items: {
-                type: 'object',
-                additionalProperties: false,
-                properties: {
-                  action: { type: 'string', required: true },
-                  deadline: { ...NULLABLE_STRING, required: true },
-                  priority: { type: 'string', enum: ['urgent', 'high', 'medium', 'low'], required: true },
-                  source_email_id: { type: 'string', required: true },
-                  context: { type: 'string', required: true },
-                },
-              },
-            },
-            related_emails: {
-              type: 'array',
-              required: true,
-              items: {
-                type: 'object',
-                additionalProperties: false,
-                properties: {
-                  id: { type: 'string', required: true },
-                  subject: { type: 'string', required: true },
-                  from: { type: 'string', required: true },
-                  received_time: { type: 'string', required: true },
-                  folder: { type: 'string', required: true },
-                },
-              },
-            },
-          },
-        },
-        render: renderJson,
-      },
-      async execute(args, exec) {
-        return runAudited({
-          action: 'summarize_project',
-          summary: {
-            project: typeof args.project === 'string' ? args.project.trim() : '',
-            days: args.days ?? 30,
-          },
-          signal: exec.signal,
-          async handler({ state, getClient, setAuditMeta, setActivitySummary }) {
-            const project = typeof args.project === 'string' ? args.project.trim() : ''
-            if (!project) {
-              throw new ToolArgsError(['project 参数必填且不能为空'])
-            }
-            if (state.access.emergencyLock) {
-              throw new ExchangeError(ERROR_CODES.PERM_001, '邮箱访问已处于紧急锁定状态，Agent 无权访问任何文件夹', {
-                reason: 'emergency_lock',
-              })
-            }
-            const days = args.days === undefined || args.days === null ? 30 : Math.trunc(Number(args.days))
-            if (!Number.isFinite(days) || days < 1 || days > 90) {
-              throw new ToolArgsError(['days 必须为 1–90 之间的整数'])
-            }
-            const ewsClient = await getClient()
-            const recent = await listRecentEmails({
-              ewsClient,
-              state,
-              limits: config,
-              args: { days, limit: config.maxSearchResults },
-              signal: exec.signal,
-              now: nowFn(),
-            })
-            const needle = project.toLowerCase()
-            const matched = recent.emails.filter((e) =>
-              String(e.subject ?? '').toLowerCase().includes(needle) ||
-              String(e.snippet ?? '').toLowerCase().includes(needle) ||
-              String(e.folder ?? '').toLowerCase().includes(needle),
-            )
-
-            const detailById = new Map()
-            for (const item of matched) {
-              throwIfAborted(exec.signal)
-              if (detailById.has(item.id)) continue
-              if (args.include_threads !== false) {
-                try {
-                  const thread = await getThread({
-                    ewsClient,
-                    state,
-                    limits: config,
-                    args: { email_id: item.id },
-                    signal: exec.signal,
-                  })
-                  for (const msg of thread.emails) {
-                    if (!detailById.has(msg.id)) detailById.set(msg.id, msg)
-                  }
-                  continue
-                } catch (err) {
-                  if (isAbortError(err) || exec.signal?.aborted) throw err
-                  // If thread spans a restricted folder, fall back cleanly to skipping that forbidden thread.
-                  if (err instanceof ExchangeError && err.code === ERROR_CODES.PERM_001) {
-                    continue
-                  }
-                  throw err
-                }
-              }
-              try {
-                const detail = await readEmail({
-                  ewsClient,
-                  state,
-                  limits: config,
-                  args: { email_id: item.id, mark_as_read: false },
-                  signal: exec.signal,
-                })
-                detailById.set(detail.id, detail)
-              } catch (err) {
-                if (isAbortError(err) || exec.signal?.aborted) throw err
-                if (err instanceof ExchangeError && err.code === ERROR_CODES.PERM_001) {
-                  continue
-                }
-                throw err
-              }
-            }
-
-            const summary = summarizeProjectEmails({
-              project,
-              days,
-              emails: [...detailById.values()],
-              now: nowFn(),
-            })
-            setAuditMeta({ count: summary.related_emails.length })
-            setActivitySummary({
-              project,
-              days,
-              relatedCount: summary.related_emails.length,
-              blockingCount: summary.blocking_issues.length,
-              nextActionCount: summary.next_actions.length,
-            })
-            return summary
           },
         })
       },
@@ -1213,9 +1144,10 @@ export function createExchangeTools({
 
     defineTool({
       name: 'exchange_move_email',
-      description: 'Move an email to another permitted Exchange folder (both source and target folders must be allowed).',
+      description: 'Move one or more emails (up to 50) to another permitted Exchange folder (both source and target folders must be allowed).',
       parameters: {
-        email_id: { type: 'string', required: true, description: 'Email ID to move.' },
+        email_id: { type: 'string', description: 'Single email ID to move (mutually exclusive with email_ids).' },
+        email_ids: { type: 'array', items: { type: 'string' }, description: 'Batch email IDs (1-50, mutually exclusive with email_id).' },
         target_folder: { type: 'string', required: true, description: 'Full path of destination folder.' },
       },
       output: {
@@ -1224,6 +1156,7 @@ export function createExchangeTools({
           additionalProperties: false,
           properties: {
             moved: { type: 'boolean', required: true },
+            ...BATCH_RESULT_PROPERTIES,
           },
         },
         render: renderJson,
@@ -1232,14 +1165,23 @@ export function createExchangeTools({
         return runAudited({
           action: 'move_email',
           folder: args.target_folder,
-          emailId: args.email_id,
+          emailId: resolveAuditedEmailId(args),
           summary: { targetFolder: args.target_folder },
           signal: exec.signal,
-          async handler({ state, getClient }) {
+          async handler({ state, getClient, setAuditMeta, setActivitySummary }) {
             const { assertFolderAllowed } = await import('../security/permissions.js')
             assertFolderAllowed(args.target_folder, state.access)
             const ewsClient = await getClient()
-            return moveEmail({ ewsClient, state, args, signal: exec.signal })
+            const res = await moveEmail({ ewsClient, state, args, signal: exec.signal })
+            if (typeof res.count === 'number') {
+              setAuditMeta({ count: res.count })
+              setActivitySummary({
+                batchCount: res.count,
+                failedCount: Array.isArray(res.failed) ? res.failed.length : 0,
+              })
+            }
+            triggerLocalIndexAfterWrite(state)
+            return res
           },
         })
       },
@@ -1247,11 +1189,14 @@ export function createExchangeTools({
 
     defineTool({
       name: 'exchange_mark_email',
-      description: 'Mark an email as read/unread and/or flagged/unflagged.',
+      description: 'Mark one or more emails (up to 50) as read/unread, flagged/unflagged, and/or update importance and categories.',
       parameters: {
-        email_id: { type: 'string', required: true, description: 'Email ID to update.' },
+        email_id: { type: 'string', description: 'Single email ID to update (mutually exclusive with email_ids).' },
+        email_ids: { type: 'array', items: { type: 'string' }, description: 'Batch email IDs (1-50, mutually exclusive with email_id).' },
         is_read: { type: 'boolean', description: 'Set read status.' },
         is_flagged: { type: 'boolean', description: 'Set flag/star status.' },
+        importance: { type: 'string', enum: ['low', 'normal', 'high'], description: 'Set email importance level.' },
+        categories: { type: 'array', items: { type: 'string' }, description: 'Set category labels (pass [] to clear all categories).' },
       },
       output: {
         schema: {
@@ -1259,6 +1204,7 @@ export function createExchangeTools({
           additionalProperties: false,
           properties: {
             updated: { type: 'boolean', required: true },
+            ...BATCH_RESULT_PROPERTIES,
           },
         },
         render: renderJson,
@@ -1266,17 +1212,31 @@ export function createExchangeTools({
       async execute(args, exec) {
         return runAudited({
           action: 'mark_email',
-          emailId: args.email_id,
-          summary: { isRead: args.is_read, isFlagged: args.is_flagged },
+          emailId: resolveAuditedEmailId(args),
+          summary: {
+            isRead: args.is_read,
+            isFlagged: args.is_flagged,
+            ...(typeof args.importance === 'string' ? { importance: args.importance } : {}),
+            ...(Array.isArray(args.categories) ? { categories: args.categories } : {}),
+          },
           signal: exec.signal,
-          async handler({ state, getClient }) {
+          async handler({ state, getClient, setAuditMeta, setActivitySummary }) {
             if (state.access.emergencyLock) {
               throw new ExchangeError(ERROR_CODES.PERM_001, '邮箱访问已处于紧急锁定状态，Agent 无权标记邮件', {
                 reason: 'emergency_lock',
               })
             }
             const ewsClient = await getClient()
-            return markEmail({ ewsClient, state, args, signal: exec.signal })
+            const res = await markEmail({ ewsClient, state, args, signal: exec.signal })
+            if (typeof res.count === 'number') {
+              setAuditMeta({ count: res.count })
+              setActivitySummary({
+                batchCount: res.count,
+                failedCount: Array.isArray(res.failed) ? res.failed.length : 0,
+              })
+            }
+            triggerLocalIndexAfterWrite(state)
+            return res
           },
         })
       },
@@ -1284,9 +1244,10 @@ export function createExchangeTools({
 
     defineTool({
       name: 'exchange_delete_email',
-      description: 'Move an email to Deleted Items (recoverable). Permanent deletion (permanent=true) is unconditionally denied.',
+      description: 'Move one or more emails (up to 50) to Deleted Items (recoverable). Permanent deletion (permanent=true) is unconditionally denied.',
       parameters: {
-        email_id: { type: 'string', required: true, description: 'Email ID to delete.' },
+        email_id: { type: 'string', description: 'Single email ID to delete (mutually exclusive with email_ids).' },
+        email_ids: { type: 'array', items: { type: 'string' }, description: 'Batch email IDs (1-50, mutually exclusive with email_id).' },
         permanent: { type: 'boolean', default: false, description: 'Always rejected when true; only recoverable deletion is allowed.' },
       },
       output: {
@@ -1295,6 +1256,7 @@ export function createExchangeTools({
           additionalProperties: false,
           properties: {
             deleted: { type: 'boolean', required: true },
+            ...BATCH_RESULT_PROPERTIES,
           },
         },
         render: renderJson,
@@ -1302,15 +1264,18 @@ export function createExchangeTools({
       async execute(args, exec) {
         return runAudited({
           action: 'delete_email',
-          emailId: args.email_id,
+          emailId: resolveAuditedEmailId(args),
           summary: { permanentAttempt: args.permanent === true },
           signal: exec.signal,
-          async handler({ state, getClient }) {
+          async handler({ state, getClient, setAuditMeta, setActivitySummary }) {
             if (args.permanent === true) {
               throw new ExchangeError(
                 ERROR_CODES.PERM_001,
                 '不允许永久删除邮件，仅支持移至「已删除项目」以保留可恢复性',
-                { email_id: args.email_id, permanent: true },
+                {
+                  ...(typeof args.email_id === 'string' && args.email_id.trim() ? { email_id: args.email_id.trim() } : {}),
+                  permanent: true,
+                },
               )
             }
             if (state.access.emergencyLock) {
@@ -1319,7 +1284,16 @@ export function createExchangeTools({
               })
             }
             const ewsClient = await getClient()
-            return deleteEmail({ ewsClient, state, args, signal: exec.signal })
+            const res = await deleteEmail({ ewsClient, state, args, signal: exec.signal })
+            if (typeof res.count === 'number') {
+              setAuditMeta({ count: res.count })
+              setActivitySummary({
+                batchCount: res.count,
+                failedCount: Array.isArray(res.failed) ? res.failed.length : 0,
+              })
+            }
+            triggerLocalIndexAfterWrite(state)
+            return res
           },
         })
       },

@@ -13,9 +13,14 @@ export const CREDENTIAL_KEY = credentialKey(CREDENTIAL_SCOPE, CREDENTIAL_ID)
 export const MAIL_SOURCES = Object.freeze({
   EWS: 'ews',
   OUTLOOK_LOCAL: 'outlook-local',
+  OUTLOOK_NEW: 'outlook-new',
 })
 
 const VALID_MAIL_SOURCES = new Set(Object.values(MAIL_SOURCES))
+
+export function isOutlookSource(source) {
+  return source === MAIL_SOURCES.OUTLOOK_LOCAL || source === MAIL_SOURCES.OUTLOOK_NEW
+}
 const VALID_BACKUP_RANGES = new Set(['all', '90d', '365d'])
 const VALID_BACKUP_SCHEDULES = new Set(['off', 'every_6h', 'daily', 'weekly'])
 const BACKUP_TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/
@@ -28,7 +33,7 @@ export function validateMailSource(rawSource, { allowUndefined = true } = {}) {
     if (allowUndefined) return MAIL_SOURCES.EWS
     throw new ExchangeError(
       ERROR_CODES.NET_001,
-      '缺少有效的邮箱读取来源配置，仅支持联网 Exchange (EWS) 或本地 Outlook (macOS)',
+      '缺少有效的邮箱读取来源配置，仅支持联网 Exchange (EWS)、旧版 Outlook（经典版，macOS）或新 Outlook（只读，macOS）',
       { source: '', reason: 'invalid_source' },
     )
   }
@@ -37,7 +42,7 @@ export function validateMailSource(rawSource, { allowUndefined = true } = {}) {
   }
   throw new ExchangeError(
     ERROR_CODES.NET_001,
-    '无效的邮箱读取来源配置，仅支持联网 Exchange (EWS) 或本地 Outlook (macOS)',
+    '无效的邮箱读取来源配置，仅支持联网 Exchange (EWS)、旧版 Outlook（经典版，macOS）或新 Outlook（只读，macOS）',
     {
       source: rawSource === null ? 'null' : String(rawSource).slice(0, 64),
       reason: 'invalid_source',
@@ -45,27 +50,28 @@ export function validateMailSource(rawSource, { allowUndefined = true } = {}) {
   )
 }
 
-export function validateLocalEmail(rawEmail, { required = false } = {}) {
+export function validateLocalEmail(rawEmail, { required = false, source = MAIL_SOURCES.OUTLOOK_LOCAL } = {}) {
+  const label = source === MAIL_SOURCES.OUTLOOK_NEW ? '新 Outlook ' : '本地 Outlook '
   if (rawEmail === undefined || rawEmail === null) {
     if (!required) return ''
     throw new ExchangeError(
       ERROR_CODES.AUTH_001,
-      '本地 Outlook 模式需要填写要精确匹配的 Exchange 邮箱地址（例如 user@company.com）',
-      { source: MAIL_SOURCES.OUTLOOK_LOCAL, reason: 'missing_local_email' },
+      `${label}模式需要填写要精确匹配的 Exchange 邮箱地址（例如 user@company.com）`,
+      { source, reason: 'missing_local_email' },
     )
   }
   if (typeof rawEmail !== 'string') {
     throw new ExchangeError(
       ERROR_CODES.AUTH_001,
-      '本地 Outlook 邮箱地址格式无效，请输入完整的 Exchange 邮箱地址（例如 user@company.com）',
-      { source: MAIL_SOURCES.OUTLOOK_LOCAL, reason: 'invalid_local_email' },
+      `${label}邮箱地址格式无效，请输入完整的 Exchange 邮箱地址（例如 user@company.com）`,
+      { source, reason: 'invalid_local_email' },
     )
   }
   if (CONTROL_CHARS_RE.test(rawEmail)) {
     throw new ExchangeError(
       ERROR_CODES.AUTH_001,
-      '本地 Outlook 邮箱地址格式无效，请输入完整的 Exchange 邮箱地址（例如 user@company.com）',
-      { source: MAIL_SOURCES.OUTLOOK_LOCAL, reason: 'invalid_local_email' },
+      `${label}邮箱地址格式无效，请输入完整的 Exchange 邮箱地址（例如 user@company.com）`,
+      { source, reason: 'invalid_local_email' },
     )
   }
   const trimmed = rawEmail.trim()
@@ -73,15 +79,15 @@ export function validateLocalEmail(rawEmail, { required = false } = {}) {
     if (!required) return ''
     throw new ExchangeError(
       ERROR_CODES.AUTH_001,
-      '本地 Outlook 模式需要填写要精确匹配的 Exchange 邮箱地址（例如 user@company.com）',
-      { source: MAIL_SOURCES.OUTLOOK_LOCAL, reason: 'missing_local_email' },
+      `${label}模式需要填写要精确匹配的 Exchange 邮箱地址（例如 user@company.com）`,
+      { source, reason: 'missing_local_email' },
     )
   }
   if (!BASIC_EMAIL_RE.test(trimmed)) {
     throw new ExchangeError(
       ERROR_CODES.AUTH_001,
-      '本地 Outlook 邮箱地址格式无效，请输入完整的 Exchange 邮箱地址（例如 user@company.com）',
-      { source: MAIL_SOURCES.OUTLOOK_LOCAL, reason: 'invalid_local_email' },
+      `${label}邮箱地址格式无效，请输入完整的 Exchange 邮箱地址（例如 user@company.com）`,
+      { source, reason: 'invalid_local_email' },
     )
   }
   const atIndex = trimmed.indexOf('@')
@@ -95,8 +101,8 @@ export function validateLocalEmail(rawEmail, { required = false } = {}) {
   ) {
     throw new ExchangeError(
       ERROR_CODES.AUTH_001,
-      '本地 Outlook 邮箱地址格式无效，请输入完整的 Exchange 邮箱地址（例如 user@company.com）',
-      { source: MAIL_SOURCES.OUTLOOK_LOCAL, reason: 'invalid_local_email' },
+      `${label}邮箱地址格式无效，请输入完整的 Exchange 邮箱地址（例如 user@company.com）`,
+      { source, reason: 'invalid_local_email' },
     )
   }
   return trimmed
@@ -105,7 +111,7 @@ export function validateLocalEmail(rawEmail, { required = false } = {}) {
 export function getActiveAccountIdentity(account) {
   const acct = account && typeof account === 'object' ? account : {}
   const source = validateMailSource(acct.source, { allowUndefined: true })
-  if (source === MAIL_SOURCES.OUTLOOK_LOCAL) {
+  if (isOutlookSource(source)) {
     const localEmail = typeof acct.localEmail === 'string' ? acct.localEmail.trim() : ''
     return {
       source,
@@ -123,9 +129,9 @@ export function getActiveAccountIdentity(account) {
 export function getAccountAccessKey(account) {
   const acct = account && typeof account === 'object' ? account : {}
   const source = validateMailSource(acct.source, { allowUndefined: true })
-  if (source === MAIL_SOURCES.OUTLOOK_LOCAL) {
+  if (isOutlookSource(source)) {
     const localEmail = typeof acct.localEmail === 'string' ? acct.localEmail.trim().toLowerCase() : ''
-    return localEmail ? `${MAIL_SOURCES.OUTLOOK_LOCAL}:${localEmail}` : ''
+    return localEmail ? `${source}:${localEmail}` : ''
   }
   const serverUrl = typeof acct.serverUrl === 'string' ? acct.serverUrl.trim().toLowerCase() : ''
   const domain = typeof acct.domain === 'string' ? acct.domain.trim().toLowerCase() : ''
@@ -162,7 +168,7 @@ export function getBackupSourceFingerprint(state) {
     return null
   }
   const source = validateMailSource(state.account.source, { allowUndefined: true })
-  if (source === MAIL_SOURCES.OUTLOOK_LOCAL) {
+  if (isOutlookSource(source)) {
     return JSON.stringify({
       source,
       localEmail: typeof state.account.localEmail === 'string'
@@ -272,6 +278,9 @@ export function defaultState() {
       lastSeenVersion: '',
     },
     backup: normalizeBackupState(),
+    localIndex: {
+      enabled: false,
+    },
   }
 }
 
@@ -330,6 +339,9 @@ function isValidPolicyKey(key) {
   if (key.startsWith(`${MAIL_SOURCES.OUTLOOK_LOCAL}:`)) {
     return key.length > MAIL_SOURCES.OUTLOOK_LOCAL.length + 1
   }
+  if (key.startsWith(`${MAIL_SOURCES.OUTLOOK_NEW}:`)) {
+    return key.length > MAIL_SOURCES.OUTLOOK_NEW.length + 1
+  }
   if (key.startsWith(`${MAIL_SOURCES.EWS}:`)) {
     return key.length > MAIL_SOURCES.EWS.length + 1
   }
@@ -370,7 +382,7 @@ export function normalizeState(raw = {}, { requireValidHttps = false, requireVal
   const serverUrl = serverUrlRaw
     ? validateServerUrl(serverUrlRaw)
     : (requireValidHttps && source === MAIL_SOURCES.EWS ? validateServerUrl('') : '')
-  const localEmail = validateLocalEmail(accountRaw.localEmail, { required: false })
+  const localEmail = validateLocalEmail(accountRaw.localEmail, { required: false, source })
 
   const mode = accessRaw.mode === 'whitelist' ? 'whitelist' : 'blacklist'
   const account = {
@@ -401,6 +413,9 @@ export function normalizeState(raw = {}, { requireValidHttps = false, requireVal
         : '',
     },
     backup: normalizeBackupState(raw?.backup, { requireValidDir: requireValidBackupDir }),
+    localIndex: {
+      enabled: raw?.localIndex?.enabled === true,
+    },
   }
 }
 

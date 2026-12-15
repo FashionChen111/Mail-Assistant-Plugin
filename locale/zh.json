@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Mail Assistant 邮箱助理",
-    "description": "通过 @mail 按需启用 Exchange 邮箱助理，支持「联网 Exchange (EWS)」或「本地 Outlook (macOS)」互斥切换，提供目录级权限控制、检索/线程追踪、Jira 与待办提取、本地 .eml 备份以及仅保存草稿不直接发送。",
+    "description": "通过 @mail 按需启用 Exchange 邮箱助理，支持「联网 Exchange (EWS)」或「本地 Outlook (macOS)」互斥切换，提供目录权限隔离、检索与线程追踪、原生回复/转发草稿与附件、分类/重要度与批量整理、本地 .eml 备份以及仅保存草稿不直接发送。",
     "detail": "docs/DETAIL.zh.md"
   }
 }

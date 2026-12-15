@@ -119,6 +119,15 @@ export function mapEwsError(err, context = {}) {
     )
   }
 
+  if (/ErrorInvalidSyncStateData|ErrorInvalidSyncState/i.test(text)) {
+    return new ExchangeError(
+      ERROR_CODES.EMAIL_001,
+      'Exchange 同步状态已失效，需要重新建立本地索引',
+      { ...context, reason: 'invalid_sync_state' },
+      { cause: err },
+    )
+  }
+
   if (
     /ErrorItemNotFound|ErrorFolderNotFound|ErrorInvalidIdMalformed|ErrorInvalidId|ErrorInvalidChangeKey/i.test(text)
   ) {
@@ -309,6 +318,32 @@ function normalizeImportance(raw) {
   return 'normal'
 }
 
+function extractCategories(item) {
+  const rawList = safeProp(() => item?.Categories?.items, null)
+    ?? safeProp(() => item?.Categories?.Items, null)
+    ?? (Array.isArray(item?.Categories) ? item.Categories : [])
+  if (!Array.isArray(rawList)) return []
+  return rawList.map((c) => String(c ?? '').trim()).filter(Boolean)
+}
+
+function applyEwsImportance(msg, imp) {
+  if (imp === 'high') msg.Importance = ews.Importance.High
+  else if (imp === 'low') msg.Importance = ews.Importance.Low
+  else if (imp === 'normal') msg.Importance = ews.Importance.Normal
+}
+
+function applyEwsCategories(msg, categories) {
+  if (!Array.isArray(categories)) return
+  if (typeof msg.Categories?.Clear === 'function') {
+    msg.Categories.Clear()
+    for (const c of categories) msg.Categories.Add(escapeXmlText(c))
+  } else {
+    const sl = new ews.StringList()
+    for (const c of categories) sl.Add(escapeXmlText(c))
+    msg.Categories = sl
+  }
+}
+
 function safeProp(getter, fallback = undefined) {
   try {
     const val = getter()
@@ -346,6 +381,7 @@ function mapRawItemSummary(item) {
     isDraft: Boolean(safeProp(() => item?.IsDraft, false)),
     isFlagged: safeProp(() => item?.Flag?.FlagStatus, null) === ews.ItemFlagStatus.Flagged,
     importance: normalizeImportance(safeProp(() => item?.Importance, null)),
+    categories: extractCategories(item),
     hasAttachments: Boolean(safeProp(() => item?.HasAttachments, false)),
   }
 }
@@ -572,6 +608,7 @@ function buildDetailPropertySet() {
     ews.ItemSchema.InReplyTo,
     ews.ItemSchema.Flag,
     ews.ItemSchema.Importance,
+    ews.ItemSchema.Categories,
     ews.ItemSchema.IsDraft,
     ews.ItemSchema.DateTimeReceived,
     ews.ItemSchema.DateTimeSent,
@@ -613,7 +650,7 @@ export function createEwsClient(options = {}) {
   const run = (fn, signal) => withRetry(fn, { signal, delaysMs: retryDelaysMs })
 
   return {
-    async findFolders(signal) {
+    async findFolders(signal, _opts = {}) {
       return run(async () => {
         const rootFolder = await ews.Folder.Bind(service, ews.WellKnownFolderName.MsgFolderRoot)
         const rootId = String(rootFolder?.Id?.UniqueId ?? '')
@@ -628,22 +665,41 @@ export function createEwsClient(options = {}) {
             ews.FolderSchema.DisplayName,
             ews.FolderSchema.ParentFolderId,
             ews.FolderSchema.FolderClass,
+            ews.FolderSchema.UnreadCount,
+            ews.FolderSchema.TotalCount,
           ])
           const res = await service.FindFolders(ews.WellKnownFolderName.MsgFolderRoot, view)
           const batch = res?.Folders ?? []
           for (const folder of batch) {
+            const rawUnread = Number(safeProp(() => folder?.UnreadCount, 0))
+            const rawTotal = Number(safeProp(() => folder?.TotalCount, 0))
             allFolders.push({
               id: String(folder?.Id?.UniqueId ?? ''),
               parentId: String(folder?.ParentFolderId?.UniqueId ?? ''),
               name: String(folder?.DisplayName ?? ''),
               folderClass: folder?.FolderClass ? String(folder.FolderClass) : '',
               isRootChild: String(folder?.ParentFolderId?.UniqueId ?? '') === rootId,
+              unreadCount: Number.isFinite(rawUnread) && rawUnread >= 0 ? Math.trunc(rawUnread) : 0,
+              totalCount: Number.isFinite(rawTotal) && rawTotal >= 0 ? Math.trunc(rawTotal) : 0,
             })
           }
           if (!res?.MoreAvailable || batch.length === 0) break
           offset += batch.length
         }
         return { rootId, folders: allFolders }
+      }, signal)
+    },
+
+    async createFolder(parentFolderId, folderName, signal) {
+      return run(async () => {
+        const folder = new ews.Folder(service)
+        folder.DisplayName = escapeXmlText(folderName)
+        folder.FolderClass = 'IPF.Note'
+        await folder.Save(new ews.FolderId(parentFolderId))
+        return {
+          id: String(folder?.Id?.UniqueId ?? ''),
+          name: folderName,
+        }
       }, signal)
     },
 
@@ -660,6 +716,7 @@ export function createEwsClient(options = {}) {
           ews.ItemSchema.ParentFolderId,
           ews.ItemSchema.ConversationId,
           ews.ItemSchema.Importance,
+          ews.ItemSchema.Categories,
           ews.ItemSchema.IsDraft,
           ews.ItemSchema.DisplayTo,
           ews.EmailMessageSchema.From,
@@ -904,6 +961,15 @@ export function createEwsClient(options = {}) {
         if (payload.referencesHeader) {
           msg.References = escapeXmlText(payload.referencesHeader)
         }
+        if (payload.importance !== undefined) {
+          applyEwsImportance(msg, payload.importance)
+        }
+        if (payload.categories !== undefined) {
+          applyEwsCategories(msg, payload.categories)
+        }
+        for (const att of payload.attachments ?? []) {
+          msg.Attachments.AddFileAttachment(escapeXmlText(att.name), att.base64Content)
+        }
         // Draft-only by design: ONLY Save to Drafts, NEVER Send / SendAndSaveCopy.
         await msg.Save(ews.WellKnownFolderName.Drafts)
         return {
@@ -952,7 +1018,10 @@ export function createEwsClient(options = {}) {
         payload.to !== undefined ||
         payload.cc !== undefined ||
         payload.bcc !== undefined ||
-        payload.subject !== undefined
+        payload.subject !== undefined ||
+        payload.importance !== undefined ||
+        payload.categories !== undefined ||
+        (Array.isArray(payload.attachments) && payload.attachments.length > 0)
 
       const draftPropSet = new ews.PropertySet(ews.BasePropertySet.IdOnly, [
         ews.ItemSchema.Subject,
@@ -1002,6 +1071,18 @@ export function createEwsClient(options = {}) {
                 dirty = true
               }
             }
+            if (payload.importance !== undefined) {
+              applyEwsImportance(draft, payload.importance)
+              dirty = true
+            }
+            if (payload.categories !== undefined) {
+              applyEwsCategories(draft, payload.categories)
+              dirty = true
+            }
+            for (const att of payload.attachments ?? []) {
+              draft.Attachments.AddFileAttachment(escapeXmlText(att.name), att.base64Content)
+              dirty = true
+            }
             if (dirty) {
               throwIfAborted(signal)
               await draft.Update(ews.ConflictResolutionMode.AlwaysOverwrite)
@@ -1041,6 +1122,122 @@ export function createEwsClient(options = {}) {
       }
     },
 
+    async createForwardDraft(payload, signal) {
+      const createdMeta = await run(async () => {
+        const origPropSet = new ews.PropertySet(ews.BasePropertySet.IdOnly, [
+          ews.ItemSchema.Body,
+          ews.ItemSchema.Subject,
+          ews.EmailMessageSchema.From,
+          ews.EmailMessageSchema.ToRecipients,
+          ews.EmailMessageSchema.CcRecipients,
+        ])
+        const orig = await ews.EmailMessage.Bind(service, new ews.ItemId(payload.emailId), origPropSet)
+        const originalIsHtml = safeProp(() => orig?.Body?.BodyType, null) === ews.BodyType.HTML
+        const forward = orig.CreateForward()
+        if ((typeof payload.bodyText === 'string' && payload.bodyText.length > 0) || payload.bodyHtml) {
+          const { bodyType, xmlEscapedContent } = buildReplyBodyPrefix({
+            bodyText: payload.bodyText ?? '',
+            bodyHtml: payload.bodyHtml,
+            originalIsHtml,
+          })
+          forward.BodyPrefix = new ews.MessageBody(bodyType, xmlEscapedContent)
+        }
+        for (const addr of payload.to ?? []) forward.ToRecipients.Add(toEwsEmailAddress(addr))
+        for (const addr of payload.cc ?? []) forward.CcRecipients.Add(toEwsEmailAddress(addr))
+        for (const addr of payload.bcc ?? []) forward.BccRecipients.Add(toEwsEmailAddress(addr))
+        // Draft-only by design: ONLY Save to Drafts (MessageDisposition="SaveOnly"), NEVER Send / SendAndSaveCopy.
+        const created = await forward.Save(ews.WellKnownFolderName.Drafts)
+        const draftId = String(created?.Id?.UniqueId ?? '')
+        const savedTime = new Date().toISOString()
+
+        const origSubject = String(safeProp(() => orig?.Subject, '') || '').trim()
+        const fallbackSubject = origSubject
+          ? (/^fw(?:d)?:/i.test(origSubject) ? origSubject : `FW: ${origSubject}`)
+          : ''
+
+        return { draftId, savedTime, fallbackSubject }
+      }, signal)
+
+      const { draftId, savedTime, fallbackSubject } = createdMeta
+      const hasPostSaveUpdates =
+        payload.subject !== undefined ||
+        payload.importance !== undefined ||
+        payload.categories !== undefined ||
+        (Array.isArray(payload.attachments) && payload.attachments.length > 0)
+
+      const draftPropSet = new ews.PropertySet(ews.BasePropertySet.IdOnly, [
+        ews.ItemSchema.Subject,
+        ews.ItemSchema.IsDraft,
+        ews.EmailMessageSchema.ToRecipients,
+        ews.EmailMessageSchema.CcRecipients,
+        ews.ItemSchema.Attachments,
+      ])
+
+      try {
+        return await run(async () => {
+          throwIfAborted(signal)
+          const draft = await ews.EmailMessage.Bind(service, new ews.ItemId(draftId), draftPropSet)
+          const currentSubject = String(safeProp(() => draft?.Subject, '') || '')
+          const currentTo = extractAddressList(safeProp(() => draft?.ToRecipients, null))
+          const currentCc = extractAddressList(safeProp(() => draft?.CcRecipients, null))
+
+          if (hasPostSaveUpdates) {
+            let dirty = false
+            if (payload.subject !== undefined) {
+              draft.Subject = escapeXmlText(payload.subject)
+              dirty = true
+            }
+            if (payload.importance !== undefined) {
+              applyEwsImportance(draft, payload.importance)
+              dirty = true
+            }
+            if (payload.categories !== undefined) {
+              applyEwsCategories(draft, payload.categories)
+              dirty = true
+            }
+            for (const att of payload.attachments ?? []) {
+              draft.Attachments.AddFileAttachment(escapeXmlText(att.name), att.base64Content)
+              dirty = true
+            }
+            if (dirty) {
+              throwIfAborted(signal)
+              await draft.Update(ews.ConflictResolutionMode.AlwaysOverwrite)
+            }
+          }
+
+          return {
+            draftId,
+            savedTime,
+            subject: payload.subject !== undefined ? payload.subject : (currentSubject || fallbackSubject),
+            to: currentTo.length > 0 ? currentTo : [...(payload.to ?? [])],
+            cc: payload.cc !== undefined ? [...payload.cc] : currentCc,
+          }
+        }, signal)
+      } catch (err) {
+        if (isAbortError(err) || signal?.aborted) {
+          throw err
+        }
+        if (hasPostSaveUpdates) {
+          if (err instanceof ExchangeError) {
+            throw new ExchangeError(
+              err.code,
+              err.message,
+              { ...(err.details ?? {}), draft_id: draftId },
+              { cause: err.cause ?? err },
+            )
+          }
+          throw err
+        }
+        return {
+          draftId,
+          savedTime,
+          subject: fallbackSubject,
+          to: [...(payload.to ?? [])],
+          cc: [...(payload.cc ?? [])],
+        }
+      }
+    },
+
     async updateDraft(draftId, patch, signal) {
       return run(async () => {
         const msg = await ews.EmailMessage.Bind(service, new ews.ItemId(draftId))
@@ -1071,6 +1268,28 @@ export function createEwsClient(options = {}) {
         if (patch.referencesHeader) {
           msg.References = escapeXmlText(patch.referencesHeader)
         }
+        if (patch.importance !== undefined) {
+          applyEwsImportance(msg, patch.importance)
+        }
+        if (patch.categories !== undefined) {
+          applyEwsCategories(msg, patch.categories)
+        }
+        if (Array.isArray(patch.removeAttachmentIds) && patch.removeAttachmentIds.length > 0) {
+          const items = msg?.Attachments?.Items ?? []
+          for (const attId of patch.removeAttachmentIds) {
+            const targetAtt = items.find((a) => String(a?.Id ?? '') === String(attId))
+            if (!targetAtt) {
+              throw new ExchangeError(ERROR_CODES.EMAIL_001, '草稿中不存在指定的附件', {
+                draft_id: draftId,
+                attachment_id: attId,
+              })
+            }
+            msg.Attachments.Remove(targetAtt)
+          }
+        }
+        for (const att of patch.addAttachments ?? []) {
+          msg.Attachments.AddFileAttachment(escapeXmlText(att.name), att.base64Content)
+        }
         await msg.Update(ews.ConflictResolutionMode.AlwaysOverwrite)
         return {
           draftId: String(msg.Id?.UniqueId ?? draftId),
@@ -1098,7 +1317,7 @@ export function createEwsClient(options = {}) {
       }, signal)
     },
 
-    async markItem(emailId, { isRead, isFlagged }, signal) {
+    async markItem(emailId, { isRead, isFlagged, categories, importance }, signal) {
       return run(async () => {
         const msg = await ews.EmailMessage.Bind(service, new ews.ItemId(emailId))
         if (typeof isRead === 'boolean') {
@@ -1108,6 +1327,12 @@ export function createEwsClient(options = {}) {
           const flag = safeProp(() => msg.Flag, null) ?? new ews.Flag()
           flag.FlagStatus = isFlagged ? ews.ItemFlagStatus.Flagged : ews.ItemFlagStatus.NotFlagged
           msg.Flag = flag
+        }
+        if (importance !== undefined) {
+          applyEwsImportance(msg, importance)
+        }
+        if (categories !== undefined) {
+          applyEwsCategories(msg, categories)
         }
         await msg.Update(ews.ConflictResolutionMode.AlwaysOverwrite)
         return { updated: true }
@@ -1120,6 +1345,129 @@ export function createEwsClient(options = {}) {
         // Recoverable delete ONLY: MoveToDeletedItems. Never HardDelete.
         await msg.Delete(ews.DeleteMode.MoveToDeletedItems)
         return { deleted: true }
+      }, signal)
+    },
+
+    async getRootFolderId(signal) {
+      return run(async () => {
+        const propSet = new ews.PropertySet(ews.BasePropertySet.IdOnly)
+        const rootFolder = await ews.Folder.Bind(service, ews.WellKnownFolderName.MsgFolderRoot, propSet)
+        return String(rootFolder?.Id?.UniqueId ?? '')
+      }, signal)
+    },
+
+    async syncFolderHierarchy(syncState, signal) {
+      return run(async () => {
+        const propSet = new ews.PropertySet(ews.BasePropertySet.IdOnly, [
+          ews.FolderSchema.DisplayName,
+          ews.FolderSchema.ParentFolderId,
+          ews.FolderSchema.FolderClass,
+          ews.FolderSchema.UnreadCount,
+          ews.FolderSchema.TotalCount,
+        ])
+        const changes = await service.SyncFolderHierarchy(propSet, syncState || null)
+        const list = []
+        for (const change of changes?.GetEnumerator?.() ?? []) {
+          const changeType = change?.ChangeType
+          if (changeType === ews.ChangeType.Delete) {
+            const id = String(
+              safeProp(() => change.FolderId?.UniqueId, '') || safeProp(() => change.Id?.UniqueId, ''),
+            )
+            if (id) list.push({ type: 'delete', id })
+            continue
+          }
+          const folder = change?.Folder
+          const id = String(
+            safeProp(() => folder?.Id?.UniqueId, '') || safeProp(() => change?.Id?.UniqueId, ''),
+          )
+          if (!id) continue
+          list.push({
+            type: changeType === ews.ChangeType.Create ? 'create' : 'update',
+            folder: {
+              id,
+              parentId: String(safeProp(() => folder?.ParentFolderId?.UniqueId, '')),
+              name: String(safeProp(() => folder?.DisplayName, '')),
+              folderClass: String(safeProp(() => folder?.FolderClass, '')),
+              unreadCount: Number(safeProp(() => folder?.UnreadCount, 0)) || 0,
+              totalCount: Number(safeProp(() => folder?.TotalCount, 0)) || 0,
+            },
+          })
+        }
+        return {
+          changes: list,
+          syncState: changes?.SyncState ? String(changes.SyncState) : null,
+          moreChangesAvailable: Boolean(changes?.MoreChangesAvailable),
+        }
+      }, signal)
+    },
+
+    async syncFolderItems(folderId, syncState, signal) {
+      return run(async () => {
+        const propSet = new ews.PropertySet(ews.BasePropertySet.IdOnly)
+        const changes = await service.SyncFolderItems(
+          new ews.FolderId(String(folderId)),
+          propSet,
+          null,
+          512,
+          ews.SyncFolderItemsScope.NormalItems,
+          syncState || null,
+        )
+        const list = []
+        for (const change of changes?.GetEnumerator?.() ?? []) {
+          const changeType = change?.ChangeType
+          if (changeType === ews.ChangeType.Delete) {
+            const id = String(
+              safeProp(() => change.ItemId?.UniqueId, '') || safeProp(() => change.Id?.UniqueId, ''),
+            )
+            if (id) list.push({ type: 'delete', id })
+          } else if (changeType === ews.ChangeType.ReadFlagChange) {
+            const id = String(
+              safeProp(() => change.ItemId?.UniqueId, '') || safeProp(() => change.Id?.UniqueId, ''),
+            )
+            if (id) {
+              list.push({
+                type: 'readFlag',
+                id,
+                isRead: Boolean(safeProp(() => change.IsRead, false)),
+              })
+            }
+          } else {
+            const id = String(
+              safeProp(() => change?.Item?.Id?.UniqueId, '') || safeProp(() => change?.ItemId?.UniqueId, ''),
+            )
+            if (id) list.push({ type: changeType === ews.ChangeType.Create ? 'create' : 'update', id })
+          }
+        }
+        return {
+          changes: list,
+          syncState: changes?.SyncState ? String(changes.SyncState) : null,
+          moreChangesAvailable: Boolean(changes?.MoreChangesAvailable),
+        }
+      }, signal)
+    },
+
+    async getItemsDetails(itemIds, signal) {
+      return run(async () => {
+        const clean = Array.from(new Set((Array.isArray(itemIds) ? itemIds : [])
+          .map((id) => String(id ?? '').trim())
+          .filter(Boolean)))
+        if (clean.length === 0) return []
+        const propSet = buildDetailPropertySet()
+        const out = []
+        const batchSize = 25
+        for (let index = 0; index < clean.length; index += batchSize) {
+          throwIfAborted(signal)
+          const batch = clean.slice(index, index + batchSize).map((id) => new ews.ItemId(id))
+          const responses = await service.BindToItems(batch, propSet)
+          for (const response of responses?.GetEnumerator?.() ?? []) {
+            if (response?.Result === ews.ServiceResult.Error) continue
+            const item = response?.Item
+            if (!item) continue
+            const detail = mapRawItemDetail(item)
+            if (detail.id) out.push(detail)
+          }
+        }
+        return out
       }, signal)
     },
   }

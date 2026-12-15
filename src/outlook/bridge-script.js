@@ -187,6 +187,66 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
     return 'normal';
   }
 
+  function readMessageCategories(msg) {
+    var cats = safeArray(function () { return msg.categories(); });
+    var out = [];
+    for (var i = 0; i < cats.length; i++) {
+      var name = safeStr(function () { return cats[i].name(); }, '').trim();
+      if (name) out.push(name);
+    }
+    return out;
+  }
+
+  function applyOutlookPriority(msg, imp) {
+    if (imp === 'high') {
+      msg.priority = 'priority high';
+    } else if (imp === 'low') {
+      msg.priority = 'priority low';
+    } else if (imp === 'normal') {
+      msg.priority = 'priority normal';
+    }
+  }
+
+  function applyOutlookCategories(app, msg, names) {
+    if (!Array.isArray(names)) return;
+    if (names.length === 0) {
+      msg.categories = [];
+      return;
+    }
+    var existing = safeArray(function () { return app.categories(); });
+    var byLower = {};
+    for (var i = 0; i < existing.length; i++) {
+      var cName = safeStr(function () { return existing[i].name(); }, '').trim();
+      if (cName) byLower[cName.toLowerCase()] = existing[i];
+    }
+    var createdAny = false;
+    for (var j = 0; j < names.length; j++) {
+      var targetName = String(names[j] || '').trim();
+      if (!targetName) continue;
+      var lower = targetName.toLowerCase();
+      if (!byLower[lower]) {
+        app.categories.push(app.Category({ name: targetName }));
+        createdAny = true;
+      }
+    }
+    if (createdAny) {
+      existing = safeArray(function () { return app.categories(); });
+      byLower = {};
+      for (var k = 0; k < existing.length; k++) {
+        var cName2 = safeStr(function () { return existing[k].name(); }, '').trim();
+        if (cName2) byLower[cName2.toLowerCase()] = existing[k];
+      }
+    }
+    var resolved = [];
+    for (var n = 0; n < names.length; n++) {
+      var tName = String(names[n] || '').trim();
+      if (!tName) continue;
+      var found = byLower[tName.toLowerCase()];
+      if (found) resolved.push(found);
+    }
+    msg.categories = resolved;
+  }
+
   function isFlaggedStatus(raw) {
     var s = String(raw === undefined || raw === null ? '' : raw).trim().toLowerCase();
     return s === 'not completed' || s === 'flnc' || raw === 1;
@@ -426,7 +486,8 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
     return { account: targetAccount, accountId: accountId };
   }
 
-  function collectAccountFolders(targetAccount, accountId) {
+  function collectAccountFolders(targetAccount, accountId, opts) {
+    var includeCounts = Boolean(opts && opts.includeCounts);
     var rootFolder = safe(function () { return targetAccount.rootFolder(); }, null);
     var rootFolderId = rootFolder ? safeInt(function () { return rootFolder.id(); }) : null;
 
@@ -485,12 +546,19 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
       if (rootFolderId === null || fid !== rootFolderId) {
         var fname = safeStr(function () { return f.name(); }, '');
         var parentLocalId = safeInt(function () { return f.container().id(); });
-        rawFolders.push({
+        var folderEntry = {
           localId: fid,
           parentLocalId: parentLocalId,
           accountId: facc,
           name: fname
-        });
+        };
+        if (includeCounts) {
+          var uc = safeInt(function () { return f.unreadCount(); });
+          var tc = safeArray(function () { return f.messages.id(); }).length;
+          folderEntry.unreadCount = uc !== null ? uc : 0;
+          folderEntry.totalCount = tc;
+        }
+        rawFolders.push(folderEntry);
       }
 
       var children = safeArray(function () { return f.mailFolders(); });
@@ -664,6 +732,7 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
       isDraft: isDraftMessage(msg, liveFolderId, draftsLocalId),
       isFlagged: isFlaggedStatus(safe(function () { return msg.todoFlag(); }, '')),
       importance: normalizePriority(safe(function () { return msg.priority(); }, '')),
+      categories: readMessageCategories(msg),
       hasAttachments: atts.length > 0,
       messageId: hdr.messageId,
       references: hdr.references,
@@ -688,6 +757,62 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
       } else if (kind === 'bcc') {
         draft.bccRecipients.push(app.BccRecipient({ emailAddress: props }));
       }
+    }
+  }
+
+  function attachFilesToDraft(app, draft, filePaths) {
+    if (!Array.isArray(filePaths) || filePaths.length === 0) return;
+    for (var i = 0; i < filePaths.length; i++) {
+      var fp = String(filePaths[i] || '');
+      if (!fp) continue;
+      draft.attachments.push(app.Attachment({ file: Path(fp) }));
+    }
+  }
+
+  function removeDraftAttachments(app, draft, specs) {
+    if (!Array.isArray(specs) || specs.length === 0) return;
+    var rawAtts = safeArray(function () { return draft.attachments(); });
+    var entries = [];
+    for (var i = 0; i < rawAtts.length; i++) {
+      var att = rawAtts[i];
+      var name = safeStr(function () { return att.name(); }, '');
+      var contentType = safeStr(function () { return att.contentType(); }, 'application/octet-stream') || 'application/octet-stream';
+      var fileSize = safeInt(function () { return att.fileSize(); });
+      if (fileSize === null) fileSize = 0;
+      entries.push({
+        att: att,
+        index: i,
+        fingerprint: attFingerprint(name, contentType, fileSize),
+        selected: false
+      });
+    }
+    var toDelete = [];
+    for (var s = 0; s < specs.length; s++) {
+      var spec = specs[s] || {};
+      var idx = Number(spec.index);
+      var fp = String(spec.fingerprint || '');
+      var matched = null;
+      if (idx >= 0 && idx < entries.length && !entries[idx].selected && entries[idx].fingerprint === fp) {
+        matched = entries[idx];
+      } else {
+        var fpMatches = [];
+        for (var j = 0; j < entries.length; j++) {
+          if (!entries[j].selected && entries[j].fingerprint === fp) {
+            fpMatches.push(entries[j]);
+          }
+        }
+        if (fpMatches.length === 1) {
+          matched = fpMatches[0];
+        }
+      }
+      if (!matched) {
+        throw bridgeError('ATT_NOT_FOUND', 'draft attachment not found');
+      }
+      matched.selected = true;
+      toDelete.push(matched.att);
+    }
+    for (var d = 0; d < toDelete.length; d++) {
+      app.delete(toDelete[d]);
     }
   }
 
@@ -836,12 +961,72 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
 
   function handleListFolders(app, req) {
     var bound = bindTargetAccount(app, req.accountEmail);
-    var collected = collectAccountFolders(bound.account, bound.accountId);
+    var collected = collectAccountFolders(bound.account, bound.accountId, {
+      includeCounts: Boolean(req.includeCounts)
+    });
     return {
       accountId: collected.accountId,
       rootFolderId: collected.rootFolderId,
       specialFolderIds: collected.specialFolderIds,
       rawFolders: collected.rawFolders
+    };
+  }
+
+  function handleCreateFolder(app, req) {
+    var bound = bindTargetAccount(app, req.accountEmail);
+    var parentLocalId = Number(req.parentFolderLocalId);
+    var parentFolder = findFolderByLocalId(app, bound.account, bound.accountId, parentLocalId);
+    var perm = checkLiveFolderPermission(parentLocalId, req);
+    if (perm.needsFolderRecheck) {
+      return { relocatedFolderLocalId: parentLocalId };
+    }
+
+    var rawName = String(req.folderName || '');
+    var trimmedName = rawName.trim();
+    if (!trimmedName || trimmedName === '.' || trimmedName === '..' || /[/\\\0\x00-\x1f\x7f]/.test(rawName)) {
+      throw bridgeError('INTERNAL_ERROR', 'invalid folder name');
+    }
+
+    var existingChildren = safeArray(function () { return parentFolder.mailFolders(); });
+    var lowerTarget = trimmedName.toLowerCase();
+    var beforeIds = {};
+    for (var i = 0; i < existingChildren.length; i++) {
+      var child = existingChildren[i];
+      var cid = safeInt(function () { return child.id(); });
+      if (cid !== null) beforeIds[cid] = true;
+      var cname = safeStr(function () { return child.name(); }, '').trim().toLowerCase();
+      if (cname === lowerTarget) {
+        throw bridgeError('FOLDER_ALREADY_EXISTS', 'folder already exists');
+      }
+    }
+
+    var created = parentFolder.mailFolders.push(app.MailFolder({ name: trimmedName }));
+    var createdProxy = (created && typeof created.id === 'function') ? created : null;
+    var createdId = createdProxy ? safeInt(function () { return createdProxy.id(); }) : null;
+    if (createdId === null) {
+      var afterChildren = safeArray(function () { return parentFolder.mailFolders(); });
+      for (var j = 0; j < afterChildren.length; j++) {
+        var ac = afterChildren[j];
+        var aid = safeInt(function () { return ac.id(); });
+        var aname = safeStr(function () { return ac.name(); }, '').trim().toLowerCase();
+        if (aid !== null && !beforeIds[aid] && aname === lowerTarget) {
+          createdProxy = ac;
+          createdId = aid;
+          break;
+        }
+      }
+    }
+    if (!createdProxy || createdId === null) {
+      throw bridgeError('FOLDER_NOT_FOUND', 'created folder not found');
+    }
+    var createdAccId = safeInt(function () { return createdProxy.account().id(); });
+    if (createdAccId !== bound.accountId) {
+      throw bridgeError('CROSS_ACCOUNT', 'created folder account mismatch');
+    }
+    return {
+      accountId: bound.accountId,
+      folderLocalId: createdId,
+      name: safeStr(function () { return createdProxy.name(); }, trimmedName)
     };
   }
 
@@ -1086,6 +1271,7 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
         isDraft: isDraftMessage(msgRef, folderLocalId, draftsLocalId),
         isFlagged: isFlaggedStatus(safe(function () { return msgRef.todoFlag(); }, '')),
         importance: sel.importance,
+        categories: readMessageCategories(msgRef),
         hasAttachments: hasAtt
       });
     }
@@ -2077,10 +2263,24 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
       addRecipients(app, realDraft, 'to', Array.isArray(req.to) ? req.to : []);
       addRecipients(app, realDraft, 'cc', Array.isArray(req.cc) ? req.cc : []);
       addRecipients(app, realDraft, 'bcc', Array.isArray(req.bcc) ? req.bcc : []);
+      if (req.importance !== undefined) {
+        applyOutlookPriority(realDraft, req.importance);
+      }
+      if (Array.isArray(req.categories)) {
+        applyOutlookCategories(app, realDraft, req.categories);
+      }
     } catch (recErr) {
       if (recErr && recErr.__bridgeCode) throw recErr;
       if (isHardRefusalOsaError(recErr)) throw recErr;
       throw draftStageError('DRAFT_CREATE_PARTIAL', 'recipients_failed', 'failed while adding recipients to draft', recErr);
+    }
+
+    try {
+      attachFilesToDraft(app, realDraft, req.attachmentPaths);
+    } catch (attErr) {
+      if (attErr && attErr.__bridgeCode) throw attErr;
+      if (isHardRefusalOsaError(attErr)) throw attErr;
+      throw draftStageError('DRAFT_CREATE_PARTIAL', 'attachments_failed', 'failed while attaching files to draft', attErr);
     }
 
     var finalId = safeInt(function () { return realDraft.id(); });
@@ -2186,10 +2386,24 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
         clearRecipients(app, safeArray(function () { return draft.bccRecipients(); }));
         addRecipients(app, draft, 'bcc', req.bcc);
       }
+      if (req.importance !== undefined) {
+        applyOutlookPriority(draft, req.importance);
+      }
+      if (Array.isArray(req.categories)) {
+        applyOutlookCategories(app, draft, req.categories);
+      }
     } catch (ovErr) {
       if (ovErr && ovErr.__bridgeCode) throw ovErr;
       if (isHardRefusalOsaError(ovErr)) throw ovErr;
       throw draftStageError('DRAFT_CREATE_PARTIAL', 'override_failed', 'failed while applying reply draft content/overrides', ovErr);
+    }
+
+    try {
+      attachFilesToDraft(app, draft, req.attachmentPaths);
+    } catch (attErr) {
+      if (attErr && attErr.__bridgeCode) throw attErr;
+      if (isHardRefusalOsaError(attErr)) throw attErr;
+      throw draftStageError('DRAFT_CREATE_PARTIAL', 'attachments_failed', 'failed while attaching files to reply draft', attErr);
     }
 
     var finalReplyId = safeInt(function () { return draft.id(); });
@@ -2208,6 +2422,128 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
       accountId: bound.accountId,
       folderLocalId: finalReplyFolderId,
       messageLocalId: finalReplyId,
+      exchangeId: safeStr(function () { return draft.exchangeId(); }, ''),
+      subject: safeStr(function () { return draft.subject(); }, ''),
+      to: extractRecipientEntries(safeArray(function () { return draft.toRecipients(); })).map(function (r) { return r.address; }),
+      cc: extractRecipientEntries(safeArray(function () { return draft.ccRecipients(); })).map(function (r) { return r.address; })
+    };
+  }
+
+  function handleCreateForwardDraft(app, req) {
+    var bound = bindTargetAccount(app, req.accountEmail);
+    var drafts = resolveAccountDraftsFolder(bound);
+    var draftsFolder = drafts.folder;
+    var draftsLocalId = drafts.localId;
+
+    var draftsPerm = checkLiveFolderPermission(draftsLocalId, req);
+    if (draftsPerm.needsFolderRecheck) {
+      return { relocatedFolderLocalId: draftsLocalId };
+    }
+
+    var loc = locateMessageStrict(app, bound.account, bound.accountId, req);
+    var perm = checkLiveFolderPermission(loc.liveFolderId, req);
+    if (perm.needsFolderRecheck) {
+      return { relocatedFolderLocalId: loc.liveFolderId };
+    }
+    if (safe(function () { return loc.msg.isPartiallyDownloaded(); }, false) === true) {
+      throw bridgeError('PARTIALLY_DOWNLOADED', 'original message is partially downloaded');
+    }
+    if (isDraftMessage(loc.msg, loc.liveFolderId, draftsLocalId)) {
+      throw bridgeError('CANNOT_FORWARD_DRAFT', 'cannot create forward for a draft');
+    }
+
+    // Native Outlook.sdef command "forward" (OEMamFwd) with openingWindow:false creates a draft only and never transmits.
+    var rawDraft;
+    try {
+      rawDraft = app.forward(loc.msg, { openingWindow: false });
+    } catch (fwdErr) {
+      if (fwdErr && fwdErr.__bridgeCode) throw fwdErr;
+      if (isHardRefusalOsaError(fwdErr)) throw fwdErr;
+      if (isTimeoutOsaError(fwdErr)) {
+        throw draftStageError('TIMEOUT', '', 'createForwardDraft timed out', fwdErr);
+      }
+      throw draftStageError('DRAFT_CREATE_FAILED', 'forward_create_failed', 'failed to create forward draft', fwdErr);
+    }
+
+    var draft = normalizeMessageProxy(rawDraft);
+    var draftLocalId = draft ? safeInt(function () { return draft.id(); }) : null;
+    if (!draft || draftLocalId === null) {
+      throw bridgeError('DRAFT_CREATE_AMBIGUOUS', 'forward did not return a valid draft object', 'invalid_draft_object');
+    }
+    if (!isOutgoingUnsentProxy(draft)) {
+      throw bridgeError('DRAFT_CREATE_PARTIAL', 'forward draft is not an unsent outgoing message', 'not_unsent_draft');
+    }
+
+    var boundFwd = ensureDraftBoundToAccountAndFolder(app, draft, bound, draftsFolder, draftsLocalId, { origMsg: loc.msg });
+    draft = boundFwd.draft;
+    draftLocalId = boundFwd.id;
+
+    var resolvedFwd = findMessageInFolderById(draftsFolder, draftLocalId);
+    if (resolvedFwd) {
+      draft = resolvedFwd;
+    }
+    if (
+      safeInt(function () { return draft.id(); }) !== draftLocalId ||
+      safeInt(function () { return draft.account().id(); }) !== bound.accountId ||
+      !isStrictlyUnsentOutgoingDraft(draft, draftsLocalId)
+    ) {
+      throw bridgeError('DRAFT_CREATE_PARTIAL', 'forward draft failed ownership verification', 'invalid_draft_object');
+    }
+
+    try {
+      if (req.prefixHtml) {
+        var existingHtml = safeStr(function () { return draft.content(); }, '');
+        draft.content = prependReplyHtml(req.prefixHtml, existingHtml);
+      }
+      if (req.subject !== undefined) {
+        draft.subject = String(req.subject);
+      }
+      clearRecipients(app, safeArray(function () { return draft.toRecipients(); }));
+      addRecipients(app, draft, 'to', Array.isArray(req.to) ? req.to : []);
+      if (req.cc !== undefined) {
+        clearRecipients(app, safeArray(function () { return draft.ccRecipients(); }));
+        addRecipients(app, draft, 'cc', req.cc);
+      }
+      if (req.bcc !== undefined) {
+        clearRecipients(app, safeArray(function () { return draft.bccRecipients(); }));
+        addRecipients(app, draft, 'bcc', req.bcc);
+      }
+      if (req.importance !== undefined) {
+        applyOutlookPriority(draft, req.importance);
+      }
+      if (Array.isArray(req.categories)) {
+        applyOutlookCategories(app, draft, req.categories);
+      }
+    } catch (ovErr) {
+      if (ovErr && ovErr.__bridgeCode) throw ovErr;
+      if (isHardRefusalOsaError(ovErr)) throw ovErr;
+      throw draftStageError('DRAFT_CREATE_PARTIAL', 'override_failed', 'failed while applying forward draft content/overrides', ovErr);
+    }
+
+    try {
+      attachFilesToDraft(app, draft, req.attachmentPaths);
+    } catch (attErr) {
+      if (attErr && attErr.__bridgeCode) throw attErr;
+      if (isHardRefusalOsaError(attErr)) throw attErr;
+      throw draftStageError('DRAFT_CREATE_PARTIAL', 'attachments_failed', 'failed while attaching files to forward draft', attErr);
+    }
+
+    var finalFwdId = safeInt(function () { return draft.id(); });
+    var finalFwdAccId = safeInt(function () { return draft.account().id(); });
+    var finalFwdFolderId = safeInt(function () { return draft.folder().id(); });
+    if (
+      finalFwdId !== draftLocalId ||
+      finalFwdAccId !== bound.accountId ||
+      finalFwdFolderId !== draftsLocalId ||
+      !isStrictlyUnsentOutgoingDraft(draft, draftsLocalId)
+    ) {
+      throw bridgeError('DRAFT_CREATE_PARTIAL', 'forward draft failed final ownership verification', 'invalid_draft_object');
+    }
+
+    return {
+      accountId: bound.accountId,
+      folderLocalId: finalFwdFolderId,
+      messageLocalId: finalFwdId,
       exchangeId: safeStr(function () { return draft.exchangeId(); }, ''),
       subject: safeStr(function () { return draft.subject(); }, ''),
       to: extractRecipientEntries(safeArray(function () { return draft.toRecipients(); })).map(function (r) { return r.address; }),
@@ -2258,6 +2594,18 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
       } else {
         loc.msg.plainTextContent = String(patch.plainText);
       }
+    }
+    if (Array.isArray(patch.removeAttachmentSpecs) && patch.removeAttachmentSpecs.length > 0) {
+      removeDraftAttachments(app, loc.msg, patch.removeAttachmentSpecs);
+    }
+    if (Array.isArray(patch.addAttachmentPaths) && patch.addAttachmentPaths.length > 0) {
+      attachFilesToDraft(app, loc.msg, patch.addAttachmentPaths);
+    }
+    if (patch.importance !== undefined) {
+      applyOutlookPriority(loc.msg, patch.importance);
+    }
+    if (Array.isArray(patch.categories)) {
+      applyOutlookCategories(app, loc.msg, patch.categories);
     }
 
     return {
@@ -2439,6 +2787,12 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
     if (typeof req.isFlagged === 'boolean') {
       loc.msg.todoFlag = req.isFlagged ? 'not completed' : 'not flagged';
     }
+    if (req.importance !== undefined) {
+      applyOutlookPriority(loc.msg, req.importance);
+    }
+    if (Array.isArray(req.categories)) {
+      applyOutlookCategories(app, loc.msg, req.categories);
+    }
     return { updated: true };
   }
 
@@ -2492,6 +2846,9 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
       case 'listFolders':
         data = handleListFolders(app, req);
         break;
+      case 'createFolder':
+        data = handleCreateFolder(app, req);
+        break;
       case 'findItems':
         data = handleFindItems(app, req);
         break;
@@ -2518,6 +2875,9 @@ export const OUTLOOK_BRIDGE_SCRIPT = `(function () {
         break;
       case 'createReplyDraft':
         data = handleCreateReplyDraft(app, req);
+        break;
+      case 'createForwardDraft':
+        data = handleCreateForwardDraft(app, req);
         break;
       case 'updateDraft':
         data = handleUpdateDraft(app, req);

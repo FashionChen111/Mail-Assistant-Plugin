@@ -11,6 +11,7 @@ import {
 } from '../mail-client.js'
 import { createAuditLogger } from '../security/audit.js'
 import {
+  MAIL_SOURCES,
   defaultBackupDir,
   getBackupSourceFingerprint,
   getPassword,
@@ -375,6 +376,7 @@ export function createBackupController({
   env = process.env,
   clientFactory = createEwsClient,
   outlookClientFactory,
+  outlookNewClientFactory,
   platform = process.platform,
   readStateFn = readState,
   getPasswordFn = getPassword,
@@ -472,6 +474,7 @@ export function createBackupController({
           timeoutMs: resolvedTimeoutMs,
           ewsClientFactory: clientFactory,
           outlookClientFactory,
+          outlookNewClientFactory,
           getPasswordFn: safeGetPassword,
           platform,
         })
@@ -682,6 +685,9 @@ export function createBackupController({
       if (state.access?.emergencyLock === true) {
         return { triggered: false, reason: 'emergency_lock' }
       }
+      if (state.account?.source === MAIL_SOURCES.OUTLOOK_NEW) {
+        return { triggered: false, reason: 'new_outlook_unsupported' }
+      }
 
       const backupCfg = state.backup
       if (!backupCfg || backupCfg.schedule === 'off') {
@@ -872,6 +878,15 @@ export function createBackupController({
           statusCode: 403,
           error: ERROR_CODES.PERM_001,
           message: '邮箱访问已处于紧急锁定状态，已拒绝启动本地备份',
+        }
+      }
+      if (state.account?.source === MAIL_SOURCES.OUTLOOK_NEW) {
+        return {
+          accepted: false,
+          statusCode: 400,
+          error: ERROR_CODES.NET_001,
+          message: '新 Outlook 模式仅支持本地只读浏览，不支持 .eml 本地备份（本地缓存不含原始 MIME 内容）',
+          details: { source: MAIL_SOURCES.OUTLOOK_NEW, reason: 'new_outlook_backup_unsupported' },
         }
       }
 

@@ -29,12 +29,15 @@ window.__ModuleLoader__.load({
         sectionAccount: 'Mail Source & Connection',
         sourceLabel: 'Mail Source',
         sourceEws: 'Network Exchange (EWS)',
-        sourceOutlookLocal: 'Local Outlook (macOS)',
+        sourceOutlookLocal: 'Old Outlook — Classic (macOS)',
+        sourceOutlookNew: 'New Outlook (Read-only, macOS)',
         sourceEwsShort: 'Exchange (EWS)',
-        sourceOutlookLocalShort: 'Local Outlook',
+        sourceOutlookLocalShort: 'Old Outlook',
+        sourceOutlookNewShort: 'New Outlook',
         sourceOutlookMacOnlyTag: 'macOS only',
         sourceSwitchPreservedHint: 'Each source and mailbox account remembers its own folder permissions while preserving EWS settings, stored credentials, local email, and global Emergency Lock. First-time switches or account changes default to an empty whitelist (all folders blocked) until you load folders and re-authorize.',
         reauthNoticeUnprobedLocal: 'Switched to an unauthorized mail source or account. Folder permissions defaulted to an empty whitelist (all folders blocked) so the previous account\'s rules are not carried over. Click "Load Local Outlook Folders" above, then select folders to authorize and save.',
+        reauthNoticeUnprobedNew: 'Switched to an unauthorized mail source or account. Folder permissions defaulted to an empty whitelist (all folders blocked). Click "Load New Outlook Folders" above (requires Full Disk Access), then select folders to authorize and save.',
         reauthNoticeUnprobedEws: 'Switched to an unauthorized mail source or account. Folder permissions defaulted to an empty whitelist (all folders blocked) so the previous account\'s rules are not carried over. Click "Connect & Load Folders" above, then select folders to authorize and save.',
         reauthNoticeProbedEmpty: 'Folders loaded for this account, but no folders are authorized yet (empty whitelist blocks all folders). Check the folders you want to allow (or switch to Blacklist mode) and click Save.',
         reauthNoticeSavedEmpty: 'No folders are currently authorized for this account (empty whitelist blocks all access). Load folders above, select directories to allow, and click Save.',
@@ -42,23 +45,41 @@ window.__ModuleLoader__.load({
         errUnverifiedFolders: 'Selected folders do not match the currently probed account. Please reload folders and select again.',
         localEmailLabel: 'Matched Exchange Email Address',
         localEmailPlaceholder: 'user@company.com',
-        localEmailHint: 'Enter the uniquely matched Exchange email address in local Microsoft Outlook for Mac. No EWS URL or password is required or accessed.',
-        outlookNoticeTitle: 'Local Outlook (macOS) Notes',
+        localEmailHint: 'Enter the uniquely matched Exchange email address in Old/Classic Microsoft Outlook for Mac. This mode uses classic Outlook Automation; no EWS URL or password is required or accessed.',
+        localEmailHintNew: 'Enter the uniquely matched Exchange email address shown in New Outlook for Mac. This mode reads the local HxStore cache only (read-only); no EWS URL or password is required or accessed.',
+        outlookNoticeTitle: 'Old Outlook — Classic (macOS) Notes',
         outlookNoticePerm: 'Automation permission: First access prompts for macOS Automation permission (System Settings → Privacy & Security → Automation → Microsoft Outlook).',
         outlookNoticeSynced: 'Synced content only: Reads only folders and emails already synced locally in Microsoft Outlook for Mac.',
         outlookNoticeSelfSync: 'Client self-sync: Mail Assistant never connects to EWS in this mode; Microsoft Outlook handles synchronization on its own.',
-        outlookUnsupportedBanner: 'Local Outlook mode is only supported on macOS (current environment: {platform}). Please switch back to Network Exchange (EWS).',
-        probeLocalBtn: 'Load Local Outlook Folders',
+        outlookVersionGuideTitle: 'How to tell Old vs New Outlook',
+        outlookVersionGuideOld: 'Old/Classic Outlook: shows the classic Mail/Calendar/Contacts tabs and folder sidebar, with a "New Outlook" switch at top right.',
+        outlookVersionGuideNew: 'New Outlook: uses the modern top search/toolbar layout with no such switch (Outlook menu has "Revert to Legacy Outlook").',
+        outlookNewNoticeTitle: 'New Outlook (Read-only, macOS)',
+        outlookNewLocalOnly: 'Reads only emails already synced in local New Outlook; never connects to the mail server and needs no server address or password.',
+        outlookNewCanDo: 'Can do: browse folders, search emails, list recent emails, read email content, and view related messages in the same conversation.',
+        outlookNewCannotDo: 'Cannot do: write drafts or reply/forward, create folders, move, mark, delete, download attachments, export emails, or local backup.',
+        outlookNewFda: 'First use requires granting Full Disk Access to the host app in System Settings and restarting it.',
+        outlookNewCacheLimit: 'Shows only synced local content; unopened emails may show a summary only, and attachments show basic info only.',
+        outlookNewUnsupportedBanner: 'New Outlook mode is only supported on macOS (current environment: {platform}). Please switch back to Network Exchange (EWS).',
+        outlookUnsupportedBanner: 'Old Outlook mode is only supported on macOS (current environment: {platform}). Please switch back to Network Exchange (EWS).',
+        probeLocalBtn: 'Load Old Outlook Folders',
         probingLocalBtn: 'Loading...',
-        probeLocalSuccess: 'Loaded {count} mail folder(s) from local Microsoft Outlook.',
-        folderEmptyLocal: 'Click "Load Local Outlook Folders" above to load your synced Outlook folder tree.',
-        backupBlockedLocalConfig: 'Enter and save a valid matched Exchange email address for local Outlook first.',
-        backupBlockedUnsupportedPlatform: 'Local Outlook mode is only supported on macOS.',
-        errInvalidSource: 'Invalid mail source mode. Choose Network Exchange (EWS) or Local Outlook (macOS).',
+        probeNewBtn: 'Load New Outlook Folders',
+        probingNewBtn: 'Loading...',
+        probeLocalSuccess: 'Loaded {count} mail folder(s) from local Microsoft Outlook (Old Outlook).',
+        probeNewSuccess: 'Loaded {count} mail folder(s) from New Outlook local cache.',
+        folderEmptyLocal: 'Click "Load Old Outlook Folders" above to load your synced classic Outlook folder tree.',
+        folderEmptyNew: 'Click "Load New Outlook Folders" above to read folders from the New Outlook local cache (Full Disk Access required).',
+        backupBlockedLocalConfig: 'Enter and save a valid matched Exchange email address for Old Outlook first.',
+        backupBlockedNewOutlook: 'New Outlook mode is read-only and its cache has no raw MIME; local .eml backup is unavailable. Use EWS or Old Outlook for backup.',
+        backupBlockedUnsupportedPlatform: 'Outlook local modes are only supported on macOS.',
+        errInvalidSource: 'Invalid mail source mode. Choose Network Exchange (EWS), Old Outlook (Classic, macOS), or New Outlook (Read-only, macOS).',
         errInvalidLocalEmail: 'Enter a valid Exchange email address (e.g. user@company.com).',
-        errOutlookUnsupportedPlatform: 'Local Outlook mode is only supported on macOS. Switch to Network Exchange (EWS).',
-        errOutlookGeneric: 'Failed to read from local Microsoft Outlook. Ensure Outlook for Mac is running and Automation permission is granted.',
+        errOutlookUnsupportedPlatform: 'Old/New Outlook local modes are only supported on macOS. Switch to Network Exchange (EWS).',
+        errOutlookGeneric: 'Failed to read from local Old Microsoft Outlook. Ensure classic Outlook for Mac is running and Automation permission is granted.',
         errOutlookPerm: 'macOS Automation permission for Microsoft Outlook was denied. Enable it in System Settings → Privacy & Security → Automation.',
+        errNewOutlookFda: 'Cannot access the New Outlook local cache. Grant Full Disk Access to the host app in System Settings → Privacy & Security → Full Disk Access and restart it.',
+        errNewOutlookGeneric: 'Failed to read the New Outlook local cache. Ensure New Outlook is synced, Full Disk Access is granted, and HxStore.hxd exists.',
         serverUrl: 'EWS URL',
         serverUrlPlaceholder: 'https://exchange.company.com/EWS/Exchange.asmx',
         httpsHint: 'HTTPS is strictly required. Plain http:// endpoints are rejected.',
@@ -172,11 +193,13 @@ window.__ModuleLoader__.load({
         historyOutcomeError: 'Failed',
         historySourceAudit: 'Audit log',
         act_list_folders: 'List Folders',
+        act_create_folder: 'Create Folder',
         act_search_emails: 'Search Emails',
         act_read_email: 'Read Email',
         act_list_recent_emails: 'Recent Emails',
         act_save_draft: 'Save Draft',
         act_reply_draft: 'Reply Draft',
+        act_forward_draft: 'Forward Draft',
         act_update_draft: 'Update Draft',
         act_delete_draft: 'Delete Draft',
         act_get_thread: 'Read Thread',
@@ -195,6 +218,7 @@ window.__ModuleLoader__.load({
         histDraftReply: 'Reply draft',
         histDraftReplyThreaded: 'Reply (with quoted thread)',
         histDraftReplyAll: 'Reply all (with quoted thread)',
+        histDraftForward: 'Forward (with original quote & attachments)',
         histDraftOnly: 'Draft-only (not sent)',
         histChars: '{count} chars',
         histMarkedRead: 'Marked as read',
@@ -206,6 +230,10 @@ window.__ModuleLoader__.load({
         histImportantOnly: 'Important only',
         histFoldersSummary: '{total} folder(s), {readable} readable',
         histFoldersCount: '{count} folder(s)',
+        histCreateFolderHeadline: 'Created folder "{folder}"',
+        histCreateFolderDenied: 'Blocked creating folder in {folder}',
+        histCreateFolderFailed: 'Failed to create folder "{folder}"',
+        histParentFolder: 'Parent: {val}',
         histThreadCount: '{count} message(s) in thread',
         histJiraSummary: 'Parsed Jira notifications ({days}d): {count} update(s)',
         histJiraNonOk: 'Jira notification scan ({days}d)',
@@ -226,8 +254,13 @@ window.__ModuleLoader__.load({
         histMarkUnread: 'Unread',
         histMarkFlagged: 'Flagged',
         histMarkUnflagged: 'Unflagged',
+        histMarkImportance: 'Importance: {val}',
+        histMarkCategories: 'Categories: {val}',
+        histMarkCategoriesCleared: 'Categories cleared',
         histPermDeleteBlocked: 'Blocked permanent delete attempt (PERM_001)',
         histDeleteRecoverable: 'Moved email to Deleted Items (recoverable)',
+        histBatchCount: '{count} succeeded',
+        histBatchFailedCount: '{count} failed',
         histDeleteEmailDenied: 'Blocked delete email attempt',
         histDeleteEmailFailed: 'Failed to delete email',
         histDeleteDraft: 'Moved draft to Deleted Items',
@@ -274,6 +307,24 @@ window.__ModuleLoader__.load({
         whatsNewOpenPanelBtn: 'Open Mail Assistant',
         whatsNewGotItBtn: 'Got it',
         whatsNewEmptyFallback: 'Includes stability improvements and bug fixes.',
+        sectionLocalIndex: 'Local Index (Preview)',
+        localIndexHint: 'Incrementally syncs authorized EWS folders into a local 0600 SQLite FTS5 index (built-in node:sqlite) for fast offline Chinese search. All writes still go directly to EWS.',
+        localIndexEwsOnly: 'Local Index (Preview) is only available for the Network Exchange (EWS) source.',
+        localIndexUnavailable: 'The current Node.js runtime does not provide built-in node:sqlite (requires Node 22.19+ or 24+).',
+        localIndexEnabledLabel: 'Enable Local Index (Preview)',
+        localIndexBadgeDisabled: 'Disabled',
+        localIndexBadgeEnabled: 'Enabled',
+        localIndexBadgeSyncing: 'Syncing…',
+        localIndexBadgeReady: 'Ready',
+        localIndexStatusNever: 'Not synced yet. Enable and sync to build the local index.',
+        localIndexStatusRunning: 'Syncing in the background…',
+        localIndexStatusSummary: 'Last sync: {time} · {messages} emails · {folders} folders',
+        localIndexSyncNowBtn: 'Sync now',
+        localIndexSyncingBtn: 'Syncing…',
+        localIndexToggleOnOk: 'Local Index enabled. Initial sync started in the background.',
+        localIndexToggleOffOk: 'Local Index disabled. Future reads will use live EWS.',
+        localIndexSyncStartedOk: 'Local index sync started in the background.',
+        localIndexErrorLabel: 'Last error: {msg}',
         sectionBackup: 'Local Backup',
         backupPolicyNote: 'Reuses Folder Access Policy and Emergency Lock above. Saves lossless .eml files locally (importable into Outlook) and never deletes local backups when server emails are removed or moved.',
         backupDirLabel: 'Backup Directory',
@@ -376,12 +427,15 @@ window.__ModuleLoader__.load({
         sectionAccount: '邮箱读取来源与连接',
         sourceLabel: '读取来源',
         sourceEws: '联网 Exchange (EWS)',
-        sourceOutlookLocal: '本地 Outlook (macOS)',
+        sourceOutlookLocal: '旧版 Outlook（经典版，macOS）',
+        sourceOutlookNew: '新 Outlook（只读，macOS）',
         sourceEwsShort: '联网 EWS',
-        sourceOutlookLocalShort: '本地 Outlook',
+        sourceOutlookLocalShort: '旧版 Outlook',
+        sourceOutlookNewShort: '新 Outlook',
         sourceOutlookMacOnlyTag: '仅 macOS',
         sourceSwitchPreservedHint: '不同来源与邮箱账号会分别记住各自的目录授权，并保留 EWS 地址、域账号、已存密码、本地邮箱地址与全局紧急锁定。首次切换或更换账号默认为空白名单（拒绝所有目录），需加载目录后重新授权。',
-        reauthNoticeUnprobedLocal: '已切换至未授权的新来源或新邮箱账号，目录权限已默认重置为空白名单（拒绝所有目录），避免沿用上一账号权限。请先点击上方「读取本地 Outlook 文件夹」，再勾选允许访问的文件夹并保存。',
+        reauthNoticeUnprobedLocal: '已切换至未授权的新来源或新邮箱账号，目录权限已默认重置为空白名单（拒绝所有目录），避免沿用上一账号权限。请先点击上方「读取旧版 Outlook 文件夹」，再勾选允许访问的文件夹并保存。',
+        reauthNoticeUnprobedNew: '已切换至未授权的新来源或新邮箱账号，目录权限已默认重置为空白名单（拒绝所有目录）。请先授予完全磁盘访问权限，再点击上方「读取新 Outlook 文件夹」，勾选允许访问的文件夹并保存。',
         reauthNoticeUnprobedEws: '已切换至未授权的新来源或新邮箱账号，目录权限已默认重置为空白名单（拒绝所有目录），避免沿用上一账号权限。请先点击上方「连接并加载文件夹」，再勾选允许访问的文件夹并保存。',
         reauthNoticeProbedEmpty: '已加载当前账号的目录树，但尚未授权任何文件夹（空白名单会拒绝所有访问）。请明确勾选允许访问的文件夹（或选择黑名单模式）后点击「保存」。',
         reauthNoticeSavedEmpty: '当前账号尚未授权任何文件夹（空白名单会拒绝所有访问）。请先点击上方加载文件夹并明确勾选要授权的目录后再保存。',
@@ -389,23 +443,41 @@ window.__ModuleLoader__.load({
         errUnverifiedFolders: '所选文件夹不属于当前已探测的邮箱账号，请重新加载文件夹后选择。',
         localEmailLabel: '精确匹配的 Exchange 邮箱地址',
         localEmailPlaceholder: 'user@company.com',
-        localEmailHint: '请填写本机 macOS 版 Microsoft Outlook 中唯一匹配的 Exchange 邮箱地址。本模式不要求 EWS 地址或密码，也不访问密码服务。',
-        outlookNoticeTitle: '本地 Outlook (macOS) 使用说明',
+        localEmailHint: '请填写本机 macOS 版旧版/经典版 Microsoft Outlook 中唯一匹配的 Exchange 邮箱地址。本模式通过经典版 Outlook 自动化读取；不要求 EWS 地址或密码，也不访问密码服务。',
+        localEmailHintNew: '请填写本机新版 Outlook 中对应的 Exchange 邮箱地址。本模式仅以只读方式读取本机 HxStore 缓存，不要求 EWS 地址或密码，也不访问密码服务。',
+        outlookNoticeTitle: '旧版 Outlook（经典版，macOS）使用说明',
         outlookNoticePerm: '自动化授权：首次读取需在 macOS 授予自动化权限（系统设置 → 隐私与安全性 → 自动化 → 允许控制 Microsoft Outlook）。',
         outlookNoticeSynced: '仅已同步内容：仅读取本机 Microsoft Outlook 中已同步到本地的目录与邮件。',
         outlookNoticeSelfSync: '客户端自行同步：本模式不连 EWS 服务器，由 Microsoft Outlook 客户端自行完成与服务器的同步。',
-        outlookUnsupportedBanner: '本地 Outlook 模式仅支持 macOS（当前运行环境：{platform}），请切换回「联网 Exchange (EWS)」。',
-        probeLocalBtn: '读取本地 Outlook 文件夹',
+        outlookVersionGuideTitle: '如何区分旧版与新版 Outlook',
+        outlookVersionGuideOld: '旧版/经典版：有经典「邮件/日历/联系人」标签和左侧文件夹栏，右上角有「新版 Outlook」开关。',
+        outlookVersionGuideNew: '新 Outlook：顶部为搜索/工具栏布局，右上角没有该开关，菜单「Outlook」中有「还原到旧版 Outlook」。',
+        outlookNewNoticeTitle: '新 Outlook（只读，macOS）',
+        outlookNewLocalOnly: '仅读取本机新 Outlook 已同步的邮件，不连接邮件服务器，也不需要填写服务器地址或密码。',
+        outlookNewCanDo: '可以：查看文件夹、搜索邮件、查看最近邮件、阅读邮件内容、查看同一会话的往来邮件。',
+        outlookNewCannotDo: '不可以：写草稿或回复/转发、新建文件夹、移动、标记、删除、下载附件、导出邮件或本地备份。',
+        outlookNewFda: '首次使用需在系统设置中为宿主应用开启「完全磁盘访问权限」并重启。',
+        outlookNewCacheLimit: '仅显示已同步到本机的内容；未打开过的邮件可能只有摘要，附件只显示基本信息。',
+        outlookNewUnsupportedBanner: '新 Outlook 模式仅支持 macOS（当前运行环境：{platform}），请切换回「联网 Exchange (EWS)」。',
+        outlookUnsupportedBanner: '旧版 Outlook 模式仅支持 macOS（当前运行环境：{platform}），请切换回「联网 Exchange (EWS)」。',
+        probeLocalBtn: '读取旧版 Outlook 文件夹',
         probingLocalBtn: '读取中...',
-        probeLocalSuccess: '已从本地 Microsoft Outlook 加载 {count} 个邮件文件夹。',
-        folderEmptyLocal: '点击上方「读取本地 Outlook 文件夹」加载本机 Outlook 已同步的目录树。',
-        backupBlockedLocalConfig: '请先填写并保存有效的本地 Outlook 匹配邮箱地址。',
-        backupBlockedUnsupportedPlatform: '当前操作系统不支持本地 Outlook 模式（仅支持 macOS）。',
-        errInvalidSource: '无效的邮箱读取来源模式，请选择「联网 Exchange (EWS)」或「本地 Outlook (macOS)」。',
+        probeNewBtn: '读取新 Outlook 文件夹',
+        probingNewBtn: '读取中...',
+        probeLocalSuccess: '已从本地 Microsoft Outlook 加载 {count} 个邮件文件夹（旧版 Outlook）。',
+        probeNewSuccess: '已从新 Outlook 本地缓存加载 {count} 个邮件文件夹。',
+        folderEmptyLocal: '点击上方「读取旧版 Outlook 文件夹」加载本机旧版 Outlook 已同步的目录树。',
+        folderEmptyNew: '点击上方「读取新 Outlook 文件夹」读取新版 Outlook 本地缓存中的目录（需要完全磁盘访问权限）。',
+        backupBlockedLocalConfig: '请先填写并保存有效的旧版 Outlook 匹配邮箱地址。',
+        backupBlockedNewOutlook: '新 Outlook 模式为只读且本地缓存不含原始 MIME，不支持本地 .eml 备份；请改用联网 EWS 或旧版 Outlook。',
+        backupBlockedUnsupportedPlatform: '当前操作系统不支持 Outlook 本地模式（仅支持 macOS）。',
+        errInvalidSource: '无效的邮箱读取来源模式，请选择「联网 Exchange (EWS)」、「旧版 Outlook（经典版，macOS）」或「新 Outlook（只读，macOS）」。',
         errInvalidLocalEmail: '请输入有效的完整 Exchange 邮箱地址（例如 user@company.com）。',
-        errOutlookUnsupportedPlatform: '本地 Outlook 模式仅支持 macOS，请切换到「联网 Exchange (EWS)」。',
-        errOutlookGeneric: '本地 Microsoft Outlook 读取失败，请确认 macOS 版 Outlook 已运行并已授予自动化权限。',
+        errOutlookUnsupportedPlatform: '旧版/新 Outlook 本地模式仅支持 macOS，请切换到「联网 Exchange (EWS)」。',
+        errOutlookGeneric: '旧版 Microsoft Outlook 读取失败，请确认经典版 Outlook 已运行并已授予自动化权限。',
         errOutlookPerm: 'macOS 未授予 Microsoft Outlook 自动化权限，请前往「系统设置 → 隐私与安全性 → 自动化」开启后重试。',
+        errNewOutlookFda: '无法访问新 Outlook 本地缓存，请前往「系统设置 → 隐私与安全性 → 完全磁盘访问权限」授权宿主应用并重启后重试。',
+        errNewOutlookGeneric: '读取新 Outlook 本地缓存失败，请确认新版 Outlook 已同步、已授予完全磁盘访问权限且 HxStore.hxd 存在。',
         serverUrl: 'EWS 地址',
         serverUrlPlaceholder: 'https://exchange.company.com/EWS/Exchange.asmx',
         httpsHint: '强制使用 HTTPS，保存与连接两处均拒绝 http:// 端点。',
@@ -519,11 +591,13 @@ window.__ModuleLoader__.load({
         historyOutcomeError: '失败',
         historySourceAudit: '基础审计',
         act_list_folders: '查看文件夹',
+        act_create_folder: '新建文件夹',
         act_search_emails: '搜索邮件',
         act_read_email: '阅读邮件',
         act_list_recent_emails: '浏览最近邮件',
         act_save_draft: '新建草稿',
         act_reply_draft: '回复草稿',
+        act_forward_draft: '转发草稿',
         act_update_draft: '更新草稿',
         act_delete_draft: '删除草稿',
         act_get_thread: '重建邮件会话',
@@ -542,6 +616,7 @@ window.__ModuleLoader__.load({
         histDraftReply: '回复原邮件',
         histDraftReplyThreaded: '回复原邮件（含引用历史）',
         histDraftReplyAll: '回复全部（含原邮件引用）',
+        histDraftForward: '转发原邮件（含原附件与引用）',
         histDraftOnly: '仅存草稿箱，未发送',
         histChars: '约 {count} 字',
         histMarkedRead: '已同步标为已读',
@@ -553,6 +628,10 @@ window.__ModuleLoader__.load({
         histImportantOnly: '仅重要',
         histFoldersSummary: '共 {total} 个目录，可读 {readable} 个',
         histFoldersCount: '共 {count} 个目录',
+        histCreateFolderHeadline: '已创建文件夹「{folder}」',
+        histCreateFolderDenied: '尝试在「{folder}」下创建目录（已拦截）',
+        histCreateFolderFailed: '创建文件夹「{folder}」失败',
+        histParentFolder: '父目录：{val}',
         histThreadCount: '共 {count} 封往来邮件',
         histJiraSummary: '解析近 {days} 天 Jira 通知 · 命中 {count} 条',
         histJiraNonOk: '解析近 {days} 天 Jira 通知',
@@ -573,8 +652,13 @@ window.__ModuleLoader__.load({
         histMarkUnread: '标为未读',
         histMarkFlagged: '加星标',
         histMarkUnflagged: '取消星标',
+        histMarkImportance: '重要度：{val}',
+        histMarkCategories: '分类：{val}',
+        histMarkCategoriesCleared: '清空分类',
         histPermDeleteBlocked: '尝试永久删除邮件（已安全拦截 PERM_001）',
         histDeleteRecoverable: '移至「已删除项目」（可恢复）',
+        histBatchCount: '成功 {count} 封',
+        histBatchFailedCount: '失败 {count} 封',
         histDeleteEmailDenied: '尝试删除邮件（已拦截）',
         histDeleteEmailFailed: '删除邮件失败',
         histDeleteDraft: '删除草稿（移至已删除项目）',
@@ -621,6 +705,24 @@ window.__ModuleLoader__.load({
         whatsNewOpenPanelBtn: '打开 Mail Assistant',
         whatsNewGotItBtn: '我知道了',
         whatsNewEmptyFallback: '包含稳定性优化与问题修复。',
+        sectionLocalIndex: '本地索引（Preview）',
+        localIndexHint: '将已授权 EWS 目录增量同步到本机 0600 SQLite FTS5 索引（内置 node:sqlite），支持离线毫秒级中文检索；所有写操作仍直连 EWS。',
+        localIndexEwsOnly: '本地索引（Preview）仅适用于「联网 Exchange (EWS)」读取来源。',
+        localIndexUnavailable: '当前 Node.js 运行环境不支持内置 node:sqlite（需要 Node 22.19+ 或 24+）。',
+        localIndexEnabledLabel: '启用本地索引（Preview）',
+        localIndexBadgeDisabled: '未启用',
+        localIndexBadgeEnabled: '已启用',
+        localIndexBadgeSyncing: '同步中…',
+        localIndexBadgeReady: '已就绪',
+        localIndexStatusNever: '尚未同步。启用后即可在后台建立本地索引。',
+        localIndexStatusRunning: '正在后台同步…',
+        localIndexStatusSummary: '上次同步：{time} · {messages} 封邮件 · {folders} 个目录',
+        localIndexSyncNowBtn: '立即同步',
+        localIndexSyncingBtn: '同步中…',
+        localIndexToggleOnOk: '已启用本地索引，初始化同步已在后台启动。',
+        localIndexToggleOffOk: '已关闭本地索引，后续读取将直接访问 EWS。',
+        localIndexSyncStartedOk: '已在后台启动本地索引同步。',
+        localIndexErrorLabel: '最近错误：{msg}',
         sectionBackup: '本地备份',
         backupPolicyNote: '复用上方的「文件夹权限控制」与「紧急访问锁定」。以原始 .eml 格式无损保存至本地（可直接拖入 Outlook 恢复），服务器端删除或移动邮件时不会删除本地备份。',
         backupDirLabel: '本地备份目录',
@@ -1979,11 +2081,20 @@ window.__ModuleLoader__.load({
       return '';
     }
 
+    function normalizeMailSource(raw) {
+      const src = String(raw || '');
+      return src === 'outlook-local' || src === 'outlook-new' ? src : 'ews';
+    }
+
+    function isOutlookModeSource(src) {
+      return src === 'outlook-local' || src === 'outlook-new';
+    }
+
     function buildAccountContextKey({ accountSource, serverUrl, domain, username, email, localEmail }) {
-      const src = accountSource === 'outlook-local' ? 'outlook-local' : 'ews';
-      if (src === 'outlook-local') {
+      const src = normalizeMailSource(accountSource);
+      if (isOutlookModeSource(src)) {
         const cleanLocal = String(localEmail || '').trim().toLowerCase();
-        return cleanLocal ? `outlook-local:${cleanLocal}` : '';
+        return cleanLocal ? `${src}:${cleanLocal}` : '';
       }
       const cleanUrl = String(serverUrl || '').trim().toLowerCase();
       const cleanDomain = String(domain || '').trim().toLowerCase();
@@ -2039,6 +2150,9 @@ window.__ModuleLoader__.load({
       const isOutlookLocal =
         details.source === 'outlook-local' ||
         Boolean(opts && opts.source === 'outlook-local');
+      const isOutlookNew =
+        details.source === 'outlook-new' ||
+        Boolean(opts && opts.source === 'outlook-new');
 
       let msg = '';
       if (reason === 'invalid_source') {
@@ -2051,6 +2165,21 @@ window.__ModuleLoader__.load({
         msg = t('errUnverifiedFolders');
       } else if (reason === 'outlook_automation_denied') {
         msg = t('errOutlookPerm');
+      } else if (isOutlookNew) {
+        if (
+          code === 'PERM_001' &&
+          (reason === 'emergency_lock' || reason === 'in_blacklist' || reason === 'not_in_whitelist')
+        ) {
+          msg = t('errPerm');
+        } else if (reason === 'full_disk_access_denied') {
+          msg = t('errNewOutlookFda');
+        } else if (data && typeof data.message === 'string' && data.message.trim()) {
+          msg = data.message.trim();
+        } else if (code === 'PERM_001') {
+          msg = t('errNewOutlookFda');
+        } else {
+          msg = t('errNewOutlookGeneric');
+        }
       } else if (isOutlookLocal) {
         if (
           code === 'PERM_001' &&
@@ -2157,10 +2286,10 @@ window.__ModuleLoader__.load({
       backupTime,
       backupDayOfWeek,
     }) {
-      const src = accountSource === 'outlook-local' ? 'outlook-local' : 'ews';
+      const src = normalizeMailSource(accountSource);
       return JSON.stringify({
         accountSource: src,
-        ...(src === 'outlook-local'
+        ...(isOutlookModeSource(src)
           ? { localEmail: String(localEmail || '').trim() }
           : {
               serverUrl: String(serverUrl || '').trim(),
@@ -2188,10 +2317,10 @@ window.__ModuleLoader__.load({
       backupDir,
       backupRange,
     }) {
-      const src = accountSource === 'outlook-local' ? 'outlook-local' : 'ews';
+      const src = normalizeMailSource(accountSource);
       return JSON.stringify({
         accountSource: src,
-        ...(src === 'outlook-local'
+        ...(isOutlookModeSource(src)
           ? { localEmail: String(localEmail || '').trim() }
           : {
               serverUrl: String(serverUrl || '').trim(),
@@ -2326,6 +2455,23 @@ window.__ModuleLoader__.load({
           details.push(t('histChars', { count: String(s.bodyChars) }));
         }
         if (outcome === 'ok') details.push(t('histDraftOnly'));
+      } else if (action === 'forward_draft') {
+        if (outcome === 'denied') {
+          headline = t('histBlockedFolder');
+        } else {
+          headline = s.subject ? t('histDraftHeadline', { subject: s.subject }) : actionLabel;
+        }
+        if (Array.isArray(s.to) && s.to.length > 0) {
+          const toText = s.toCount > s.to.length ? `${s.to.join(', ')} (+${s.toCount - s.to.length})` : s.to.join(', ');
+          details.push(t('histTo', { val: toText }));
+        }
+        if (s.ccCount > 0) details.push(t('histCcCount', { count: String(s.ccCount) }));
+        if (outcome !== 'ok' && folder) details.push(t('histFolder', { val: folder }));
+        details.push(t('histDraftForward'));
+        if (typeof s.bodyChars === 'number' && s.bodyChars > 0) {
+          details.push(t('histChars', { count: String(s.bodyChars) }));
+        }
+        if (outcome === 'ok') details.push(t('histDraftOnly'));
       } else if (action === 'update_draft') {
         headline = s.subject ? t('histDraftHeadline', { subject: s.subject }) : t('histUpdateDraftFallback');
         if (Array.isArray(s.updatedFields) && s.updatedFields.length > 0) {
@@ -2372,6 +2518,14 @@ window.__ModuleLoader__.load({
         } else if (outcome === 'ok' && typeof item.count === 'number') {
           details.push(t('histFoldersCount', { count: String(item.count) }));
         }
+      } else if (action === 'create_folder') {
+        const targetPath = folder || s.parentFolder || '';
+        headline = outcome === 'denied'
+          ? t('histCreateFolderDenied', { folder: s.parentFolder || targetPath })
+          : outcome === 'error'
+            ? t('histCreateFolderFailed', { folder: targetPath })
+            : t('histCreateFolderHeadline', { folder: targetPath });
+        if (s.parentFolder) details.push(t('histParentFolder', { val: s.parentFolder }));
       } else if (action === 'get_thread') {
         if (outcome === 'denied') {
           headline = t('histBlockedFolder');
@@ -2444,13 +2598,23 @@ window.__ModuleLoader__.load({
         } else {
           headline = actionLabel;
         }
+        if (typeof s.batchCount === 'number') details.push(t('histBatchCount', { count: String(s.batchCount) }));
+        if (typeof s.failedCount === 'number' && s.failedCount > 0) details.push(t('histBatchFailedCount', { count: String(s.failedCount) }));
       } else if (action === 'mark_email') {
         const marks = [];
         if (s.isRead === true) marks.push(t('histMarkRead'));
         if (s.isRead === false) marks.push(t('histMarkUnread'));
         if (s.isFlagged === true) marks.push(t('histMarkFlagged'));
         if (s.isFlagged === false) marks.push(t('histMarkUnflagged'));
+        if (s.importance) marks.push(t('histMarkImportance', { val: s.importance }));
+        if (Array.isArray(s.categories)) {
+          marks.push(s.categories.length > 0
+            ? t('histMarkCategories', { val: s.categories.join(', ') })
+            : t('histMarkCategoriesCleared'));
+        }
         headline = marks.length > 0 ? `${actionLabel}: ${marks.join(' · ')}` : t('histMarkFallback');
+        if (typeof s.batchCount === 'number') details.push(t('histBatchCount', { count: String(s.batchCount) }));
+        if (typeof s.failedCount === 'number' && s.failedCount > 0) details.push(t('histBatchFailedCount', { count: String(s.failedCount) }));
       } else if (action === 'delete_email') {
         if (s.permanentAttempt) {
           headline = t('histPermDeleteBlocked');
@@ -2462,6 +2626,8 @@ window.__ModuleLoader__.load({
           headline = t('histDeleteRecoverable');
         }
         if (folder) details.push(t('histFolder', { val: folder }));
+        if (typeof s.batchCount === 'number') details.push(t('histBatchCount', { count: String(s.batchCount) }));
+        if (typeof s.failedCount === 'number' && s.failedCount > 0) details.push(t('histBatchFailedCount', { count: String(s.failedCount) }));
       } else {
         if (folder) details.push(t('histFolder', { val: folder }));
         if (typeof item.count === 'number') details.push(t('histReturned', { count: String(item.count) }));
@@ -2567,6 +2733,11 @@ window.__ModuleLoader__.load({
       const [backupHistoryFeedback, setBackupHistoryFeedback] = useState(null);
       const [confirmingClearBackupHistory, setConfirmingClearBackupHistory] = useState(false);
       const [clearingBackupHistory, setClearingBackupHistory] = useState(false);
+      const [localIndexEnabled, setLocalIndexEnabled] = useState(false);
+      const [localIndexStatus, setLocalIndexStatus] = useState(null);
+      const [togglingLocalIndex, setTogglingLocalIndex] = useState(false);
+      const [syncingLocalIndex, setSyncingLocalIndex] = useState(false);
+      const [localIndexFeedback, setLocalIndexFeedback] = useState(null);
       const [accountSource, setAccountSource] = useState('ews');
       const [localEmail, setLocalEmail] = useState('');
       const [ewsEmail, setEwsEmail] = useState('');
@@ -2665,7 +2836,7 @@ window.__ModuleLoader__.load({
       }, []);
 
       const switchToAccountContext = useCallback((nextFields) => {
-        const nextSource = nextFields.accountSource === 'outlook-local' ? 'outlook-local' : 'ews';
+        const nextSource = normalizeMailSource(nextFields.accountSource);
         const nextKey = buildAccountContextKey(nextFields);
         const prevKey = accountContextKeyRef.current;
 
@@ -2778,7 +2949,7 @@ window.__ModuleLoader__.load({
           if (!resp.ok || !data.ok) {
             throw new Error(formatApiError(data, resp.status, tRef.current));
           }
-          const nextAccountSource = data.account?.source === 'outlook-local' ? 'outlook-local' : 'ews';
+          const nextAccountSource = normalizeMailSource(data.account?.source);
           const nextUrl = data.account?.serverUrl || '';
           const nextDomain = data.account?.domain || '';
           const nextEwsEmail = data.account?.email || '';
@@ -2890,6 +3061,9 @@ window.__ModuleLoader__.load({
             const count = Math.trunc(Number(data.backupHistoryCount));
             setBackupHistoryStats((prev) => ({ ...prev, totalRuns: count }));
           }
+          const nextLocalIndex = data.localIndex && typeof data.localIndex === 'object' ? data.localIndex : null;
+          setLocalIndexEnabled(Boolean(nextLocalIndex?.enabled));
+          setLocalIndexStatus(nextLocalIndex);
           setSavedBackupPreconditionsSnapshot(
             makeBackupPreconditionsSnapshot({
               accountSource: nextAccountSource,
@@ -2998,6 +3172,22 @@ window.__ModuleLoader__.load({
           }
         }
       }, [historyCategory, historyQuery]);
+
+      useEffect(() => {
+        if (activeTab !== 'history') return undefined;
+        const timer = setInterval(() => {
+          if (!mountedRef.current) return;
+          void loadHistory({
+            category: historyCategoryRef.current,
+            q: historyQueryRef.current,
+            offset: 0,
+            append: false,
+            silent: true,
+          });
+        }, 3000);
+        if (timer && typeof timer.unref === 'function') timer.unref();
+        return () => clearInterval(timer);
+      }, [activeTab, loadHistory]);
 
       const loadBackupHistory = useCallback(async ({
         filter = backupHistoryFilter,
@@ -3399,6 +3589,53 @@ window.__ModuleLoader__.load({
         };
       }, [isBackupRunning]);
 
+      const isLocalIndexRunning = Boolean(localIndexStatus && localIndexStatus.running);
+
+      useEffect(() => {
+        if (!isLocalIndexRunning) return undefined;
+        let cancelled = false;
+        let pollingInFlight = false;
+        let timerId = null;
+        const pollLocalIndexStatus = async () => {
+          if (cancelled || pollingInFlight || !mountedRef.current || typeof fetch !== 'function') return;
+          pollingInFlight = true;
+          try {
+            const resp = await fetch('dsh-exchange/api/index/status', { method: 'GET', cache: 'no-store' });
+            const data = await readJsonSafely(resp);
+            if (cancelled || !mountedRef.current) return;
+            if (resp.ok && data && data.ok) {
+              setLocalIndexEnabled(Boolean(data.enabled));
+              setLocalIndexStatus(data);
+            }
+          } catch {
+            // Keep polling on transient read failures.
+          } finally {
+            pollingInFlight = false;
+          }
+        };
+        if (typeof setInterval === 'function') {
+          timerId = setInterval(() => pollLocalIndexStatus(), 2000);
+          return () => {
+            cancelled = true;
+            if (timerId !== null && typeof clearInterval === 'function') {
+              clearInterval(timerId);
+            }
+          };
+        }
+        const scheduleNext = () => {
+          if (cancelled || !mountedRef.current) return;
+          timerId = setTimeout(async () => {
+            await pollLocalIndexStatus();
+            scheduleNext();
+          }, 2000);
+        };
+        scheduleNext();
+        return () => {
+          cancelled = true;
+          if (timerId !== null) clearTimeout(timerId);
+        };
+      }, [isLocalIndexRunning]);
+
       useEffect(() => {
         if (!activeSidebarController) return undefined;
         setShowSidebarEntry(activeSidebarController.getSnapshot());
@@ -3408,8 +3645,10 @@ window.__ModuleLoader__.load({
       }, []);
 
       const isLocalOutlook = accountSource === 'outlook-local';
-      const urlErrorKey = useMemo(() => (isLocalOutlook ? null : validateClientServerUrl(serverUrl)), [isLocalOutlook, serverUrl]);
-      const localEmailErrorKey = useMemo(() => (isLocalOutlook ? validateClientLocalEmail(localEmail) : null), [isLocalOutlook, localEmail]);
+      const isNewOutlook = accountSource === 'outlook-new';
+      const isOutlookMode = isLocalOutlook || isNewOutlook;
+      const urlErrorKey = useMemo(() => (isOutlookMode ? null : validateClientServerUrl(serverUrl)), [isOutlookMode, serverUrl]);
+      const localEmailErrorKey = useMemo(() => (isOutlookMode ? validateClientLocalEmail(localEmail) : null), [isOutlookMode, localEmail]);
       const backupDirErrorKey = useMemo(() => {
         if (loading || loadFailed) return null;
         return validateClientBackupDir(backupDir, { requireNonEmpty: backupSupported });
@@ -3465,7 +3704,7 @@ window.__ModuleLoader__.load({
         [accountSource, serverUrl, domain, username, localEmail, mode, selectedFolders, backupDir, backupRange],
       );
 
-      const hasPendingPasswordInput = !isLocalOutlook && passwordInput.length > 0;
+      const hasPendingPasswordInput = !isOutlookMode && passwordInput.length > 0;
       const isDirty = !loading && !loadFailed && (currentSnapshot !== savedSnapshot || hasPendingPasswordInput);
       const controlsDisabled = loading || loadFailed;
       const hasUnsavedBackupPreconditions =
@@ -3473,17 +3712,18 @@ window.__ModuleLoader__.load({
         !loadFailed &&
         (currentBackupPreconditionsSnapshot !== savedBackupPreconditionsSnapshot || hasPendingPasswordInput);
 
-      const saveDisabled = isLocalOutlook
+      const saveDisabled = isOutlookMode
         ? (controlsDisabled || saving || !outlookLocalSupported || !localEmail.trim() || Boolean(localEmailErrorKey) || Boolean(backupDirErrorKey))
         : (controlsDisabled || saving || Boolean(urlErrorKey) || Boolean(backupDirErrorKey));
 
-      const probeDisabled = isLocalOutlook
+      const probeDisabled = isOutlookMode
         ? (controlsDisabled || probing || !outlookLocalSupported || !localEmail.trim() || Boolean(localEmailErrorKey))
         : (controlsDisabled || probing || !serverUrl.trim() || Boolean(urlErrorKey));
 
       const backupBlockedReasonKey = useMemo(() => {
         if (loading || loadFailed) return null;
         if (emergencyLock) return 'backupBlockedLock';
+        if (isNewOutlook) return 'backupBlockedNewOutlook';
         if (isLocalOutlook) {
           if (!outlookLocalSupported) return 'backupBlockedUnsupportedPlatform';
           if (!localEmail.trim() || localEmailErrorKey) return 'backupBlockedLocalConfig';
@@ -3498,6 +3738,7 @@ window.__ModuleLoader__.load({
         loading,
         loadFailed,
         emergencyLock,
+        isNewOutlook,
         isLocalOutlook,
         outlookLocalSupported,
         localEmail,
@@ -3549,6 +3790,7 @@ window.__ModuleLoader__.load({
       const reauthNoticeKey = useMemo(() => {
         if (loading || loadFailed || emergencyLock) return null;
         if (requiresProbeBeforeBroadening) {
+          if (isNewOutlook) return 'reauthNoticeUnprobedNew';
           return isLocalOutlook ? 'reauthNoticeUnprobedLocal' : 'reauthNoticeUnprobedEws';
         }
         if (isEmptyWhitelist) {
@@ -3561,6 +3803,7 @@ window.__ModuleLoader__.load({
         loadFailed,
         emergencyLock,
         requiresProbeBeforeBroadening,
+        isNewOutlook,
         isLocalOutlook,
         isEmptyWhitelist,
         currentAccountProbed,
@@ -3658,14 +3901,91 @@ window.__ModuleLoader__.load({
         }
       };
 
+      const handleToggleLocalIndex = async () => {
+        if (controlsDisabled || togglingLocalIndex || accountSource !== 'ews') return;
+        const nextEnabled = !localIndexEnabled;
+        setTogglingLocalIndex(true);
+        setLocalIndexFeedback(null);
+        try {
+          const resp = await fetch('dsh-exchange/api/save', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ localIndex: { enabled: nextEnabled } }),
+          });
+          const data = await readJsonSafely(resp);
+          if (!resp.ok || !data.ok) {
+            if (mountedRef.current) {
+              setLocalIndexFeedback({
+                tone: 'err',
+                text: formatApiError(data, resp.status, t, { source: accountSource }),
+              });
+            }
+            return;
+          }
+          const enabledNow = data.state?.localIndex?.enabled === true;
+          if (mountedRef.current) {
+            setLocalIndexEnabled(enabledNow);
+            setLocalIndexFeedback({
+              tone: 'ok',
+              text: enabledNow ? t('localIndexToggleOnOk') : t('localIndexToggleOffOk'),
+            });
+            setLocalIndexStatus((prev) => ({
+              ...(prev || {}),
+              enabled: enabledNow,
+              running: enabledNow ? true : false,
+              phase: enabledNow ? 'syncing' : 'idle',
+            }));
+          }
+        } catch (err) {
+          if (mountedRef.current) {
+            setLocalIndexFeedback({ tone: 'err', text: err?.message || String(err) });
+          }
+        } finally {
+          if (mountedRef.current) setTogglingLocalIndex(false);
+        }
+      };
+
+      const handleLocalIndexSync = async () => {
+        if (controlsDisabled || syncingLocalIndex || accountSource !== 'ews') return;
+        setSyncingLocalIndex(true);
+        setLocalIndexFeedback(null);
+        try {
+          const resp = await fetch('dsh-exchange/api/index/sync', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({}),
+          });
+          const data = await readJsonSafely(resp);
+          if (!resp.ok || !data.ok) {
+            if (mountedRef.current) {
+              setLocalIndexFeedback({
+                tone: 'err',
+                text: formatApiError(data, resp.status, t, { source: accountSource }),
+              });
+            }
+            return;
+          }
+          if (mountedRef.current) {
+            setLocalIndexStatus(data);
+            setLocalIndexFeedback({ tone: 'ok', text: t('localIndexSyncStartedOk') });
+          }
+        } catch (err) {
+          if (mountedRef.current) {
+            setLocalIndexFeedback({ tone: 'err', text: err?.message || String(err) });
+          }
+        } finally {
+          if (mountedRef.current) setSyncingLocalIndex(false);
+        }
+      };
+
       const handleSelectAccountSource = (nextSource) => {
         if (controlsDisabled || nextSource === accountSource) return;
-        const normalized = nextSource === 'outlook-local' ? 'outlook-local' : 'ews';
+        const normalized = normalizeMailSource(nextSource);
         passwordSyncReqSeqRef.current += 1;
         setBackupFeedback(null);
 
         let nextLocalEmailVal = localEmail;
-        if (normalized === 'outlook-local') {
+        if (isOutlookModeSource(normalized)) {
           setPasswordInput('');
           setShowPassword(false);
           if (!localEmail.trim()) {
@@ -3692,7 +4012,7 @@ window.__ModuleLoader__.load({
 
       const handleServerUrlChange = (nextVal) => {
         setServerUrl(nextVal);
-        if (!isLocalOutlook) {
+        if (!isOutlookMode) {
           switchToAccountContext({
             accountSource,
             serverUrl: nextVal,
@@ -3706,7 +4026,7 @@ window.__ModuleLoader__.load({
 
       const handleUsernameChange = (nextVal) => {
         setUsername(nextVal);
-        if (!isLocalOutlook) {
+        if (!isOutlookMode) {
           const nextEmail = String(nextVal || '').trim().includes('@')
             ? String(nextVal || '').trim()
             : (String(nextVal || '').trim() === String(savedUsername || '').trim() ? ewsEmail : '');
@@ -3723,7 +4043,7 @@ window.__ModuleLoader__.load({
 
       const handleDomainChange = (nextVal) => {
         setDomain(nextVal);
-        if (!isLocalOutlook) {
+        if (!isOutlookMode) {
           switchToAccountContext({
             accountSource,
             serverUrl,
@@ -3737,7 +4057,7 @@ window.__ModuleLoader__.load({
 
       const handleLocalEmailChange = (nextVal) => {
         setLocalEmail(nextVal);
-        if (isLocalOutlook) {
+        if (isOutlookMode) {
           switchToAccountContext({
             accountSource,
             serverUrl,
@@ -3769,9 +4089,9 @@ window.__ModuleLoader__.load({
         setFeedback(null);
         setProbing(true);
 
-        const bodyPayload = targetSource === 'outlook-local'
+        const bodyPayload = isOutlookModeSource(targetSource)
           ? {
-              source: 'outlook-local',
+              source: targetSource,
               localEmail: localEmail.trim(),
             }
           : {
@@ -3814,9 +4134,11 @@ window.__ModuleLoader__.load({
             token: typeof data.probeToken === 'string' ? data.probeToken : '',
             folders: loadedSet,
           });
-          const baseMsg = targetSource === 'outlook-local'
-            ? t('probeLocalSuccess', { count: String(loaded.length) })
-            : t('probeSuccess', { count: String(loaded.length) });
+          const baseMsg = targetSource === 'outlook-new'
+            ? t('probeNewSuccess', { count: String(loaded.length) })
+            : targetSource === 'outlook-local'
+              ? t('probeLocalSuccess', { count: String(loaded.length) })
+              : t('probeSuccess', { count: String(loaded.length) });
           setFeedback({
             scope: 'top',
             tone: 'ok',
@@ -3839,7 +4161,7 @@ window.__ModuleLoader__.load({
       };
 
       const handleClearStoredPassword = async () => {
-        if (controlsDisabled || saving || isLocalOutlook) return;
+        if (controlsDisabled || saving || isOutlookMode) return;
         setFeedback(null);
         setSaving(true);
         try {
@@ -3889,9 +4211,9 @@ window.__ModuleLoader__.load({
           localEmail: localEmail.trim(),
         });
         try {
-          const accountPayload = targetSource === 'outlook-local'
+          const accountPayload = isOutlookModeSource(targetSource)
             ? {
-                source: 'outlook-local',
+                source: targetSource,
                 localEmail: localEmail.trim(),
               }
             : {
@@ -3935,9 +4257,11 @@ window.__ModuleLoader__.load({
           }
 
           const savedAccount = data.state?.account;
-          const persistedSource = savedAccount?.source === 'outlook-local'
-            ? 'outlook-local'
-            : (savedAccount?.source === 'ews' ? 'ews' : targetSource);
+          const savedSourceRaw = savedAccount?.source;
+          const persistedSource =
+            savedSourceRaw === 'outlook-local' || savedSourceRaw === 'outlook-new' || savedSourceRaw === 'ews'
+              ? savedSourceRaw
+              : normalizeMailSource(targetSource);
           const persistedUrl = typeof savedAccount?.serverUrl === 'string' ? savedAccount.serverUrl : serverUrl;
           const persistedDomain = typeof savedAccount?.domain === 'string' ? savedAccount.domain : domain;
           const persistedEwsEmail = typeof savedAccount?.email === 'string' ? savedAccount.email : ewsEmail;
@@ -4028,6 +4352,9 @@ window.__ModuleLoader__.load({
             setBackupDayOfWeek(persistedBackupDay);
             setBackupSupported(true);
           }
+          if (data.state?.localIndex) {
+            setLocalIndexEnabled(data.state.localIndex.enabled === true);
+          }
           if (data.backupStatus && typeof data.backupStatus === 'object') {
             setBackupStatus(extractBackupSnapshot(data.backupStatus));
           }
@@ -4117,13 +4444,18 @@ window.__ModuleLoader__.load({
             setBackupTime(preservedBackupTime);
             setBackupDayOfWeek(preservedBackupDay);
           }
+          if (data.state?.localIndex) {
+            setLocalIndexEnabled(data.state.localIndex.enabled === true);
+          }
           if (data.backupStatus && typeof data.backupStatus === 'object') {
             setBackupStatus(extractBackupSnapshot(data.backupStatus));
           }
           const resetAccount = data.state?.account;
-          const resetSource = resetAccount?.source === 'outlook-local'
-            ? 'outlook-local'
-            : (resetAccount?.source === 'ews' ? 'ews' : accountSource);
+          const resetSourceRaw = resetAccount?.source;
+          const resetSource =
+            resetSourceRaw === 'outlook-local' || resetSourceRaw === 'outlook-new' || resetSourceRaw === 'ews'
+              ? resetSourceRaw
+              : normalizeMailSource(accountSource);
           const resetUrl = typeof resetAccount?.serverUrl === 'string' ? resetAccount.serverUrl : serverUrl;
           const resetDomain = typeof resetAccount?.domain === 'string' ? resetAccount.domain : domain;
           const resetEwsEmail = typeof resetAccount?.email === 'string' ? resetAccount.email : ewsEmail;
@@ -5288,8 +5620,10 @@ window.__ModuleLoader__.load({
             h('h3', { className: 'dsh-ex-card-title' }, t('sectionAccount')),
             h(
               'span',
-              { className: `dsh-ex-pill ${isLocalOutlook ? 'dsh-ex-pill-info' : 'dsh-ex-pill-neutral'}` },
-              isLocalOutlook ? t('sourceOutlookLocalShort') : t('sourceEwsShort'),
+              { className: `dsh-ex-pill ${isOutlookMode ? 'dsh-ex-pill-info' : 'dsh-ex-pill-neutral'}` },
+              isNewOutlook
+                ? t('sourceOutlookNewShort')
+                : isLocalOutlook ? t('sourceOutlookLocalShort') : t('sourceEwsShort'),
             ),
           ),
           h(
@@ -5309,9 +5643,9 @@ window.__ModuleLoader__.load({
                 {
                   type: 'button',
                   role: 'radio',
-                  'aria-checked': !isLocalOutlook,
+                  'aria-checked': !isOutlookMode,
                   'data-testid': 'dsh-ex-source-ews',
-                  className: `dsh-ex-source-opt ${!isLocalOutlook ? 'dsh-ex-source-opt-active' : ''}`,
+                  className: `dsh-ex-source-opt ${!isOutlookMode ? 'dsh-ex-source-opt-active' : ''}`,
                   disabled: controlsDisabled,
                   onClick: () => handleSelectAccountSource('ews'),
                 },
@@ -5333,10 +5667,26 @@ window.__ModuleLoader__.load({
                   ? h('span', { className: 'dsh-ex-pill dsh-ex-pill-warn' }, t('sourceOutlookMacOnlyTag'))
                   : null,
               ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  role: 'radio',
+                  'aria-checked': isNewOutlook,
+                  'data-testid': 'dsh-ex-source-outlook-new',
+                  className: `dsh-ex-source-opt ${isNewOutlook ? 'dsh-ex-source-opt-active' : ''}`,
+                  disabled: controlsDisabled,
+                  onClick: () => handleSelectAccountSource('outlook-new'),
+                },
+                h('span', null, t('sourceOutlookNew')),
+                !outlookLocalSupported
+                  ? h('span', { className: 'dsh-ex-pill dsh-ex-pill-warn' }, t('sourceOutlookMacOnlyTag'))
+                  : null,
+              ),
             ),
             h('span', { className: 'dsh-ex-hint' }, t('sourceSwitchPreservedHint')),
           ),
-          isLocalOutlook
+          isOutlookMode
             ? h(
                 'div',
                 { style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
@@ -5348,7 +5698,7 @@ window.__ModuleLoader__.load({
                         role: 'alert',
                         'data-testid': 'dsh-ex-outlook-unsupported',
                       },
-                      t('outlookUnsupportedBanner', { platform: hostPlatform }),
+                      t(isNewOutlook ? 'outlookNewUnsupportedBanner' : 'outlookUnsupportedBanner', { platform: hostPlatform }),
                     )
                   : null,
                 h(
@@ -5367,18 +5717,44 @@ window.__ModuleLoader__.load({
                   }),
                   localEmailErrorKey
                     ? h('span', { className: 'dsh-ex-error-text', role: 'alert' }, t(localEmailErrorKey))
-                    : h('span', { className: 'dsh-ex-hint' }, t('localEmailHint')),
+                    : h('span', { className: 'dsh-ex-hint' }, t(isNewOutlook ? 'localEmailHintNew' : 'localEmailHint')),
                 ),
+                isNewOutlook
+                  ? h(
+                      'div',
+                      { className: 'dsh-ex-info-box', 'data-testid': 'dsh-ex-outlook-new-notice' },
+                      h('div', { className: 'dsh-ex-info-title' }, t('outlookNewNoticeTitle')),
+                      h(
+                        'ul',
+                        { className: 'dsh-ex-info-list' },
+                        h('li', null, t('outlookNewLocalOnly')),
+                        h('li', null, t('outlookNewCanDo')),
+                        h('li', null, t('outlookNewCannotDo')),
+                        h('li', null, t('outlookNewFda')),
+                        h('li', null, t('outlookNewCacheLimit')),
+                      ),
+                    )
+                  : h(
+                      'div',
+                      { className: 'dsh-ex-info-box', 'data-testid': 'dsh-ex-outlook-notice' },
+                      h('div', { className: 'dsh-ex-info-title' }, t('outlookNoticeTitle')),
+                      h(
+                        'ul',
+                        { className: 'dsh-ex-info-list' },
+                        h('li', null, t('outlookNoticePerm')),
+                        h('li', null, t('outlookNoticeSynced')),
+                        h('li', null, t('outlookNoticeSelfSync')),
+                      ),
+                    ),
                 h(
                   'div',
-                  { className: 'dsh-ex-info-box', 'data-testid': 'dsh-ex-outlook-notice' },
-                  h('div', { className: 'dsh-ex-info-title' }, t('outlookNoticeTitle')),
+                  { className: 'dsh-ex-info-box', 'data-testid': 'dsh-ex-outlook-version-guide' },
+                  h('div', { className: 'dsh-ex-info-title' }, t('outlookVersionGuideTitle')),
                   h(
                     'ul',
                     { className: 'dsh-ex-info-list' },
-                    h('li', null, t('outlookNoticePerm')),
-                    h('li', null, t('outlookNoticeSynced')),
-                    h('li', null, t('outlookNoticeSelfSync')),
+                    h('li', null, t('outlookVersionGuideOld')),
+                    h('li', null, t('outlookVersionGuideNew')),
                   ),
                 ),
               )
@@ -5532,9 +5908,11 @@ window.__ModuleLoader__.load({
                   disabled: probeDisabled,
                   onClick: handleProbe,
                 },
-                isLocalOutlook
-                  ? (probing ? t('probingLocalBtn') : t('probeLocalBtn'))
-                  : (probing ? t('probingBtn') : t('probeBtn')),
+                isNewOutlook
+                  ? (probing ? t('probingNewBtn') : t('probeNewBtn'))
+                  : isLocalOutlook
+                    ? (probing ? t('probingLocalBtn') : t('probeLocalBtn'))
+                    : (probing ? t('probingBtn') : t('probeBtn')),
               ),
             ),
             isDirty
@@ -5652,7 +6030,7 @@ window.__ModuleLoader__.load({
                 )
               : null,
             allKnownPaths.length === 0
-              ? h('div', { className: 'dsh-ex-hint' }, isLocalOutlook ? t('folderEmptyLocal') : t('folderEmpty'))
+              ? h('div', { className: 'dsh-ex-hint' }, isNewOutlook ? t('folderEmptyNew') : (isLocalOutlook ? t('folderEmptyLocal') : t('folderEmpty')))
               : visiblePaths.length === 0
                 ? h('div', { className: 'dsh-ex-hint' }, t('folderFilterEmpty'))
                 : h(
@@ -5716,6 +6094,104 @@ window.__ModuleLoader__.load({
                     }),
                   ),
           ),
+        ),
+        // Local Index (Preview) Card — EWS incremental sync into local SQLite FTS5
+        h(
+          'section',
+          { className: 'dsh-ex-card', 'data-testid': 'dsh-ex-local-index-card' },
+          h(
+            'div',
+            { className: 'dsh-ex-card-header' },
+            h('h3', { className: 'dsh-ex-card-title' }, t('sectionLocalIndex')),
+            h(
+              'span',
+              {
+                className: `dsh-ex-pill ${
+                  localIndexStatus?.running
+                    ? 'dsh-ex-pill-info'
+                    : localIndexEnabled && localIndexStatus?.available === false
+                      ? 'dsh-ex-pill-warn'
+                      : localIndexEnabled
+                        ? (localIndexStatus?.initialSyncComplete ? 'dsh-ex-pill-allow' : 'dsh-ex-pill-neutral')
+                        : 'dsh-ex-pill-neutral'
+                }`,
+              },
+              localIndexStatus?.running
+                ? t('localIndexBadgeSyncing')
+                : localIndexEnabled
+                  ? (localIndexStatus?.initialSyncComplete ? t('localIndexBadgeReady') : t('localIndexBadgeEnabled'))
+                  : t('localIndexBadgeDisabled'),
+            ),
+          ),
+          h('span', { className: 'dsh-ex-hint' }, isOutlookMode ? t('localIndexEwsOnly') : t('localIndexHint')),
+          localIndexEnabled && localIndexStatus?.available === false
+            ? h('span', { className: 'dsh-ex-hint' }, t('localIndexUnavailable'))
+            : null,
+          h(
+            'div',
+            { className: 'dsh-ex-switch-row' },
+            h(
+              'div',
+              { className: 'dsh-ex-switch-info' },
+              h('span', { className: 'dsh-ex-label' }, t('localIndexEnabledLabel')),
+              h(
+                'span',
+                { className: 'dsh-ex-hint' },
+                localIndexStatus?.running
+                  ? t('localIndexStatusRunning')
+                  : localIndexStatus?.lastSyncAt
+                    ? t('localIndexStatusSummary', {
+                        time: localIndexStatus.lastSyncAt,
+                        messages: String(localIndexStatus.messageCount ?? 0),
+                        folders: String(localIndexStatus.folderCount ?? 0),
+                      })
+                    : t('localIndexStatusNever'),
+              ),
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                'aria-pressed': localIndexEnabled,
+                'aria-label': t('localIndexEnabledLabel'),
+                className: 'dsh-ex-switch',
+                'data-testid': 'dsh-ex-local-index-toggle',
+                disabled: controlsDisabled || togglingLocalIndex || isOutlookMode || (localIndexStatus?.available === false && !localIndexEnabled),
+                onClick: handleToggleLocalIndex,
+              },
+              h('span', { className: 'dsh-ex-switch-thumb', 'aria-hidden': true }),
+            ),
+          ),
+          localIndexEnabled
+            ? h(
+                'div',
+                { className: 'dsh-ex-inline' },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dsh-ex-btn',
+                    'data-testid': 'dsh-ex-local-index-sync-btn',
+                    disabled: controlsDisabled || syncingLocalIndex || isOutlookMode || localIndexStatus?.running || emergencyLock,
+                    onClick: handleLocalIndexSync,
+                  },
+                  localIndexStatus?.running ? t('localIndexSyncingBtn') : t('localIndexSyncNowBtn'),
+                ),
+                localIndexStatus?.lastError?.message
+                  ? h('span', { className: 'dsh-ex-hint' }, t('localIndexErrorLabel', { msg: localIndexStatus.lastError.message }))
+                  : null,
+              )
+            : null,
+          localIndexFeedback
+            ? h(
+                'div',
+                {
+                  role: localIndexFeedback.tone === 'err' ? 'alert' : 'status',
+                  className: `dsh-ex-banner ${localIndexFeedback.tone === 'ok' ? 'dsh-ex-banner-ok' : 'dsh-ex-banner-err'}`,
+                },
+                localIndexFeedback.text,
+              )
+            : null,
         ),
         // Compact Local Backup Card (reuses Folder Access Policy & Emergency Lock above)
         h(

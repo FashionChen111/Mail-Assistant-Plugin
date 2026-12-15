@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-exchange",
-  "version": "3.0.0",
+  "version": "3.1.0-preview.5",
   "description": "Mail Assistant — Microsoft Exchange (EWS + NTLM) plugin for DeepSeek Harness",
   "license": "MIT",
   "private": true,
@@ -30,8 +30,9 @@
     "docs/DETAIL.md",
     "docs/DETAIL.zh.md",
     "src/**/*.js",
+    "src/**/*.py",
     "README.md",
-    "README.zh-CN.md",
+    "README.en.md",
     "LICENSE"
   ],
   "peerDependencies": {

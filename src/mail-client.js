@@ -1,9 +1,11 @@
 import { ERROR_CODES, ExchangeError, isAbortError } from './errors.js'
 import { createEwsClient, mapEwsError } from './ews/connection.js'
 import { createOutlookClient } from './outlook/client.js'
+import { createNewOutlookClient } from './outlook-new/client.js'
 import {
   MAIL_SOURCES,
   getPassword,
+  isOutlookSource,
   validateLocalEmail,
   validateMailSource,
   validateServerUrl,
@@ -15,19 +17,21 @@ export const NON_RETRYABLE_NET_REASONS = Object.freeze(new Set([
   'source_changed',
   'missing_local_email',
   'invalid_local_email',
+  'new_outlook_read_only',
 ]))
 
 export function isLocalOutlookSupported(platform = process.platform) {
   return platform === 'darwin'
 }
 
-export function assertLocalOutlookSupported(platform = process.platform) {
+export function assertLocalOutlookSupported(platform = process.platform, source = MAIL_SOURCES.OUTLOOK_LOCAL) {
   if (isLocalOutlookSupported(platform)) return true
+  const label = source === MAIL_SOURCES.OUTLOOK_NEW ? '新 Outlook' : '旧版 Outlook'
   throw new ExchangeError(
     ERROR_CODES.NET_001,
-    `本地 Outlook 模式仅支持 macOS（当前运行环境：${String(platform || 'unknown')}），请切换到联网 Exchange (EWS) 模式`,
+    `${label} 模式仅支持 macOS（当前运行环境：${String(platform || 'unknown')}），请切换到联网 Exchange (EWS) 模式`,
     {
-      source: MAIL_SOURCES.OUTLOOK_LOCAL,
+      source,
       reason: 'unsupported_platform',
       platform: String(platform || 'unknown'),
     },
@@ -49,6 +53,15 @@ export function mapMailError(err, { source = MAIL_SOURCES.EWS, context = {} } = 
   }
   if (err instanceof ExchangeError) {
     return err
+  }
+  if (source === MAIL_SOURCES.OUTLOOK_NEW) {
+    const rawMessage = typeof err?.message === 'string' ? err.message : ''
+    return new ExchangeError(
+      ERROR_CODES.NET_001,
+      `读取新 Outlook 本地缓存失败：${rawMessage || '请确认已使用新版 Outlook、完成同步并授予完全磁盘访问权限'}`,
+      { ...context, source: MAIL_SOURCES.OUTLOOK_NEW, reason: 'hxstore_read_failed' },
+      { cause: err },
+    )
   }
   if (source !== MAIL_SOURCES.OUTLOOK_LOCAL) {
     return mapEwsError(err, context)
@@ -104,9 +117,9 @@ export async function resolveMailClientConfig({
   const acct = account && typeof account === 'object' ? account : {}
   const source = validateMailSource(acct.source, { allowUndefined: true })
 
-  if (source === MAIL_SOURCES.OUTLOOK_LOCAL) {
-    assertLocalOutlookSupported(platform)
-    const email = validateLocalEmail(acct.localEmail, { required: true })
+  if (isOutlookSource(source)) {
+    assertLocalOutlookSupported(platform, source)
+    const email = validateLocalEmail(acct.localEmail, { required: true, source })
     return {
       source,
       email,
@@ -158,6 +171,7 @@ export async function createMailClient({
   timeoutMs = 30000,
   ewsClientFactory = createEwsClient,
   outlookClientFactory = createOutlookClient,
+  outlookNewClientFactory = createNewOutlookClient,
   getPasswordFn = getPassword,
   platform = process.platform,
   requireEwsHttpsValidation = false,
@@ -177,10 +191,11 @@ export async function createMailClient({
     missingPasswordMessage,
   })
 
-  if (resolved.source === MAIL_SOURCES.OUTLOOK_LOCAL) {
-    const factory = typeof outlookClientFactory === 'function'
-      ? outlookClientFactory
-      : createOutlookClient
+  if (isOutlookSource(resolved.source)) {
+    const isNewOutlook = resolved.source === MAIL_SOURCES.OUTLOOK_NEW
+    const factory = isNewOutlook
+      ? (typeof outlookNewClientFactory === 'function' ? outlookNewClientFactory : createNewOutlookClient)
+      : (typeof outlookClientFactory === 'function' ? outlookClientFactory : createOutlookClient)
     try {
       const client = factory({
         email: resolved.email,
@@ -190,17 +205,17 @@ export async function createMailClient({
       if (!client || typeof client !== 'object') {
         throw new ExchangeError(
           ERROR_CODES.NET_001,
-          '本地 Outlook 客户端初始化失败，返回对象无效',
-          { source: MAIL_SOURCES.OUTLOOK_LOCAL },
+          isNewOutlook ? '新 Outlook 客户端初始化失败，返回对象无效' : '本地 Outlook 客户端初始化失败，返回对象无效',
+          { source: resolved.source },
         )
       }
       return {
-        source: MAIL_SOURCES.OUTLOOK_LOCAL,
+        source: resolved.source,
         email: resolved.email,
         client,
       }
     } catch (err) {
-      throw mapMailError(err, { source: MAIL_SOURCES.OUTLOOK_LOCAL })
+      throw mapMailError(err, { source: resolved.source })
     }
   }
 

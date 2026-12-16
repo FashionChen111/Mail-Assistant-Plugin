@@ -103,4 +103,12 @@ test('.github/workflows/release.yml automates tag-based testing, pack:release, a
   assert.match(workflow, /npm run test:integration/)
   assert.match(workflow, /pack:release/)
   assert.match(workflow, /gh release (?:create|upload)/)
+  assert.match(workflow, /id:\s*dist/)
+  assert.ok(workflow.includes('echo "dist_sha=${DIST_SHA}" >> "$GITHUB_OUTPUT"'))
+  assert.ok(workflow.includes('DIST_SHA: ${{ steps.dist.outputs.dist_sha || github.sha }}'))
+  assert.ok(workflow.includes('git+https://github.com/${REPO}.git#${DIST_SHA}'))
+  assert.ok(
+    workflow.indexOf('Publish GitHub dist branch & DSH market index') < workflow.indexOf('Publish GitHub Release'),
+    'dist commit must be published before Release notes embed its pinned Git URL',
+  )
 })

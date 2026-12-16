@@ -121,7 +121,7 @@ Each tag release pushes a pre-bundled runtime tree to [`dist-0.2.2-rc3`](https:/
   ```text
   https://raw.githubusercontent.com/FashionChen111/Mail-Assistant-Plugin/market/market-index.json
   ```
-- **Pinned Git Install Spec (replace `<40-char-dist-commit-sha>` with the SHA from `market-index.json` or the panel copy button):**
+- **Pinned Git Install Spec:** every GitHub Release page includes the pinned Git install URL for that release commit (for example `git+https://github.com/FashionChen111/Mail-Assistant-Plugin.git#<40-char-dist-commit-sha>`), ready to paste into DSH **Plugins → Add Plugin**:
   ```text
   git+https://github.com/FashionChen111/Mail-Assistant-Plugin.git#<40-char-dist-commit-sha>
   ```

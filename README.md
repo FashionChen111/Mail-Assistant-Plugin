@@ -122,7 +122,7 @@ dsh plugin --profile <你的profile名称> add /path/to/Mail-Assistant-DSH-0.2.2
   ```text
   https://raw.githubusercontent.com/FashionChen111/Mail-Assistant-Plugin/market/market-index.json
   ```
-- **锁定 Commit 的 Git 安装地址（将 `<40-char-dist-commit-sha>` 替换为 `market-index.json` 或面板中提供的最新 SHA）：**
+- **锁定 Commit 的 Git 安装地址**：每个 GitHub Release 页面都会提供本次发布版本对应的锁定 Commit Git 安装地址（形如 `git+https://github.com/FashionChen111/Mail-Assistant-Plugin.git#<40-char-dist-commit-sha>`），可直接填入 DSH「插件 → 添加插件」：
   ```text
   git+https://github.com/FashionChen111/Mail-Assistant-Plugin.git#<40-char-dist-commit-sha>
   ```

@@ -3,6 +3,9 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Context } from '@deepseek-ai/cordis'
+import { ToolsService } from '@deepseek-ai/dsh-tools'
+import { NativeToolRegistry, ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 
 import { ExchangeError, ERROR_CODES } from '../../src/errors.js'
 import { writeState } from '../../src/state.js'
@@ -576,56 +579,58 @@ test('createExchangeTools defines all 16 tools with valid DSH defineTool schemas
 })
 
 test('registerExchangeTools gates all 16 tools and systemPrompt section behind @mail session scope', async () => {
-  const registeredTools = []
   let registeredPrompt = null
-  const mockCtx = {
-    tools: {
-      register(def, opts) {
-        registeredTools.push({ def, opts })
-        return () => {}
-      },
+  const ctx = new Context()
+  ctx.provide('systemPrompt', {
+    tools() { return () => {} },
+    section(sec) {
+      registeredPrompt = sec
+      return () => { registeredPrompt = null }
     },
-    systemPrompt: {
-      section(sec) {
-        registeredPrompt = sec
-        return () => {}
-      },
-    },
-    effect(fn) {
-      const dispose = fn()
-      return () => { if (typeof dispose === 'function') dispose() }
-    },
-  }
+  })
+  const runtime = ctx.plugin(ToolsService)
+  await runtime
+  const registry = ctx.tools
+  const disposeRoot = registry.setRoot(new NativeToolRegistry())
+  const active = { session: { id: 'active' } }
+  const inactive = { session: { id: 'inactive' } }
+  let activated = false
 
-  const activeSession = { id: 'active' }
-  const inactiveSession = { id: 'inactive' }
-  const scope = {
-    isSessionActivated(s) { return s === activeSession },
-  }
-
-  registerExchangeTools(mockCtx, {
+  const dispose = registerExchangeTools(ctx, {
     tools: createExchangeTools({
-      ctx: mockCtx,
+      ctx,
       config: { maxSearchResults: 100, maxAttachmentMb: 25, maxAttachmentBytes: 25 * 1024 * 1024, maxBodyChars: 20000, requestTimeoutSeconds: 30, requestTimeoutMs: 30000, explicitPrefix: '@mail', dataDir: '/tmp' },
       statePath: '/tmp/nonexistent.json',
       auditPath: '/tmp/nonexistent-audit.jsonl',
       clientFactory: makeFakeEwsClient,
       getPasswordFn: async () => 'x',
     }),
-    scope,
+    scope: { isSessionActivated: (session) => activated && session === active.session },
   })
 
-  assert.equal(registeredTools.length, 16)
-  for (const { opts } of registeredTools) {
-    assert.equal(opts.when({ agent: { session: inactiveSession } }), false)
-    assert.equal(opts.when({ agent: { session: activeSession } }), true)
+  assert.equal(ToolStep.capture(registry, active).declarations.length, 0)
+  assert.equal(registeredPrompt.text({ agent: active }), '')
+  activated = true
+  const step = ToolStep.capture(registry, active)
+  assert.deepEqual(step.declarations.map((def) => def.name), EXPECTED_16_TOOLS)
+  const denied = [undefined, {}, inactive]
+  for (const agent of denied) {
+    assert.equal(registry.getAll(agent).length, 0)
+    assert.equal(registeredPrompt.text({ agent }), '')
   }
-
-  assert.ok(registeredPrompt)
-  assert.equal(registeredPrompt.text({ agent: { session: inactiveSession } }), '')
-  assert.match(registeredPrompt.text({ agent: { session: activeSession } }), /exchange_reply_draft/)
-  assert.match(registeredPrompt.text({ agent: { session: activeSession } }), /exchange_save_draft/)
-  assert.match(registeredPrompt.text({ agent: { session: activeSession } }), /exchange_save_email/)
+  for (const def of step.declarations) {
+    assert.equal(step.declares(registry.get(def.name, active)), true)
+    for (const agent of denied) {
+      assert.equal(registry.get(def.name, agent), undefined)
+      await assert.rejects(() => def.execute({}, { agent }), { code: 'PERM_001' })
+    }
+  }
+  assert.equal(registeredPrompt.text({ agent: active }), EXCHANGE_SYSTEM_PROMPT)
+  dispose()
+  assert.deepEqual(registry.getAll(active), [])
+  assert.equal(registeredPrompt, null)
+  disposeRoot()
+  await runtime.dispose()
 })
 
 test('index.js does not require credentials at top-level so dsh-headless can activate the plugin', async () => {
@@ -637,14 +642,16 @@ test('index.js does not require credentials at top-level so dsh-headless can act
   assert.ok(entry.inject.includes('systemPrompt'))
 
   // Apply on a headless-like context without credentials or webServer
-  const registered = []
+  const tools = new NativeToolRegistry()
+  const session = {}
   const headlessCtx = {
-    tools: { register(def) { registered.push(def.name); return () => {} } },
-    sessionProjections: { register() { return { get() { return { activated: false } }, dispose() {} } } },
+    tools,
+    sessionProjections: { register() { return { stateOf(s) { return s === session }, dispose() {} } } },
     systemPrompt: { section() { return () => {} } },
     effect(fn) { return fn() },
     inject() {}, // webServer/connection/credentials never become ready in headless
   }
   await entry.apply(headlessCtx, {})
-  assert.equal(registered.length, 16)
+  assert.equal(tools.getAll({ session }).length, 16)
+  assert.deepEqual(tools.getAll(), [])
 })

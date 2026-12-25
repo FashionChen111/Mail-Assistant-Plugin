@@ -4,6 +4,7 @@ import { access, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 
 import { ERROR_CODES, ExchangeError } from '../../src/errors.js'
 import { ROUTE_PATHS } from '../../src/routes.js'
@@ -540,7 +541,7 @@ test('index.js preserves headless compatibility and mounts shared backupControll
     // 1. Headless apply(ctx) without webServer must NOT start scheduler timers
     t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
     const headlessCtx = {
-      tools: { register() { return () => {} } },
+      tools: new NativeToolRegistry(),
       sessionProjections: { register() { return { stateOf() { return false }, dispose() {} } } },
       systemPrompt: { section() { return () => {} } },
       effect(fn) { return fn() },
@@ -595,7 +596,7 @@ test('index.js preserves headless compatibility and mounts shared backupControll
             return () => routes.delete(route.path)
           },
         },
-        connection: { requestRejection() { return undefined } },
+        connection: {},
         credentials: { async readRecord() { return undefined } },
         effect(fn) {
           const d = fn()
@@ -604,7 +605,7 @@ test('index.js preserves headless compatibility and mounts shared backupControll
         },
       }
       const rootCtx = {
-        tools: { register() { return () => {} } },
+        tools: new NativeToolRegistry(),
         sessionProjections: { register() { return { stateOf() { return false }, dispose() {} } } },
         systemPrompt: { section() { return () => {} } },
         effect(fn) {
@@ -636,7 +637,7 @@ test('index.js preserves headless compatibility and mounts shared backupControll
       const fallbackEffects = []
       const fallbackRoutes = new Map()
       const fallbackCtx = {
-        tools: { register() { return () => {} } },
+        tools: new NativeToolRegistry(),
         sessionProjections: { register() { return { stateOf() { return false }, dispose() {} } } },
         systemPrompt: { section() { return () => {} } },
         webServer: {
@@ -645,7 +646,7 @@ test('index.js preserves headless compatibility and mounts shared backupControll
             return () => fallbackRoutes.delete(route.path)
           },
         },
-        connection: { requestRejection() { return undefined } },
+        connection: {},
         credentials: { async readRecord() { return undefined } },
         effect(fn) {
           const d = fn()
@@ -885,18 +886,14 @@ test('Cordis Context activates plugin cleanly and disposes scheduler timers and 
   try {
     const entry = await import('../../index.js')
     const registeredRoutes = new Map()
-    const registeredTools = []
+    const tools = new NativeToolRegistry()
+    const session = {}
 
     const ctx = new Context()
-    ctx.provide('tools', {
-      register(def) {
-        registeredTools.push(def.name)
-        return () => {}
-      },
-    })
+    ctx.provide('tools', tools)
     ctx.provide('sessionProjections', {
       register() {
-        return { stateOf() { return false }, dispose() {} }
+        return { stateOf(s) { return s === session }, dispose() {} }
       },
     })
     ctx.provide('systemPrompt', {
@@ -908,9 +905,7 @@ test('Cordis Context activates plugin cleanly and disposes scheduler timers and 
         return () => { registeredRoutes.delete(route.path) }
       },
     })
-    ctx.provide('connection', {
-      requestRejection() { return undefined },
-    })
+    ctx.provide('connection', {})
     ctx.provide('credentials', {
       async readRecord() { return undefined },
       async describeRecord() { return { configured: false, writable: true } },
@@ -937,10 +932,11 @@ test('Cordis Context activates plugin cleanly and disposes scheduler timers and 
 
     const fork = ctx.plugin(entry, { data_dir: dir })
     await waitUntil(() => registeredRoutes.has(ROUTE_PATHS.status) && createdTimers.length === 3)
-    assert.equal(registeredTools.length, 16)
+    assert.equal(tools.getAll({ session }).length, 16)
     assert.equal(registeredRoutes.size, 14)
 
     await fork.dispose()
+    assert.deepEqual(tools.getAll({ session }), [])
     for (const h of createdTimers) {
       assert.ok(clearedTimers.includes(h), 'expected Cordis fork.dispose() to clear backup scheduler timer')
     }

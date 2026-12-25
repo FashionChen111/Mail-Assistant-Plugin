@@ -1,6 +1,6 @@
 # Mail Assistant 安装排障与旧版残留清理指南
 
-> 如果你在 **天问 Harness（DSH）** 中安装、升级或启用 `@local/dsh-exchange`（Mail Assistant 邮箱助理）时报错，请先按本指南清理旧版本遗留文件或坏链接，再重新安装最新版本。
+> 安装或升级前先核对 DSH 内核版本。当前 `main` 要求 `>=0.3.0-rc.4 <0.4.0`，不兼容 DSH `0.2.x`。遇到版本不匹配时，请升级宿主或选择兼容的历史发布包，无需清理本地文件。
 
 ---
 
@@ -138,21 +138,21 @@ if (fs.existsSync(p)) {
 
 ---
 
-### 第三步：重新打开天问 Harness 安装最新版（`v2.2.0`）
+### 第三步：重新打开天问 Harness，安装与宿主兼容的版本
 
 彻底清理完成并**重新启动天问 Harness** 后，进入 **插件 → 添加插件**，从下面两种方式中选一种安装即可：
 
 1. **方式一：国内 Gitee 镜像安装（推荐，后续可在面板内一键热更新）**
-   > 前提：本机已安装 Git（Windows 见第 3 节）。直接粘贴整行（勿带引号）：
+   > 先安装 Git（Windows 见第 3 节）。从 [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) 选择对应的 DSH 版本，将下方占位符替换为发布说明中的 40 位分发提交号。
    ```text
-   git+https://gitee.com/chongfengshi/Mail-Assistant-Plugin.git#fc5c54926a301055f991ad84eadb93a9ab2a35e9
+   git+https://gitee.com/chongfengshi/Mail-Assistant-Plugin.git#<40-char-dist-commit-sha>
    ```
-   *(可连 GitHub 的同事也可使用：`git+https://github.com/FashionChen111/Mail-Assistant-Plugin.git#fc5c54926a301055f991ad84eadb93a9ab2a35e9`)*
+   也可直接使用发布说明中的 GitHub 安装地址。
 
 2. **方式二：离线 `.tgz` 安装包安装（免装 Git，零网络依赖）**
-   > 获取 `Mail-Assistant-DSH-0.2.2-rc.3-v2.2.0.tgz` 后，**切勿解压**！直接填入它的**完整绝对路径**，例如：
+   > 下载兼容的离线包或从源码打包后，**无需解压**，直接填入文件的完整绝对路径。以当前源码的本地构建为例
    ```text
-   C:\Users\<你的用户名>\Downloads\Mail-Assistant-DSH-0.2.2-rc.3-v2.2.0.tgz
+   C:\Users\<你的用户名>\Downloads\Mail-Assistant-DSH-0.3.0-rc.4-v4.0.0.tgz
    ```
 
 ---

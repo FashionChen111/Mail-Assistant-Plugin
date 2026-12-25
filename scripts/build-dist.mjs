@@ -1,6 +1,7 @@
 import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import manifest from '../package.json' with { type: 'json' }
 import { compareSemver, parseSemver } from '../src/updater.js'
 
 const COMMIT_RE = /^[0-9a-f]{40}$/
@@ -36,7 +37,7 @@ export function buildMarketIndex({
   version,
   commit,
   publishTimestamp = Math.floor(Date.now() / 1000),
-  dshRange = '>=0.2.2-rc.3 <0.3.0',
+  dshRange = manifest.engines.dsh,
   repoUrl = DEFAULT_REPO_URL,
 } = {}) {
   if (!parseSemver(version)) {
@@ -220,7 +221,6 @@ async function main() {
   }
 
   if (opts.marketIndex) {
-    const pkg = JSON.parse(await readFile(join(rootDir, 'package.json'), 'utf8'))
     const targetPath = resolve(opts.marketIndex)
     let existingIndex
     try {
@@ -230,10 +230,9 @@ async function main() {
     }
     const nextIndex = buildMarketIndex({
       existingIndex,
-      version: opts.version || pkg.version,
+      version: opts.version || manifest.version,
       commit: opts.commit,
       publishTimestamp: opts.timestamp ? Number(opts.timestamp) : Math.floor(Date.now() / 1000),
-      dshRange: pkg.engines?.dsh || '>=0.2.2-rc.3 <0.3.0',
     })
     await mkdir(dirname(targetPath), { recursive: true })
     await writeFile(targetPath, `${JSON.stringify(nextIndex, null, 2)}\n`, 'utf8')

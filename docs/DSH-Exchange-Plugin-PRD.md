@@ -4,8 +4,8 @@
 
 **插件名称**：Mail Assistant（npm 包名 `@local/dsh-exchange`，工具前缀 `exchange_`，触发词 `@mail`）  
 **版本**：v1.1.0  
-**目标内核版本**：DSH 0.2.2-rc.3（已对照该 tag 的工具编写、输入触发器、打包三份文档，见 11.1；`settings.section`、`ctx.credentials` 等其余接口待在该版本上联调确认）  
-**运行时要求**：Node `^22.19.0 || >=24`（与 DSH 宿主一致）  
+**目标内核版本**：DSH `0.3.0-rc.4`，兼容范围为 `>=0.3.0-rc.4 <0.4.0`，不兼容 DSH `0.2.x`\
+**运行时要求**：Node `^24.22.3 || >=26.13.1`（与 DSH 宿主一致）\
 **邮箱系统**：自建 Microsoft Exchange Server Subscription Edition (构建号 15.2.2562.49)  
 **文档日期**：2026-11-23（v1.1.0 修订于 2026-11-24）  
 **负责人**：[待定]
@@ -25,7 +25,7 @@ v1.1.0 保留 v1.0.0 的全部**产品需求**（场景、工具语义、权限�
 | 工具命名 | `dsh_exchange.search_emails` | `exchange_search_emails` |
 | Exchange 客户端 | `exchangelib` 5.4.0（Python） | `ews-javascript-api` 0.15.3（Node） |
 | NTLM | `exchangelib` 内置 | `@ewsjs/xhr` + `@ewsjs/ntlm-client`（须 `gzip: true`） |
-| 语言/运行时 | Python 3.9+ | Node `^22.19.0 \|\| >=24` |
+| 语言/运行时 | Python 3.9+ | Node `^24.22.3 \|\| >=26.13.1` |
 | 数据模型 | Pydantic `BaseModel` | 纯 JS 对象（工具 output schema 校验） |
 | 凭证存储 | 自管 AES-256-GCM + `config.json` | 宿主 `ctx.credentials`（私有文件，权限 600） |
 | 配置位置 | `~/.dsh/plugins/exchange/config.json` | profile patch 层 `config` + `state.json` |
@@ -806,7 +806,7 @@ Best regards,
 | **集成方式** | `defineTool` 注册工具 | 工具自动进入模型可调用面，权限与取消由宿主统一处理 |
 | **Exchange API** | EWS (Exchange Web Services) | 自建 Exchange 的标准接口（已验证） |
 | **认证** | NTLM（已验证） | 企业域认证；OAuth2 未验证，移出本期 |
-| **语言/运行时** | Node `^22.19.0 \|\| >=24`，纯 ESM | 与宿主运行时一致，无需额外运行时 |
+| **语言/运行时** | Node `^24.22.3 \|\| >=26.13.1`，纯 ESM | 与宿主运行时一致，无需额外运行时 |
 | **EWS 客户端** | `ews-javascript-api` 0.15.3 | 成熟的 EWS 封装，支持 NTLM 与流式附件 |
 | **NTLM 传输** | `@ewsjs/xhr` + `@ewsjs/ntlm-client` | 随 EWS 客户端配套；须开 `gzip`，否则 NTLM 响应会乱码 |
 | **凭据存储** | 宿主 `ctx.credentials` | 私有文件 + 权限 600；密钥不进插件配置与会话文本 |
@@ -820,17 +820,19 @@ Best regards,
 
 ```json
 {
-  "dependencies": {
+  "devDependencies": {
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.4",
     "ews-javascript-api": "0.15.3"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-tools": ">=0.2.2-rc.3",
-    "@deepseek-ai/schemastery": "^3.18.2"
+    "@deepseek-ai/cordis": "~4.2.1",
+    "@deepseek-ai/dsh-tools": ">=0.3.0-rc.4 <0.4.0",
+    "@deepseek-ai/schemastery": "~3.20.1"
   }
 }
 ```
 
-`package.json` 同时用 `engines.dsh` 声明支持范围：`"engines": { "dsh": ">=0.2.2-rc.3 <0.3.0" }`。安装与 profile 启动会拒绝不满足范围的 DSH；缺省时才退回检查 `@deepseek-ai/dsh*` peer 范围。
+DSH 安装和启动时优先检查 `package.json` 的 `engines.dsh`，缺省时才检查 `@deepseek-ai/dsh*` 的 peer 范围。插件市场索引从同一清单读取兼容范围。
 
 宿主已提供 `@deepseek-ai/cordis`、React 等共享实例，按 peer 声明，**不打包进插件**。
 
@@ -1137,7 +1139,7 @@ Best regards,
 **异常与错误码**：
 
 ```js
-// DSH 0.2.2-rc.3 要求：预期失败须抛出带稳定 code 的 HarnessError 子类，
+// DSH 0.3.0-rc.4 要求：预期失败须抛出带稳定 code 的 HarnessError 子类，
 // 只有 HarnessError 会让工具结果保留 error.name / error.code。
 export class ExchangeError extends HarnessError {
   constructor(code, message, details = {}) {
@@ -1190,8 +1192,8 @@ export class ExchangeError extends HarnessError {
 | 组件 | 版本要求 |
 | --- | --- |
 | **Exchange Server** | 已实测：Exchange Server SE（15.2.2562.49）；理论兼容（EWS 按 2013 协商，未实测）：2013 / 2016 / 2019。Microsoft 365 / Online 依赖 OAuth2，本期不支持 |
-| **DSH Harness** | >= 0.2.2-rc.3 |
-| **Node 运行时** | `^22.19.0 \|\| >=24` |
+| **DSH Harness** | `>=0.3.0-rc.4 <0.4.0` |
+| **Node 运行时** | `^24.22.3 \|\| >=26.13.1` |
 | **操作系统** | Linux / macOS / Windows |
 
 `ews-javascript-api` 的 EWS 版本按 Exchange 2013 协商，向上兼容更新版本。
@@ -1294,9 +1296,9 @@ export class ExchangeError extends HarnessError {
 - [Exchange Web Services (EWS) 官方文档](https://learn.microsoft.com/en-us/exchange/client-developer/exchange-web-services/explore-the-ews-managed-api-ews-and-web-services-in-exchange)
 - [ews-javascript-api](https://github.com/gautamsi/ews-javascript-api)（Node EWS 客户端）
 - [@ewsjs/xhr](https://github.com/ewsjs/xhr)（NTLM / FBA 传输）
-- [DSH 工具编写参考](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.3/docs/cookbook/adding-a-tool.zh.md)
-- [DSH 输入触发器](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.3/packages/client/ui-input-trigger/README.zh.md)
-- [DSH 插件打包与安装](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.3/docs/user/develop/basic/publish.zh.md)
+- [DSH 工具编写参考](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/docs/cookbook/adding-a-tool.zh.md)
+- [DSH 输入触发器](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/client/ui-input-trigger/README.zh.md)
+- [DSH 插件打包与安装](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/docs/user/develop/basic/publish.zh.md)
 
 ### 11.2 术语表
 

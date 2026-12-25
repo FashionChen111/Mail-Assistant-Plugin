@@ -5,6 +5,8 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import vm from 'node:vm'
+import { createOwnerWebServer } from './web-server.js'
+import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 
 import { ERROR_CODES, ExchangeError } from '../../src/errors.js'
 import { isFolderAllowed } from '../../src/security/permissions.js'
@@ -617,24 +619,22 @@ test('all 16 exchange_* tools run over local Outlook with zero EWS/password acce
     })
 
     // @mail session gating remains intact for all 16 tools
-    const registered = []
     const mockCtx = {
-      tools: { register(def, opts) { registered.push({ def, opts }); return () => {} } },
+      tools: new NativeToolRegistry(),
       systemPrompt: { section() { return () => {} } },
     }
-    const activeSession = { id: 's-on' }
-    const inactiveSession = { id: 's-off' }
+    const agent = { session: { id: 's-on' } }
     registerExchangeTools(mockCtx, {
       tools,
-      scope: { isSessionActivated: (s) => s === activeSession },
+      scope: { isSessionActivated: (s) => s === agent.session },
     })
-    assert.equal(registered.length, 16)
-    assert.equal(registered.every((r) => r.opts.when({ agent: { session: activeSession } }) === true), true)
-    assert.equal(registered.every((r) => r.opts.when({ agent: { session: inactiveSession } }) === false), true)
+    const registered = mockCtx.tools.getAll(agent)
+    assert.deepEqual(registered.map((tool) => tool.name), TOOL_NAMES)
+    assert.deepEqual(mockCtx.tools.getAll({ session: { id: 's-off' } }), [])
 
-    const byName = new Map(tools.map((t) => [t.name, t]))
+    const byName = new Map(registered.map((t) => [t.name, t]))
     assert.equal(TOOL_NAMES.length, 16)
-    const exec = { signal: new AbortController().signal }
+    const exec = { agent, signal: new AbortController().signal }
     const saveDir = `${join(dir, 'saved-local-eml')}/`
 
     const calls = [
@@ -768,10 +768,7 @@ test('HTTP routes support EWS <-> local Outlook switching, preserve EWS credenti
     let stopCalls = 0
 
     const ctx = {
-      webServer: {
-        register(route) { routes.set(route.path, route); return () => routes.delete(route.path) },
-      },
-      connection: { requestRejection() { return undefined } },
+      webServer: createOwnerWebServer(routes),
       credentials: {
         async readRecord(k) { credAccessCount += 1; return credStore.get(k) },
         async describeRecord(k) {
@@ -1011,7 +1008,7 @@ test('HTTP routes support EWS <-> local Outlook switching, preserve EWS credenti
     const winRoutes = new Map()
     const winCtx = {
       ...ctx,
-      webServer: { register(r) { winRoutes.set(r.path, r); return () => {} } },
+      webServer: createOwnerWebServer(winRoutes),
     }
     registerExchangeRoutes(winCtx, {
       statePath,
@@ -1224,8 +1221,7 @@ test('manual and scheduled backups run in local Outlook mode with zero EWS/passw
     const e2eRoutes = new Map()
     const e2eOutlook = createOfflineOutlookDouble({ expectedEmail: 'local.after@corp.com' })
     const e2eCtx = {
-      webServer: { register(r) { e2eRoutes.set(r.path, r); return () => {} } },
-      connection: { requestRejection() { return undefined } },
+      webServer: createOwnerWebServer(e2eRoutes),
       credentials: {
         async readRecord() { return { kind: 'api-key', key: 'ews-pass' } },
         async describeRecord() { return { configured: true, kind: 'api-key', writable: true } },
@@ -2014,8 +2010,7 @@ test('HTTP routes strictly isolate local/EWS account fields, block silent ACL/bl
     let credAccessCount = 0
 
     const ctx = {
-      webServer: { register(r) { routes.set(r.path, r); return () => routes.delete(r.path) } },
-      connection: { requestRejection() { return undefined } },
+      webServer: createOwnerWebServer(routes),
       credentials: {
         async readRecord(k) { credAccessCount += 1; return credStore.get(k) },
         async describeRecord(k) {
@@ -2308,8 +2303,7 @@ test('client.js wired directly to real registerExchangeRoutes keeps UI consisten
     const credStore = new Map()
 
     const ctx = {
-      webServer: { register(r) { routes.set(r.path, r); return () => routes.delete(r.path) } },
-      connection: { requestRejection() { return undefined } },
+      webServer: createOwnerWebServer(routes),
       credentials: {
         async readRecord(k) { return credStore.get(k) },
         async describeRecord(k) { return { configured: credStore.has(k), kind: credStore.get(k)?.kind, writable: true } },

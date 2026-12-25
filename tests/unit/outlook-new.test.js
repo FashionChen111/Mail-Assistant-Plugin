@@ -6,6 +6,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import vm from 'node:vm'
+import { createOwnerWebServer } from './web-server.js'
 
 import { ERROR_CODES, ExchangeError } from '../../src/errors.js'
 import {
@@ -434,8 +435,7 @@ test('HTTP routes accept New Outlook source without EWS credentials and reject .
     await writeState(statePath, { account: { source: MAIL_SOURCES.EWS }, access: { mode: 'blacklist', folders: [], emergencyLock: false } })
     const routes = new Map()
     const ctx = {
-      webServer: { register(route) { routes.set(route.path, route); return () => routes.delete(route.path) } },
-      connection: { requestRejection() { return undefined } },
+      webServer: createOwnerWebServer(routes),
       credentials: {
         async readRecord() { throw new Error('credentials must not be touched') },
         async describeRecord() { throw new Error('credentials must not be touched') },

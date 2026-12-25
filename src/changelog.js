@@ -1,5 +1,25 @@
 export const RELEASE_NOTES = Object.freeze([
   {
+    version: '4.0.0',
+    date: '2026-12-25',
+    title: {
+      zh: 'V4.0.0 适配 DSH 0.3.0-rc.4',
+      en: 'V4.0.0 for DSH 0.3.0-rc.4',
+    },
+    highlights: {
+      zh: [
+        '开发基线升级到 DSH 0.3.0-rc.4，兼容范围为 >=0.3.0-rc.4 <0.4.0。仍在使用 DSH 0.2.x 的用户请先升级宿主。',
+        '适配新版工具注册接口。只有在当前会话中使用 @mail 激活后，助手才能查看和调用 16 个邮件工具。',
+        '设置、历史记录、备份和更新等 Web 接口仅允许已通过宿主认证的所有者访问。',
+      ],
+      en: [
+        'The development baseline is now DSH 0.3.0-rc.4. Supported versions are >=0.3.0-rc.4 <0.4.0. Upgrade DSH first if you use 0.2.x.',
+        'All 16 mail tools use the new registry and remain hidden and unavailable until you use @mail in the current session.',
+        'Only the authenticated host owner can access the web endpoints for settings, history, backups, updates, and other mail operations.',
+      ],
+    },
+  },
+  {
     version: '3.1.0',
     date: '2026-12-15',
     title: {

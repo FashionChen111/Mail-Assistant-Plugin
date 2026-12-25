@@ -80,7 +80,7 @@ export async function buildEwsBundle({
     outfile,
     bundle: true,
     platform: 'node',
-    target: 'node22',
+    target: 'node24',
     minify: false,
     keepNames: true,
     legalComments: 'eof',

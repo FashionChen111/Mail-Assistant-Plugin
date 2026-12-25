@@ -59,6 +59,7 @@ test('buildMarketIndex generates valid DSH format-1 index sorted descending by S
     version: '1.5.0',
     commit: sha1,
     publishTimestamp: 1700000000,
+    dshRange: '>=0.2.2-rc.3 <0.3.0',
   })
   assert.equal(first.format, 1)
   assert.equal(first.plugins.length, 1)
@@ -73,6 +74,10 @@ test('buildMarketIndex generates valid DSH format-1 index sorted descending by S
     publishTimestamp: 1700000100,
   })
   assert.deepEqual(second.plugins[0].versions.map((v) => v.version), ['1.6.0', '1.5.0'])
+  assert.deepEqual(second.plugins[0].versions.map((v) => v.engines.dsh), [
+    '>=0.3.0-rc.4 <0.4.0',
+    '>=0.2.2-rc.3 <0.3.0',
+  ])
 
   // Re-running for same version updates commit in place without duplicates
   const updated = buildMarketIndex({

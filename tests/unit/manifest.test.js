@@ -5,14 +5,20 @@ import { resolve } from 'node:path'
 
 const ROOT = resolve(import.meta.dirname, '../..')
 
-test('package.json declares valid DSH 0.2.2-rc.3 bundle and client manifest', async () => {
+test('package.json declares valid DSH 0.3.0-rc.4 bundle and client manifest', async () => {
   const pkg = JSON.parse(await readFile(resolve(ROOT, 'package.json'), 'utf8'))
   assert.equal(pkg.name, '@local/dsh-exchange')
   assert.equal(pkg.license, 'MIT')
   assert.ok(pkg.files.includes('LICENSE'))
-  assert.equal(pkg.version, '3.1.0')
+  assert.equal(pkg.version, '4.0.0')
   assert.equal(pkg.type, 'module')
-  assert.equal(pkg.engines.dsh, '>=0.2.2-rc.3 <0.3.0')
+  assert.equal(pkg.engines.dsh, '>=0.3.0-rc.4 <0.4.0')
+  assert.equal(pkg.engines.node, '^24.22.3 || >=26.13.1')
+  for (const service of ['credentials', 'error', 'home-paths', 'tools']) {
+    const name = `@deepseek-ai/dsh-${service}`
+    assert.equal(pkg.devDependencies[name], '0.3.0-rc.4')
+    assert.equal(pkg.peerDependencies[name], pkg.engines.dsh)
+  }
   assert.equal(pkg.dependencies, undefined)
   assert.equal(pkg.devDependencies['ews-javascript-api'], '0.15.3')
   assert.equal(pkg.devDependencies.esbuild, '0.28.2')
@@ -121,7 +127,8 @@ test('README.md (Chinese default) and README.en.md cross-link with Shields.io ba
   assert.match(zhReadme, /img\.shields\.io/)
   assert.match(zhReadme, /操作历史/)
   assert.match(zhReadme, /16/)
-  assert.match(zhReadme, /0\.2\.2-rc\.3/)
+  assert.ok(zhReadme.includes(pkg.engines.dsh))
+  assert.match(zhReadme, /不兼容 DSH `0\.2\.x`/)
   assert.match(zhReadme, /exchange_forward_draft/)
   assert.match(zhReadme, /exchange_create_folder/)
   assert.doesNotMatch(zhReadme, removedToolsRe)
@@ -133,7 +140,8 @@ test('README.md (Chinese default) and README.en.md cross-link with Shields.io ba
   assert.match(enReadme, /img\.shields\.io/)
   assert.match(enReadme, /Activity History/i)
   assert.match(enReadme, /16/)
-  assert.match(enReadme, /0\.2\.2-rc\.3/)
+  assert.ok(enReadme.includes(pkg.engines.dsh))
+  assert.match(enReadme, /incompatible with DSH `0\.2\.x`/i)
   assert.match(enReadme, /exchange_forward_draft/)
   assert.match(enReadme, /exchange_create_folder/)
   assert.doesNotMatch(enReadme, removedToolsRe)

@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import vm from 'node:vm'
+import { createOwnerWebServer } from './web-server.js'
 
 import ews from '../../dist/ews.cjs'
 import { ERROR_CODES, ExchangeError } from '../../src/errors.js'
@@ -887,10 +888,7 @@ test('HTTP routes expose localIndex status, persist the toggle, and guard manual
     })
     const routes = new Map()
     const ctx = {
-      webServer: {
-        register(route) { routes.set(route.path, route); return () => routes.delete(route.path) },
-      },
-      connection: { requestRejection() { return undefined } },
+      webServer: createOwnerWebServer(routes),
       credentials: {
         async readRecord() { return undefined },
         async describeRecord() { return { configured: false, writable: true } },

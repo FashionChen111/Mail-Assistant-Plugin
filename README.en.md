@@ -4,13 +4,13 @@
 
 # Mail Assistant (`@local/dsh-exchange`)
 
-**Privacy-first, draft-only Microsoft Exchange foundational email plugin for DeepSeek Harness (`>=0.2.2-rc.3 <0.3.0`), supporting Network EWS + NTLM, Old/Classic Outlook, and New Outlook (read-only)**
+**Privacy-first, draft-only Microsoft Exchange foundational email plugin for DeepSeek Harness (`>=0.3.0-rc.4 <0.4.0`), supporting Network EWS + NTLM, Old/Classic Outlook, and New Outlook (read-only)**
 
 [简体中文](./README.md) | **English**
 
 [![Release](https://img.shields.io/github/v/release/FashionChen111/Mail-Assistant-Plugin?style=flat-square&logo=github&color=4176e6&label=Release)](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases)
-[![DeepSeek Harness](https://img.shields.io/badge/DeepSeek_Harness-%3E%3D0.2.2--rc.3-2563eb?style=flat-square)](#requirements)
-[![Node.js](https://img.shields.io/badge/Node.js-%5E22.19_%7C%7C_%3E%3D24-339933?style=flat-square&logo=nodedotjs&logoColor=white)](https://nodejs.org/)
+[![DeepSeek Harness](https://img.shields.io/badge/DeepSeek_Harness-%3E%3D0.3.0--rc.4_%3C0.4.0-2563eb?style=flat-square)](#requirements)
+[![Node.js](https://img.shields.io/badge/Node.js-%5E24.22.3_%7C%7C_%3E%3D26.13.1-339933?style=flat-square&logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 [![Exchange](https://img.shields.io/badge/Exchange-EWS_%2B_NTLM_%7C_Local_Outlook-0078d4?style=flat-square)](#requirements)
 
 [![Safety](https://img.shields.io/badge/Safety-Draft--Only_%C2%B7_Zero_Send-16a34a?style=flat-square)](#safety--privacy-guarantees)
@@ -33,9 +33,9 @@ Supported DeepSeek Harness (DSH) host versions and active branches:
 
 | Target DSH Version | Branch | Node.js | Notes |
 | :--- | :--- | :--- | :--- |
-| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) | `^22.19.0 \|\| >=24` | Only active development & release trunk (base release `v3.1.0`), pre-bundled EWS, zero runtime npm dependencies |
+| **`>=0.3.0-rc.4 <0.4.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) | `^24.22.3 \|\| >=26.13.1` | Mail Assistant `v4.0.0` targets DSH `0.3.0-rc.4`, incompatible with DSH `0.2.x` |
 
-> On every `v*` tag, CI automatically updates [`dist-0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/dist-0.2.2-rc3) with the pre-bundled runtime artifact and updates the plugin market index on [`market`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/market). Older snapshot branches are archived and unmaintained.
+> On every `v*` tag, CI automatically updates [`dist-0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/dist-0.2.2-rc3) with the pre-bundled runtime artifact and updates the plugin market index on [`market`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/market). The distribution branch keeps its original name. Check `engines.dsh` for each release’s compatibility. Older development branches are archived.
 
 ---
 
@@ -80,8 +80,8 @@ Supported DeepSeek Harness (DSH) host versions and active branches:
 
 ## Requirements
 
-- **DeepSeek Harness (DSH):** `>=0.2.2-rc.3 <0.3.0`
-- **Node.js:** `^22.19.0 || >=24`
+- **DeepSeek Harness (DSH):** `>=0.3.0-rc.4 <0.4.0`
+- **Node.js:** `^24.22.3 || >=26.13.1`
 - **Network Exchange (EWS) mode:** On-premises Microsoft Exchange Server with HTTPS EWS + NTLM (2013/2016/2019/SE; verified on Exchange Server SE `15.2.2562.49`). Microsoft 365 / OAuth2 is out of scope.
 - **Old Outlook — Classic (macOS) mode:** macOS (`darwin`) with classic Microsoft Outlook for Mac synced to the target Exchange account and Automation permission granted (reads already-synced local content only; unsupported on Windows/Linux).
 - **New Outlook (Read-only, macOS) mode:** macOS (`darwin`) with New Outlook synced to the target account, Full Disk Access granted to the host app, and a system `python3` available on PATH (macOS typically provides `/usr/bin/python3`; override with `DSH_OUTLOOK_NEW_PYTHON`); reads only the local `HxStore.hxd` cache, supports the 5 read-only tools above, and does not support drafts/move/mark/delete/export/backup or EWS connectivity.
@@ -92,16 +92,16 @@ Supported DeepSeek Harness (DSH) host versions and active branches:
 
 > 💡 **Hit an install/activation error (`ENOENT`, stale directory links, or missing `git` on Windows)?** Follow [Installation Troubleshooting & Residual Cleanup Guide (中文)](./docs/TROUBLESHOOTING.zh-CN.md) first—your personal settings and credentials stay intact.
 
-### Option 1: GitHub Release Tarball (Recommended)
+### Option 1: Install a Tarball (Recommended)
 
-Download `Mail-Assistant-DSH-0.2.2-rc.3-v3.1.0.tgz` from [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) (or build locally via `npm run pack:release`), then install via either method:
+Run `npm ci` and `npm run pack:release` in the source directory to build `Mail-Assistant-DSH-0.3.0-rc.4-v4.0.0.tgz`. For downloads from [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases), check the target DSH version and use the actual filename in the examples below.
 
 #### 1. DSH Web UI (Recommended)
 
 1. Open **Plugins → Add plugin** in DSH.
 2. Paste the **full absolute path** to the `.tgz` file:
    ```text
-   /Users/<your-username>/Downloads/Mail-Assistant-DSH-0.2.2-rc.3-v3.1.0.tgz
+   /Users/<your-username>/Downloads/Mail-Assistant-DSH-0.3.0-rc.4-v4.0.0.tgz
    ```
    > **Note:** Do **not** use `~/Downloads/...`; the Web UI does not expand `~` like a shell.
 3. Keep the default registry option (**do not** switch to Custom URL)—EWS is pre-bundled with zero runtime npm dependencies.
@@ -110,7 +110,7 @@ Download `Mail-Assistant-DSH-0.2.2-rc.3-v3.1.0.tgz` from [GitHub Releases](https
 #### 2. CLI
 
 ```bash
-dsh plugin --profile <your-profile> add /path/to/Mail-Assistant-DSH-0.2.2-rc.3-v3.1.0.tgz
+dsh plugin --profile <your-profile> add /path/to/Mail-Assistant-DSH-0.3.0-rc.4-v4.0.0.tgz
 ```
 
 ### Option 2: GitHub Market Index / Pinned Git URL (In-Panel One-Click Updates)

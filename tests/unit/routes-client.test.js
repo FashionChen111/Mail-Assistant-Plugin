@@ -5,11 +5,14 @@ import { mkdtemp, rm, readFile, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import vm from 'node:vm'
+import { createOwnerWebServer } from './web-server.js'
 
 import { ROUTE_PATHS, registerExchangeRoutes } from '../../src/routes.js'
 import { ERROR_CODES, ExchangeError } from '../../src/errors.js'
 import { createBackupController } from '../../src/backup/scheduler.js'
 import { defaultBackupDir, readState, writeState } from '../../src/state.js'
+
+const guestPeer = { principal: { kind: 'guest' } }
 
 function createMockReqRes({ method = 'GET', url = '', headers = {}, body = '' } = {}) {
   const req = new EventEmitter()
@@ -52,19 +55,10 @@ test('HTTP routes enforce trust fence, method/content-type/size guards, HTTPS, c
     const statePath = join(dir, 'state.json')
     const routes = new Map()
     const credStore = new Map()
-    let rejectCode = undefined
     let probeCalls = 0
 
     const ctx = {
-      webServer: {
-        register(route) {
-          routes.set(route.path, route)
-          return () => routes.delete(route.path)
-        },
-      },
-      connection: {
-        requestRejection() { return rejectCode },
-      },
+      webServer: createOwnerWebServer(routes),
       credentials: {
         async readRecord(k) { return credStore.get(k) },
         async describeRecord(k) { return { configured: credStore.has(k), kind: credStore.get(k)?.kind, writable: true } },
@@ -114,14 +108,12 @@ test('HTTP routes enforce trust fence, method/content-type/size guards, HTTPS, c
     assert.equal(routes.has(ROUTE_PATHS.probe), true)
     assert.equal(routes.has(ROUTE_PATHS.save), true)
 
-    // Review Focus #4: Trust fence rejection (401/403)
-    rejectCode = 403
+    // Only the owner may access mailbox settings.
     {
       const { req, res } = createMockReqRes({ method: 'GET' })
-      await routes.get(ROUTE_PATHS.status).handler(req, res)
+      await routes.get(ROUTE_PATHS.status).handler(req, res, guestPeer)
       assert.equal(res._read().statusCode, 403)
     }
-    rejectCode = undefined
 
     // Method not allowed (405)
     {
@@ -302,12 +294,7 @@ test('HTTP routes use ctx.get() before property access so Cordis 4 undeclared-se
     const statePath = join(dir, 'state.json')
     const routes = new Map()
     const services = {
-      webServer: {
-        register(route) { routes.set(route.path, route); return () => {} },
-      },
-      connection: {
-        requestRejection() { return undefined },
-      },
+      webServer: createOwnerWebServer(routes),
       credentials: {
         async readRecord() { return undefined },
         async describeRecord() { return { configured: false, writable: true } },
@@ -339,32 +326,33 @@ test('HTTP routes use ctx.get() before property access so Cordis 4 undeclared-se
   }
 })
 
-test('checkTrustFence fails closed with 403 when connection service is unavailable', async () => {
+test('all HTTP routes require authentication and reject missing or non-owner peers before reading mail data', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-ex-trust-closed-'))
   try {
     const statePath = join(dir, 'state.json')
     const routes = new Map()
-    const ctxNoConn = {
-      webServer: {
-        register(route) { routes.set(route.path, route); return () => {} },
-      },
+    const ctx = {
+      webServer: { register(route) { routes.set(route.path, route); return () => routes.delete(route.path) } },
       effect(fn) { return fn() },
     }
-    registerExchangeRoutes(ctxNoConn, {
+    registerExchangeRoutes(ctx, {
       statePath,
       config: { maxSearchResults: 100, maxAttachmentMb: 25, maxBodyChars: 20000, requestTimeoutSeconds: 30, requestTimeoutMs: 30000, explicitPrefix: '@mail' },
       env: {},
     })
-    for (const [path, method] of [
-      [ROUTE_PATHS.status, 'GET'],
-      [ROUTE_PATHS.probe, 'POST'],
-      [ROUTE_PATHS.save, 'POST'],
-      [ROUTE_PATHS.history, 'GET'],
-      [ROUTE_PATHS.historyClear, 'POST'],
-    ]) {
-      const { req, res } = createMockReqRes({ method, headers: { 'content-type': 'application/json' }, body: '{}' })
-      await routes.get(path).handler(req, res)
-      assert.equal(res._read().statusCode, 403, `${path} must fail closed when connection service is absent`)
+    for (const path of Object.values(ROUTE_PATHS)) {
+      const route = routes.get(path)
+      assert.equal(route.auth, 'required', path)
+      for (const peer of [undefined, guestPeer]) {
+        for (const method of ['GET', 'POST']) {
+          const { req, res } = createMockReqRes({ method, headers: { 'content-type': 'application/json' }, body: '{}' })
+          await route.handler(req, res, peer)
+          const out = res._read()
+          assert.equal(out.statusCode, 403, path)
+          assert.equal(out.headers['cache-control'], 'no-store')
+          assert.equal(out.text, '')
+        }
+      }
     }
   } finally {
     await rm(dir, { recursive: true, force: true })
@@ -409,14 +397,8 @@ test('HTTP history routes serve merged activity/audit records with filtering and
     })
 
     const routes = new Map()
-    let rejectCode = undefined
     const ctx = {
-      webServer: {
-        register(route) { routes.set(route.path, route); return () => routes.delete(route.path) },
-      },
-      connection: {
-        requestRejection() { return rejectCode },
-      },
+      webServer: createOwnerWebServer(routes),
       credentials: {
         async readRecord() { return undefined },
         async describeRecord() { return { configured: false, writable: true } },
@@ -435,13 +417,11 @@ test('HTTP history routes serve merged activity/audit records with filtering and
     assert.equal(routes.has(ROUTE_PATHS.historyClear), true)
 
     // Trust fence rejection
-    rejectCode = 401
     {
       const { req, res } = createMockReqRes({ method: 'GET', url: '/dsh-exchange/api/history' })
-      await routes.get(ROUTE_PATHS.history).handler(req, res)
-      assert.equal(res._read().statusCode, 401)
+      await routes.get(ROUTE_PATHS.history).handler(req, res, guestPeer)
+      assert.equal(res._read().statusCode, 403)
     }
-    rejectCode = undefined
 
     // Method not allowed checks
     {
@@ -519,7 +499,6 @@ test('HTTP update check/apply routes enforce trust fence, ignore client-supplied
   try {
     const statePath = join(dir, 'state.json')
     const routes = new Map()
-    let rejectCode
     let bundleMode = 'git'
     const updateCalls = []
     const shaNew = 'd'.repeat(40)
@@ -545,12 +524,7 @@ test('HTTP update check/apply routes enforce trust fence, ignore client-supplied
     })
 
     const services = {
-      webServer: {
-        register(route) { routes.set(route.path, route); return () => {} },
-      },
-      connection: {
-        requestRejection() { return rejectCode },
-      },
+      webServer: createOwnerWebServer(routes),
       credentials: {
         async readRecord() { return undefined },
         async describeRecord() { return { configured: false, writable: true } },
@@ -570,7 +544,7 @@ test('HTTP update check/apply routes enforce trust fence, ignore client-supplied
     }
     const ctx = { get: (n) => services[n], effect: (fn) => fn() }
 
-    registerExchangeRoutes(ctx, {
+    const disposeRoutes = registerExchangeRoutes(ctx, {
       statePath,
       config: { maxSearchResults: 100, maxAttachmentMb: 25, maxBodyChars: 20000, requestTimeoutSeconds: 30, requestTimeoutMs: 30000, explicitPrefix: '@mail' },
       env: {},
@@ -579,18 +553,16 @@ test('HTTP update check/apply routes enforce trust fence, ignore client-supplied
     })
 
     // Trust fence & method guards
-    rejectCode = 403
     {
       const { req, res } = createMockReqRes({ method: 'GET' })
-      await routes.get(ROUTE_PATHS.updateCheck).handler(req, res)
+      await routes.get(ROUTE_PATHS.updateCheck).handler(req, res, guestPeer)
       assert.equal(res._read().statusCode, 403)
     }
     {
       const { req, res } = createMockReqRes({ method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
-      await routes.get(ROUTE_PATHS.updateApply).handler(req, res)
+      await routes.get(ROUTE_PATHS.updateApply).handler(req, res, guestPeer)
       assert.equal(res._read().statusCode, 403)
     }
-    rejectCode = undefined
 
     {
       const { req, res } = createMockReqRes({ method: 'POST' })
@@ -640,6 +612,7 @@ test('HTTP update check/apply routes enforce trust fence, ignore client-supplied
     }
 
     // Fresh registration for tarball mode -> 400 ONE_CLICK_UNAVAILABLE
+    disposeRoutes()
     bundleMode = 'tarball'
     registerExchangeRoutes(ctx, {
       statePath,
@@ -1690,16 +1663,10 @@ test('HTTP backup routes enforce trust fence, method/content-type/size/no-store 
     const auditPath = join(dir, 'audit.jsonl')
     const routes = new Map()
     const credStore = new Map()
-    let rejectCode = undefined
     let currentNow = new Date('2026-12-10T10:00:00.000Z')
 
     const services = {
-      webServer: {
-        register(route) { routes.set(route.path, route); return () => routes.delete(route.path) },
-      },
-      connection: {
-        requestRejection() { return rejectCode },
-      },
+      webServer: createOwnerWebServer(routes),
       credentials: {
         async readRecord(k) { return credStore.get(k) },
         async describeRecord(k) { return { configured: credStore.has(k), kind: credStore.get(k)?.kind, writable: true } },
@@ -1778,37 +1745,17 @@ test('HTTP backup routes enforce trust fence, method/content-type/size/no-store 
       assert.equal(routes.has(ROUTE_PATHS.backupStart), true)
       assert.equal(routes.has(ROUTE_PATHS.backupStop), true)
 
-      // 1. Trust fence (403) + fail-closed without connection service
-      rejectCode = 403
+      // 1. Only the owner can read or control backups.
       for (const [path, method] of [
         [ROUTE_PATHS.backupStatus, 'GET'],
         [ROUTE_PATHS.backupStart, 'POST'],
         [ROUTE_PATHS.backupStop, 'POST'],
       ]) {
         const { req, res } = createMockReqRes({ method, headers: { 'content-type': 'application/json' }, body: '{}' })
-        await routes.get(path).handler(req, res)
+        await routes.get(path).handler(req, res, guestPeer)
         const out = res._read()
         assert.equal(out.statusCode, 403)
         assert.equal(out.headers['cache-control'], 'no-store')
-      }
-      rejectCode = undefined
-
-      // Fail closed when connection service is absent
-      {
-        const noConnRoutes = new Map()
-        registerExchangeRoutes(
-          { webServer: { register(r) { noConnRoutes.set(r.path, r); return () => {} } }, effect(fn) { return fn() } },
-          { statePath, config: { maxSearchResults: 100, maxAttachmentMb: 25, maxBodyChars: 20000, requestTimeoutSeconds: 30, requestTimeoutMs: 30000, explicitPrefix: '@mail' }, env: {} },
-        )
-        for (const [path, method] of [
-          [ROUTE_PATHS.backupStatus, 'GET'],
-          [ROUTE_PATHS.backupStart, 'POST'],
-          [ROUTE_PATHS.backupStop, 'POST'],
-        ]) {
-          const { req, res } = createMockReqRes({ method, headers: { 'content-type': 'application/json' }, body: '{}' })
-          await noConnRoutes.get(path).handler(req, res)
-          assert.equal(res._read().statusCode, 403)
-        }
       }
 
       // 2. Method guards (405), content-type (415), payload size (413), cache-control: no-store
@@ -2813,7 +2760,6 @@ test('HTTP backup history routes enforce trust fence, method/content-type/size/n
     const statusPath = join(dir, 'backup-status.json')
     const backupHistoryPath = join(dir, 'backup-history.jsonl')
     const routes = new Map()
-    let rejectCode = undefined
 
     const { createAuditLogger } = await import('../../src/security/audit.js')
     const { createBackupHistoryLogger } = await import('../../src/backup/history.js')
@@ -2847,13 +2793,7 @@ test('HTTP backup history routes enforce trust fence, method/content-type/size/n
     })
 
     const ctx = {
-      webServer: {
-        register(route) {
-          routes.set(route.path, route)
-          return () => routes.delete(route.path)
-        },
-      },
-      connection: { requestRejection() { return rejectCode } },
+      webServer: createOwnerWebServer(routes),
       credentials: {
         async readRecord() { return undefined },
         async describeRecord() { return { configured: false } },
@@ -2884,14 +2824,12 @@ test('HTTP backup history routes enforce trust fence, method/content-type/size/n
     assert.equal(routes.has(ROUTE_PATHS.backupHistoryClear), true)
 
     // Trust fence 403
-    rejectCode = 403
     for (const [path, method] of [[ROUTE_PATHS.backupHistory, 'GET'], [ROUTE_PATHS.backupHistoryClear, 'POST']]) {
       const { req, res } = createMockReqRes({ method, url: path })
-      await routes.get(path).handler(req, res)
+      await routes.get(path).handler(req, res, guestPeer)
       assert.equal(res._read().statusCode, 403)
       assert.equal(res._read().headers['cache-control'], 'no-store')
     }
-    rejectCode = undefined
 
     // Method guards (405)
     {

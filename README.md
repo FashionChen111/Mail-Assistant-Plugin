@@ -4,13 +4,13 @@
 
 # Mail Assistant 邮箱助理（`@local/dsh-exchange`）
 
-**面向 DeepSeek Harness（`>=0.2.2-rc.3 <0.3.0`）的隐私优先、仅保存草稿 Microsoft Exchange 基础邮件插件（支持联网 EWS + NTLM、旧版/经典 Outlook 与新版 Outlook 只读来源）**
+**面向 DeepSeek Harness（`>=0.3.0-rc.4 <0.4.0`）的隐私优先、仅保存草稿 Microsoft Exchange 基础邮件插件（支持联网 EWS + NTLM、旧版/经典 Outlook 与新版 Outlook 只读来源）**
 
 **简体中文** | [English](./README.en.md)
 
 [![最新版本](https://img.shields.io/github/v/release/FashionChen111/Mail-Assistant-Plugin?style=flat-square&logo=github&color=4176e6&label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC)](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases)
-[![DeepSeek Harness](https://img.shields.io/badge/DeepSeek_Harness-%3E%3D0.2.2--rc.3-2563eb?style=flat-square)](#环境要求)
-[![Node.js](https://img.shields.io/badge/Node.js-%5E22.19_%7C%7C_%3E%3D24-339933?style=flat-square&logo=nodedotjs&logoColor=white)](https://nodejs.org/)
+[![DeepSeek Harness](https://img.shields.io/badge/DeepSeek_Harness-%3E%3D0.3.0--rc.4_%3C0.4.0-2563eb?style=flat-square)](#环境要求)
+[![Node.js](https://img.shields.io/badge/Node.js-%5E24.22.3_%7C%7C_%3E%3D26.13.1-339933?style=flat-square&logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 [![Exchange](https://img.shields.io/badge/Exchange-EWS_%2B_NTLM_%7C_Local_Outlook-0078d4?style=flat-square)](#环境要求)
 
 [![安全保障](https://img.shields.io/badge/%E5%AE%89%E5%85%A8%E4%BF%9D%E9%9A%9C-%E4%BB%85%E8%8D%89%E7%A8%BF%E4%B8%8D%E5%8F%91%E9%80%81-16a34a?style=flat-square)](#安全与隐私保障)
@@ -33,9 +33,9 @@
 
 | 目标 DSH 版本 | 对应分支 | Node.js 要求 | 说明 |
 | :--- | :--- | :--- | :--- |
-| **`>=0.2.2-rc.3 <0.3.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) | `^22.19.0 \|\| >=24` | 唯一活跃开发与发布主干（当前发布基准 `v3.1.0`），预打包 EWS，零运行时外部依赖 |
+| **`>=0.3.0-rc.4 <0.4.0`** | [`main`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/main) | `^24.22.3 \|\| >=26.13.1` | Mail Assistant `v4.0.0` 的开发基线为 DSH `0.3.0-rc.4`，不兼容 DSH `0.2.x` |
 
-> 每次发布 `v*` Tag 时，CI 会自动构建并同步预打包运行时分支 [`dist-0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/dist-0.2.2-rc3) 与插件市场索引分支 [`market`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/market)。其他历史快照分支已归档，不再维护。
+> 每次发布 `v*` Tag 时，CI 会自动构建并同步预打包运行时分支 [`dist-0.2.2-rc3`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/dist-0.2.2-rc3) 与插件市场索引分支 [`market`](https://github.com/FashionChen111/Mail-Assistant-Plugin/tree/market)。分发分支沿用原名，具体兼容范围以各版本的 `engines.dsh` 为准。历史开发分支已归档。
 
 ---
 
@@ -81,8 +81,8 @@
 
 ## 环境要求
 
-- **DeepSeek Harness (DSH)**：`>=0.2.2-rc.3 <0.3.0`
-- **Node.js**：`^22.19.0 || >=24`
+- **DeepSeek Harness (DSH)**：`>=0.3.0-rc.4 <0.4.0`
+- **Node.js**：`^24.22.3 || >=26.13.1`
 - **联网 Exchange (EWS) 模式**：企业自建 Microsoft Exchange Server，开启 HTTPS EWS 与 NTLM 认证（兼容 Exchange 2013/2016/2019/SE，已实测通过 Exchange Server SE `15.2.2562.49`）。不包含 Microsoft 365 / OAuth2。
 - **旧版 Outlook（经典版，macOS）模式**：macOS（`darwin`）系统且已安装并同步目标 Exchange 账号的经典版 Microsoft Outlook for Mac，并授予 macOS 自动化权限（仅读取本机已同步内容，由 Outlook 客户端自行同步，Windows / Linux 不支持）。
 - **新 Outlook（只读，macOS）模式**：macOS（`darwin`）系统、新版 Outlook 已完成账号同步、宿主应用已授予「完全磁盘访问权限（FDA）」，且 PATH 中可用系统 `python3`（macOS 通常自带 `/usr/bin/python3`，也可用 `DSH_OUTLOOK_NEW_PYTHON` 指定）；仅读取本机 `HxStore.hxd` 缓存，只支持上述 5 个只读工具，不支持草稿/移动/标记/删除/导出/备份，不连接 EWS。
@@ -93,16 +93,16 @@
 
 > 💡 **遇到安装/启用报错（如 `ENOENT`、`unable to read tree`、Windows 提示找不到 `git` 等）？** 请先按 [**安装排障与旧版残留清理指南**](./docs/TROUBLESHOOTING.zh-CN.md) 清理旧版残留再重装（不会丢失个人配置与密码）。
 
-### 方式一：通过 GitHub Release 离线包安装（推荐）
+### 方式一：通过离线包安装（推荐）
 
-前往 [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) 下载 `Mail-Assistant-DSH-0.2.2-rc.3-v3.1.0.tgz`（或在本地源码目录运行 `npm run pack:release` 生成），然后按以下任一方式安装：
+在本地源码目录运行 `npm ci` 和 `npm run pack:release`，当前源码会生成 `Mail-Assistant-DSH-0.3.0-rc.4-v4.0.0.tgz`。如从 [GitHub Releases](https://github.com/FashionChen111/Mail-Assistant-Plugin/releases) 下载，请先确认目标 DSH 版本，再将下方示例替换为实际文件名。
 
 #### 1. 通过 DSH Web 端图形界面安装（推荐）
 
 1. 打开 DSH 左上角 **插件 → 添加插件**。
 2. 在插件包名/路径输入框中填入该 `.tgz` 文件的**完整绝对路径**，例如：
    ```text
-   /Users/<你的用户名>/Downloads/Mail-Assistant-DSH-0.2.2-rc.3-v3.1.0.tgz
+   /Users/<你的用户名>/Downloads/Mail-Assistant-DSH-0.3.0-rc.4-v4.0.0.tgz
    ```
    > **注意**：请勿使用 `~/` 简写（如 `~/Downloads/...`），Web 端输入框不会像终端一样自动展开 `~`，会将其误判为非法 npm 包名。
 3. 下方 **安装源** 保持默认即可，**无需切换到「自定义地址」**——本插件已预打包 EWS，运行时外部 npm 依赖为 0。
@@ -111,7 +111,7 @@
 #### 2. 通过命令行安装
 
 ```bash
-dsh plugin --profile <你的profile名称> add /path/to/Mail-Assistant-DSH-0.2.2-rc.3-v3.1.0.tgz
+dsh plugin --profile <你的profile名称> add /path/to/Mail-Assistant-DSH-0.3.0-rc.4-v4.0.0.tgz
 ```
 
 ### 方式二：GitHub 市场索引 / 锁定 Commit Git 地址安装（支持面板内一键热更新）
@@ -191,7 +191,7 @@ dsh --profile <你的profile名称> --dump-config
 
 ### 1.「配置与权限」标签页
 
-1. **顶部版本与检查更新栏**：展示当前插件版本（如 `v3.1.0`）与「更新内容」弹窗，支持自动/手动检查 GitHub 或 Gitee 镜像最新版；Git 安装支持一键热更新，`.tgz` 安装提供可复制的 Git 安装地址与 GitHub Releases 链接。
+1. **顶部版本与检查更新栏**：展示当前插件版本（如 `v4.0.0`）与「更新内容」弹窗，支持自动/手动检查 GitHub 或 Gitee 镜像最新版；Git 安装支持一键热更新，`.tgz` 安装提供可复制的 Git 安装地址与 GitHub Releases 链接。
 2. **顶部紧急访问锁定栏**：跨标签页与全部来源常驻，点击 **立即紧急锁定** 即刻阻断全部 Agent 邮箱工具调用（`PERM_001`）。
 3. **邮箱读取来源与连接**：互斥选择 **联网 Exchange (EWS)**（HTTPS URL、登录账号、可选域、密码或 `DSH_EXCHANGE_PASSWORD`）、**旧版 Outlook（经典版，macOS）**（仅填写唯一匹配的 Exchange 邮箱地址，授予 macOS 自动化权限）或 **新 Outlook（只读，macOS）**（仅填写唯一匹配的 Exchange 邮箱地址，授予 FDA；界面显示旧/新版区分说明及不可用工具列表，不会要求 EWS 地址/密码）。
 4. **加载文件夹与文件夹权限控制**：点击 **连接并加载文件夹** / **读取旧版 Outlook 文件夹** / **读取新 Outlook 文件夹** 后，**先在下方「文件夹权限控制」选择白名单或黑名单并勾选目标目录，再去上方点击「保存」**。不同来源与邮箱账号独立记忆目录权限；切换新来源或新账号默认为空白名单（拒绝所有目录），需加载目录后重新勾选授权。在旧版 Outlook 模式下执行草稿操作需授权「草稿箱」；新 Outlook 模式不支持草稿工具。

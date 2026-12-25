@@ -1304,13 +1304,22 @@ export function createExchangeTools({
 }
 
 export function registerExchangeTools(ctx, { tools, scope }) {
-  const disposers = []
-  const when = ({ agent }) => Boolean(agent?.session && scope.isSessionActivated(agent.session))
-
-  for (const def of tools) {
-    const dispose = ctx.tools.register(def, { when })
-    if (typeof dispose === 'function') disposers.push(dispose)
-  }
+  const isActive = (agent) => Boolean(agent?.session && scope.isSessionActivated(agent.session))
+  // DSH pins definitions by identity for each model step. Recheck the caller on execution.
+  const scopedTools = tools.map((tool) => ({
+    ...tool,
+    async execute(args, exec) {
+      if (!isActive(exec?.agent)) {
+        throw new ExchangeError(ERROR_CODES.PERM_001, '当前会话尚未激活邮箱助理')
+      }
+      return tool.execute(args, exec)
+    },
+  }))
+  const getAll = (agent) => isActive(agent) ? scopedTools : []
+  const disposers = [ctx.tools.include({
+    getAll,
+    get: (name, agent) => getAll(agent).find((tool) => tool.name === name),
+  })]
 
   const systemPrompt = typeof ctx?.get === 'function'
     ? ctx.get('systemPrompt')
@@ -1320,7 +1329,7 @@ export function registerExchangeTools(ctx, { tools, scope }) {
       name: 'dsh-exchange:instructions',
       order: 3200,
       interpolate: false,
-      text: ({ agent }) => (agent?.session && scope.isSessionActivated(agent.session) ? EXCHANGE_SYSTEM_PROMPT : ''),
+      text: ({ agent }) => (isActive(agent) ? EXCHANGE_SYSTEM_PROMPT : ''),
     })
     if (typeof disposePrompt === 'function') disposers.push(disposePrompt)
   }
